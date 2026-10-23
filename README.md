@@ -1,6 +1,6 @@
 # Umbriel Bass
 
-An open-source bass amp-modeling plugin (VST3 + standalone) by Umbriel Audio, built on
+An open-source bass amp-modeling plugin (VST3, CLAP + standalone) by Umbriel Audio, built on
 [Neural Amp Modeler](https://www.neuralampmodeler.com) (NAM), including NAM's **A2** architecture.
 
 > **Status: proof of concept.** It loads NAM models and cab IRs and plays them with low CPU and no audio-thread
@@ -25,8 +25,9 @@ Signal flow: `input gain → mono → NAM model → cab IR → output gain (+ no
 
 ## Get it
 
-Download the latest Windows build (VST3 + standalone) from the **Actions** tab: open the newest successful CI run
-and grab the `umbriel-bass-windows` artifact. Copy `Umbriel Bass.vst3` to `C:\Program Files\Common Files\VST3`.
+Download the latest Windows build (VST3, CLAP + standalone) from the **Actions** tab: open the newest successful CI
+run and grab the `umbriel-bass-windows` artifact. Copy `Umbriel Bass.vst3` to `C:\Program Files\Common Files\VST3`,
+or `Umbriel Bass.clap` to `C:\Program Files\Common Files\CLAP` for CLAP hosts (e.g. Bitwig, REAPER).
 
 Requires a 64-bit CPU with AVX2 (Intel Haswell / AMD Excavator, 2013–2015, or newer). On older CPUs the plugin
 won't load.
@@ -56,7 +57,8 @@ automated tests that run on every pull request:
   sizes, both IR convolution paths, and across a Full→Lite switch. A self-test proves the tracker can fail.
 - **The shipped binary is tested, not just the code.** One test hosts the built `Umbriel Bass.vst3` the way a DAW
   does, restores a session that points at an A2 model, and checks the audio matches the in-process processor.
-  This caught a real linker issue that unit tests missed.
+  This caught a real linker issue that unit tests missed. A second test does the same for `Umbriel Bass.clap`
+  through a minimal CLAP host, and CI runs [clap-validator](https://github.com/free-audio/clap-validator) on it.
 - **Lock-free model swaps.** New models are loaded and prepared off the audio thread, then swapped in by pointer.
   The audio thread only ever try-locks, so it never waits.
 - **Mutation-checked regression tests.** Key tests were verified by temporarily reintroducing the bug and

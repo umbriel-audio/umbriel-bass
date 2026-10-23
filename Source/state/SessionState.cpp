@@ -25,7 +25,7 @@ ModelReference pathOnlyReference(const juce::String& path)
 {
     if (path.isEmpty())
         return {};
-    return { path, {}, juce::File::isAbsolutePath(path) ? juce::File(path).getFileName() : path };
+    return { path, {}, fileNameOfSavedPath(path) };
 }
 
 juce::ValueTree slotTree(int slot, const ModelReference& reference, const juce::String& mirroredPath)
@@ -45,6 +45,31 @@ ModelReference ModelReference::fromFile(const juce::File& file)
     if (!file.existsAsFile())
         return {};
     return { file.getFullPathName(), juce::SHA256(file).toHexString(), file.getFileName() };
+}
+
+juce::String fileNameOfSavedPath(const juce::String& path)
+{
+    const juce::String separators("/\\");
+    const auto isSeparator = [&separators](juce::juce_wchar c) { return c != 0 && separators.containsChar(c); };
+    const auto isDriveLetter = [](juce::juce_wchar c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); };
+
+    auto rest = path;
+    if (rest.length() >= 2 && isDriveLetter(rest[0]) && rest[1] == ':')
+    {
+        rest = rest.substring(2); // "C:\a.nam", or the drive-relative "C:a.nam"
+    }
+    else if (rest.length() >= 2 && isSeparator(rest[0]) && isSeparator(rest[1]))
+    {
+        // UNC ("\\server\share\a.nam", also "\\?\C:\a.nam"): the server and share are the root, not names.
+        for (int part = 0; part < 2; ++part)
+        {
+            rest = rest.trimCharactersAtStart(separators);
+            const auto end = rest.indexOfAnyOf(separators);
+            rest = end < 0 ? juce::String() : rest.substring(end);
+        }
+    }
+    rest = rest.trimCharactersAtEnd(separators);
+    return rest.substring(rest.lastIndexOfAnyOf(separators) + 1);
 }
 
 const char* slotName(int slot)

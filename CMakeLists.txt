@@ -142,6 +142,10 @@ target_sources(UmbrielBassTests PRIVATE Tests/LatencyTests.cpp)
 target_sources(UmbrielBassTests PRIVATE Tests/DspTests.cpp)
 # Engine: constant latency, anti-aliasing, lock-free swaps (N4).
 target_sources(UmbrielBassTests PRIVATE Tests/EngineTests.cpp)
+# Compressor engine, Comp and Low Glue, header-only in Source/dsp (N7).
+target_sources(UmbrielBassTests PRIVATE Tests/CompressorTests.cpp)
+# Bass EQ, header-only in Source/dsp/BassEq.h (N8).
+target_sources(UmbrielBassTests PRIVATE Tests/BassEqTests.cpp)
 target_include_directories(UmbrielBassTests PRIVATE Source)
 target_compile_definitions(UmbrielBassTests PRIVATE
     ${UMBRIEL_DEFINITIONS}
@@ -169,6 +173,11 @@ target_sources(UmbrielBassTests PRIVATE Tests/StateV1Tests.cpp)
 target_compile_definitions(UmbrielBassTests PRIVATE
     UMBRIEL_STATE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/Tests/fixtures/state")
 
+# ---- Gate + tuner (N9) ---------------------------------------------------------
+# Gate.h is header-only; the tuner is compiled into the plugin too, ready for the engine to wire up.
+target_sources(UmbrielBass PRIVATE Source/analysis/Tuner.cpp)
+target_sources(UmbrielBassTests PRIVATE Source/analysis/Tuner.cpp Tests/GateTests.cpp Tests/TunerTests.cpp)
+
 # ---- ASIO (Windows) ----------------------------------------------------------
 # JUCE bundles Steinberg's ASIO SDK headers (dual Steinberg/GPLv3 licence; we use them under GPLv3). JUCE compiles its
 # modules once into the UmbrielBass SharedCode library; the linker drops the unused ASIO backend from the VST3. The tests get
@@ -180,6 +189,40 @@ if(WIN32)
         JUCE_ASIO=1
         UMBRIEL_STANDALONE_PATH="$<TARGET_FILE:UmbrielBass_Standalone>")
     add_dependencies(UmbrielBassTests UmbrielBass_Standalone)
+endif()
+
+# ---- CLAP (N26) --------------------------------------------------------------
+# JUCE 9.0.3 has no native CLAP format, so the CLAP comes from free-audio/clap-juce-extensions (MIT; it brings the
+# MIT clap and clap-helpers submodules). Its last release tag (0.26.0, 2022) predates JUCE 8/9 support, so it's
+# pinned to a commit on main that includes "JUCE 9 support" (#178). The patch fixes two CLAP spec violations that
+# clap-validator reports (see the script); drop it once upstream has equivalent fixes.
+FetchContent_Declare(clap_juce_extensions
+    GIT_REPOSITORY https://github.com/free-audio/clap-juce-extensions.git
+    GIT_TAG 7adee3a1bd4684d4caa5601100e364abccff4b4d
+    PATCH_COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/patches/clap-juce-extensions.cmake")
+FetchContent_MakeAvailable(clap_juce_extensions)
+
+# Mono or stereo in/out (see isBusesLayoutSupported); the default layout is mono in, stereo out.
+clap_juce_extensions_plugin(TARGET UmbrielBass
+    CLAP_ID "com.umbrielaudio.umbriel-bass"
+    CLAP_FEATURES audio-effect mono stereo)
+
+# The CLAP is a final binary like the VST3 and Standalone, so it needs NAM's objects directly (see nam_core).
+target_link_libraries(UmbrielBass_CLAP PRIVATE nam_core)
+if(UMBRIEL_SANITIZE AND NOT MSVC)
+    target_link_options(UmbrielBass_CLAP PRIVATE -Wl,-z,undefs -Wl,-Bsymbolic)
+endif()
+if(MSVC)
+    target_compile_options(UmbrielBass_CLAP PRIVATE /bigobj)
+endif()
+
+# The tests host the shipped CLAP (Tests/ClapTests.cpp) with a minimal CLAP host built on the clap headers.
+# Windows only for now: the Linux sanitizer job doesn't build or host the CLAP yet.
+if(WIN32)
+    target_sources(UmbrielBassTests PRIVATE Tests/ClapTests.cpp)
+    target_link_libraries(UmbrielBassTests PRIVATE clap)
+    target_compile_definitions(UmbrielBassTests PRIVATE UMBRIEL_CLAP_PATH="$<TARGET_FILE:UmbrielBass_CLAP>")
+    add_dependencies(UmbrielBassTests UmbrielBass_CLAP)
 endif()
 
 enable_testing()
@@ -202,3 +245,6 @@ target_link_libraries(UmbrielBassBench
         juce::juce_core
     PUBLIC
         juce::juce_recommended_config_flags)
+
+# ---- Alignment utility (N12): offline probe + phase fit, off the audio thread -----
+target_sources(UmbrielBassTests PRIVATE Source/analysis/Alignment.cpp Tests/AlignmentTests.cpp)

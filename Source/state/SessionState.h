@@ -44,6 +44,12 @@ struct ModelReference
     static ModelReference fromFile(const juce::File& file);
 };
 
+// The file name at the end of a saved path, whichever OS saved it: splits on both '/' and '\', ignores trailing
+// separators, and a bare drive ("C:\"), UNC share ("\\server\share") or root gives an empty name. juce::File only
+// splits on the host's separator, so a session saved on Windows would lose its names on macOS/Linux.
+// (A POSIX file name containing '\' is split too; such a name can't be opened on Windows anyway.)
+juce::String fileNameOfSavedPath(const juce::String& path);
+
 enum class SlotStatus
 {
     empty,   // nothing referenced

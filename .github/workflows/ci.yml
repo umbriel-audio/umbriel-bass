@@ -32,12 +32,26 @@ jobs:
           path: build/pluginval
           if-no-files-found: ignore
 
+      # free-audio's clap-validator (pinned release): its full test suite against the Release CLAP built above.
+      - name: clap-validator
+        shell: pwsh
+        run: ./tools/clap-validator.ps1
+
+      - name: Upload clap-validator report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clap-validator-report
+          path: build/clap-validator
+          if-no-files-found: ignore
+
       - name: Upload plugin builds
         uses: actions/upload-artifact@v4
         with:
           name: umbriel-bass-windows
           path: |
             build/release/UmbrielBass_artefacts/Release/VST3/Umbriel Bass.vst3
+            build/release/UmbrielBass_artefacts/Release/CLAP/Umbriel Bass.clap
             build/release/UmbrielBass_artefacts/Release/Standalone/Umbriel Bass.exe
 
   # Every file has machine-readable copyright and licence info (SPDX headers or REUSE.toml).

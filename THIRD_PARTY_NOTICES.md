@@ -19,6 +19,7 @@ Update this file in the same change that adds, removes or upgrades a dependency.
 | [AudioDSPTools](https://github.com/sdatkinson/AudioDSPTools) (via NAM Core) | v0.1.1 (`0827c6c`) | MIT | (c) 2023 Steven Atkinson | `third_party/NeuralAmpModelerCore/Dependencies/AudioDSPTools/LICENSE` |
 | Lanczos resampler: `LanczosResampler.h` (in AudioDSPTools, `dsp/ResamplingContainer/Dependencies/`, modified by S. Atkinson); the only AudioDSPTools file we compile | from iPlug2 `40ebb56` | Zlib (the iPlug 2 licence); its sst-basic-blocks origin is GPL-3.0-or-later with a file-specific MIT/BSD permission (see note) | (c) the iPlug 2 Developers, based on WDL-OL/iPlug by Oli Larkin and iPlug v1 by John Schwartz / Cockos; sst-basic-blocks: Copyright 2023, various authors, this file by Paul Walker (baconpaul) | both notices copied into the file's header |
 | [JUCE](https://juce.com) modules | 9.0.3 | AGPL-3.0-only (JUCE's dual licence: AGPLv3 or the commercial JUCE 9 licence; its `LICENSE.md` names "AGPLv3" without "or later", and its `JUCE.spdx.json` declares `AGPL-3.0-only OR LicenseRef-JUCE-Commercial`) | (c) Raw Material Software Limited | `LICENSE.md` |
+| [TONE3000 plugin](https://github.com/tone-3000/tone3000-plugin): `TunerDetector` (YIN pitch detector), adapted into `Source/analysis/Tuner.{h,cpp}` | commit `ab5e5ae` (2026-10-06) | MIT | (c) 2026 TONE3000 | MIT notice copied into the header of `Source/analysis/Tuner.h` (upstream `LICENSE`) |
 
 ### Inside JUCE, compiled into our Windows binaries
 
@@ -65,6 +66,26 @@ not in our binaries. Nor is the Karla test font in `juce_TypefaceTestData.cpp`, 
 The ASIO code is compiled into the Windows Standalone and the test binary. It is compiled into the shared JUCE
 code but the linker drops it from the VST3: the ASIO-specific string "ASIO DirectX Full Duplex" (from
 `juce_ASIO_windows.cpp`) is present in the Release Standalone and absent from the Release VST3.
+
+### CLAP format, compiled into the CLAP binary
+
+JUCE 9.0.3 has no CLAP format, so the CLAP (`Umbriel Bass.clap`) is built with clap-juce-extensions, which CMake
+fetches into `build/<config>/_deps/clap_juce_extensions-src` with its two submodules (paths below are relative to
+that checkout). Only the CLAP wrapper uses them; CMake also puts the small `clap_juce_extensions` static library
+on the shared plugin code's link line, so the linker may pull it into the other formats only where referenced.
+We modify one file, `src/wrapper/clap-juce-wrapper.cpp`, at configure time with
+`tools/patches/clap-juce-extensions.cmake` (two CLAP spec fixes, marked `UMBRIEL_PATCHED`; MIT permits
+modification).
+
+| Component | Version | Licence (SPDX) | Copyright | Licence text |
+|---|---|---|---|---|
+| [clap-juce-extensions](https://github.com/free-audio/clap-juce-extensions) | `7adee3a` on main, patched (its last release tag, 0.26.0 from 2022, predates JUCE 9 support) | MIT | (c) 2019-2020 Paul Walker | `LICENSE.md` |
+| [CLAP](https://github.com/free-audio/clap) headers (`clap-libs/clap`) | 1.2.7 (`29ffcc2`) | MIT | (c) 2021 Alexandre BIQUE | `clap-libs/clap/LICENSE` |
+| [clap-helpers](https://github.com/free-audio/clap-helpers) (`clap-libs/clap-helpers`) | `a61bcdf` | MIT | (c) 2021 Alexandre BIQUE | `clap-libs/clap-helpers/LICENSE` |
+
+The test binary also includes the CLAP headers, to host the built CLAP. Not bundled: the CI downloads
+[clap-validator](https://github.com/free-audio/clap-validator) 0.4.1 (MIT) to validate the CLAP; it is not part
+of any release.
 
 ## Notes
 

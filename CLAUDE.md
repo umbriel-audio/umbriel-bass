@@ -73,6 +73,8 @@ touches the audio thread.
 - Commit or push only when the maintainer explicitly says so.
 - Work spanning sessions: keep a local `BUILD-STATE.md` current (rewritten in place, ≤ 20 KB; it is git-ignored).
 - Audio-specific risk escalators: real-time thread safety, latency reporting, sample-rate handling, host compatibility.
+- Feature closeout: a node isn't done until its `docs/features/` file (sections it changed, dated changelog line with
+  commit hash, status, last-verified) and its index line in `docs/features/README.md` are updated.
 - Acceptance includes listening: passing tests don't prove a bass sounds right. Ask the maintainer to A/B by ear for tone changes.
 
 ## Code style

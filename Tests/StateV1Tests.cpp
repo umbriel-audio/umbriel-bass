@@ -126,6 +126,7 @@ public:
     {
         registryTests();
         schema0Tests();
+        savedPathTests();
         referenceTests();
         robustnessTests();
         rigTests();
@@ -189,7 +190,10 @@ private:
             const auto xml = juce::AudioProcessor::getXmlFromBinary(blob.getData(), (int) blob.getSize());
             expect(xml != nullptr && !xml->hasAttribute("schemaVersion"), "precondition: fixture is schema 0");
             const juce::String modelPath = xml != nullptr ? xml->getStringAttribute("modelPath") : juce::String();
-            expect(modelPath.endsWith("A2.nam") && !juce::File(modelPath).exists(),
+            // A Windows path on every OS, so on macOS/Linux this also checks a session saved on another OS.
+            expect(modelPath.substring(1, 3) == ":\\" && modelPath.endsWith("\\A2.nam"),
+                   "precondition: the fixture holds a Windows path, got " + modelPath);
+            expect(!(juce::File::isAbsolutePath(modelPath) && juce::File(modelPath).exists()),
                    "precondition: the fixture's capture folder no longer exists");
 
             auto processor = makeProcessor();
@@ -238,6 +242,79 @@ private:
             expect(amp.status == state::SlotStatus::loaded);
             expectEquals(amp.reference.sha256, sha256Of(a2Model()), "restore should record the file's hash");
             expectEquals(processor->getSlotReference(Slot::ir).reference.sha256, sha256Of(fixtureIr()));
+        }
+    }
+
+    void savedPathTests()
+    {
+        beginTest("File names come from saved paths the same way on every OS");
+        {
+            const std::pair<juce::String, juce::String> cases[] = {
+                { "C:\\a\\b\\A2.nam", "A2.nam" },
+                { "c:\\Models\\Bass Amp (Full).nam", "Bass Amp (Full).nam" },
+                { "C:A2.nam", "A2.nam" },
+                { "\\\\server\\share\\x.wav", "x.wav" },
+                { "\\\\server\\share\\IRs\\x.wav", "x.wav" },
+                { "//server/share/x.wav", "x.wav" },
+                { "\\\\?\\C:\\long\\A2.nam", "A2.nam" },
+                { "/Users/x/A2.nam", "A2.nam" },
+                { "/home/x/.config/cab-ir-512.wav", "cab-ir-512.wav" },
+                { "C:/Users/x\\Models/A2.nam", "A2.nam" },
+                { "/Volumes/Bass\\Models/A2.nam", "A2.nam" },
+                { "C:\\Models\\A2.nam\\", "A2.nam" },
+                { "/Users/x/Models//", "Models" },
+                { "A2.nam", "A2.nam" },
+                { juce::String::fromUTF8("D:\\B\xc3\xa4sse\\\xc3\x84mp.nam"), juce::String::fromUTF8("\xc3\x84mp.nam") },
+                { "C:\\", "" },
+                { "C:", "" },
+                { "/", "" },
+                { "\\\\server\\share", "" },
+                { "\\\\server\\share\\", "" },
+                { "", "" },
+            };
+            for (const auto& [path, name] : cases)
+                expectEquals(state::fileNameOfSavedPath(path), name, "path: " + path);
+        }
+
+        beginTest("A session saved on another OS keeps its paths and file names");
+        {
+            // Whichever OS runs this, one of the two paths is foreign to it.
+            const juce::String posixPath("/Users/someone/Models/Bass A2.nam");
+            const juce::String windowsPath("\\\\nas\\audio\\IRs\\8x10 cab.wav");
+            juce::XmlElement xml("UmbrielBass"); // schema 0: no schemaVersion, just the loaded paths
+            xml.setAttribute("modelPath", posixPath);
+            xml.setAttribute("irPath", windowsPath);
+            xml.createNewChildElement("PARAM")->setAttribute("id", params::input);
+
+            state::Session session;
+            const auto blob = blobFromXml(xml);
+            expect(state::readBlob(blob.getData(), (int) blob.getSize(), session), "blob rejected");
+            expectEquals(session.slots[state::ampSlot].path, posixPath);
+            expectEquals(session.slots[state::ampSlot].fileHint, juce::String("Bass A2.nam"));
+            expectEquals(session.slots[state::cabSlot].path, windowsPath);
+            expectEquals(session.slots[state::cabSlot].fileHint, juce::String("8x10 cab.wav"));
+
+            auto processor = makeProcessor();
+            restoreState(*processor, blob);
+            const auto amp = processor->getSlotReference(Slot::model);
+            const auto cab = processor->getSlotReference(Slot::ir);
+            expect(amp.status == state::SlotStatus::missing && cab.status == state::SlotStatus::missing,
+                   "precondition: neither file exists here");
+            expect(amp.reference == session.slots[state::ampSlot], "amp reference changed on restore");
+            expect(cab.reference == session.slots[state::cabSlot], "cab reference changed on restore");
+
+            // An older build on the other OS re-saved the session with a new model: its path's name wins.
+            const auto saved = saveState(*processor);
+            auto resaved = juce::AudioProcessor::getXmlFromBinary(saved.getData(), (int) saved.getSize());
+            expect(resaved != nullptr, "re-saved blob unreadable");
+            if (resaved == nullptr)
+                return;
+            resaved->setAttribute("modelPath", "E:\\Rigs\\Other Amp.nam");
+            state::Session older;
+            const auto olderBlob = blobFromXml(*resaved);
+            expect(state::readBlob(olderBlob.getData(), (int) olderBlob.getSize(), older), "blob rejected");
+            expectEquals(older.slots[state::ampSlot].path, juce::String("E:\\Rigs\\Other Amp.nam"));
+            expectEquals(older.slots[state::ampSlot].fileHint, juce::String("Other Amp.nam"));
         }
     }
 
