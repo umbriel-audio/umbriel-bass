@@ -1,7 +1,7 @@
 # Umbriel Bass — guidance for AI coding agents (Claude Code etc.)
 
 Umbriel Bass, by Umbriel Audio: a bass amp-modeling plugin (VST3 + Standalone) built with JUCE 9 on
-NeuralAmpModelerCore (NAM), including A2 models with Full/Lite sizes. Open source (AGPLv3). Human contributors: see
+NeuralAmpModelerCore (NAM), including A2 models with Full/Lite sizes. Open source (AGPL-3.0-or-later). Human contributors: see
 `CONTRIBUTING.md`.
 
 **Start here:** if a local `BUILD-STATE.md` exists (untracked working notes), read it for current state and next action.

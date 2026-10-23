@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The Standalone offers ASIO on Windows. JUCE only compiles its ASIO backend (with the Steinberg SDK headers it
 // bundles) when JUCE_ASIO=1, so these tests fail if that flag goes missing from the tests or the shipped Standalone.

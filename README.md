@@ -80,4 +80,5 @@ automated tests that run on every pull request:
 
 Versions, licences and copyright holders of everything bundled are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-This project is licensed under the **GNU AGPLv3**. See [LICENSE](LICENSE).
+This project is licensed under the **GNU AGPL v3 or (at your option) any later version** (AGPL-3.0-or-later). See
+[LICENSE](LICENSE).

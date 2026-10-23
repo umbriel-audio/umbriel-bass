@@ -46,5 +46,6 @@ request (ideally with a before/after clip) so reviewers can A/B by ear.
 
 ## License
 
-The project is AGPLv3 (required by JUCE's open-source license). By contributing, you agree that your contribution
+The project is licensed under the GNU AGPL v3 or (at your option) any later version (AGPL-3.0-or-later; JUCE's
+open-source licence requires AGPLv3). By contributing, you agree that your contribution
 is licensed under the same terms.

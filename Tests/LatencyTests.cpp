@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Latency truth: the latency the plugin reports must be the delay it actually has, at every host rate and
 // block size, and the resampler must never underrun, throw or print on the audio thread. Uses synthetic

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Measures model CPU as a percentage of one core: the time NamModel::process takes for a stretch of
 // audio, divided by that audio's duration. Not a gate (timings are machine-dependent), just a number to

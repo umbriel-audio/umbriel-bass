@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Headless regression tests: drive UmbrielProcessor the way a host would, with NAM Core's
 // bundled example models, and check output validity, resampling, Full/Lite, state and
