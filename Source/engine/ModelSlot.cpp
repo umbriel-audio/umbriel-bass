@@ -1,0 +1,162 @@
+// SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "ModelSlot.h"
+
+#include <algorithm>
+#include <cmath>
+#include <exception>
+
+namespace engine
+{
+ModelSlot::~ModelSlot()
+{
+    delete mailbox.exchange(nullptr);
+    delete active;
+    delete outgoing;
+    delete held;
+}
+
+void ModelSlot::prepare(const EngineSpec& spec)
+{
+    // Audio is stopped, so do now what the audio thread would have done, deleting here instead of retiring.
+    if (auto* next = mailbox.exchange(nullptr, std::memory_order_acq_rel))
+    {
+        delete active;
+        active = next;
+    }
+    delete outgoing;
+    outgoing = nullptr;
+    delete held;
+    held = nullptr;
+    fading = false;
+    fadingFlag = false;
+    holdingFlag = false;
+
+    const auto size = (size_t) std::max(1, spec.maxBlockSize);
+    dry.assign(size, 0.0f);
+    faded.assign(size, 0.0f);
+    modelOut.assign(size, 0.0f);
+    amounts.assign(size, 0.0f);
+    fadeLength = std::max(1, (int) std::lround(fadeSeconds * spec.sampleRate));
+
+    const float amount = gainAmount.getTargetValue();
+    gainAmount.reset(spec.sampleRate, 0.02);
+    gainAmount.setCurrentAndTargetValue(amount);
+
+    if (active != nullptr && active->model != nullptr)
+    {
+        try
+        {
+            active->model->prepare(spec.sampleRate, spec.maxBlockSize);
+        }
+        catch (const std::exception&)
+        {
+            delete active;
+            active = nullptr;
+        }
+    }
+}
+
+void ModelSlot::reset()
+{
+    if (fading)
+        endFade();
+}
+
+int ModelSlot::latencySamples() const
+{
+    return active != nullptr && active->model != nullptr ? active->model->getLatencySamples() : 0;
+}
+
+void ModelSlot::post(std::unique_ptr<SlotInstance> next)
+{
+    // The audio thread takes the mailbox with an exchange too, so a replaced instance was never seen by it.
+    delete mailbox.exchange(next.release(), std::memory_order_acq_rel);
+}
+
+void ModelSlot::pickUp()
+{
+    auto* next = mailbox.exchange(nullptr, std::memory_order_acq_rel);
+    if (next == nullptr)
+        return;
+    outgoing = active;
+    active = next;
+    fading = true;
+    fadePosition = 0;
+    fadingFlag.store(true, std::memory_order_relaxed);
+    swaps.fetch_add(1, std::memory_order_relaxed);
+}
+
+void ModelSlot::endFade()
+{
+    fading = false;
+    fadingFlag.store(false, std::memory_order_relaxed);
+    if (outgoing != nullptr)
+    {
+        if (!retireQueue.push(outgoing))
+            held = outgoing; // never free here; retried every block
+        outgoing = nullptr;
+    }
+    holdingFlag.store(held != nullptr, std::memory_order_relaxed);
+}
+
+void ModelSlot::render(const SlotInstance* instance, const float* input, float* output, int numSamples)
+{
+    if (instance == nullptr || instance->model == nullptr)
+    {
+        if (input != output)
+            std::copy(input, input + numSamples, output);
+        return;
+    }
+
+    instance->model->process(input, modelOut.data(), numSamples);
+    const float gain = instance->gain;
+    for (int i = 0; i < numSamples; ++i)
+        output[i] = modelOut[(size_t) i] * (1.0f + amounts[(size_t) i] * (gain - 1.0f));
+}
+
+void ModelSlot::process(float* io, int numSamples)
+{
+    if (held != nullptr && retireQueue.push(held))
+    {
+        held = nullptr;
+        holdingFlag.store(false, std::memory_order_relaxed);
+    }
+    if (!fading && held == nullptr)
+        pickUp();
+
+    for (int i = 0; i < numSamples; ++i)
+        amounts[(size_t) i] = gainAmount.getNextValue();
+
+    if (!enabled)
+    {
+        // Bypassed: nothing to fade between, so a swap completes at once.
+        if (fading)
+            endFade();
+        return;
+    }
+
+    if (!fading)
+    {
+        render(active, io, io, numSamples);
+        return;
+    }
+
+    // Both instances run on the same input; raised-cosine weights sum to one.
+    std::copy(io, io + numSamples, dry.begin());
+    render(active, dry.data(), io, numSamples);
+    render(outgoing, dry.data(), faded.data(), numSamples);
+    const double step = juce::MathConstants<double>::pi / fadeLength;
+    for (int i = 0; i < numSamples; ++i)
+    {
+        const int position = fadePosition + i;
+        const float w = position >= fadeLength ? 1.0f : (float) (0.5 - 0.5 * std::cos(step * position));
+        io[i] = faded[(size_t) i] + w * (io[i] - faded[(size_t) i]);
+    }
+
+    fadePosition += numSamples;
+    if (fadePosition >= fadeLength)
+        endFade();
+}
+} // namespace engine

@@ -11,6 +11,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "NamModel.h"
+#include "engine/Engine.h"
+#include "state/SessionState.h"
 
 class UmbrielProcessor : public juce::AudioProcessor, private juce::Timer
 {
@@ -51,8 +53,18 @@ public:
     void clear(Slot slot);
     juce::String getDescription(Slot slot);
     bool isModelSlimmable();
-    // Applies the Quality parameter to the loaded model. Not real-time safe; runs on a timer.
+    // The file a slot refers to and whether it's playing. A session whose model file is missing keeps the
+    // reference (status missing) and saves it again unchanged; the chain plays without it.
+    umbriel::state::SlotReference getSlotReference(Slot slot);
+    // Applies the Quality parameter: for an A2 model, prepares an instance at the other size and crossfades to it.
+    // Not real-time safe; runs on a timer (and reaps retired instances).
     void syncQualityToModel();
+    // The Quality (0 Full, 1 Lite) the loaded model plays at, which can lag the parameter while a switch is
+    // pending or has failed; -1 with no model. The error says why the last switch failed (empty if none).
+    int getAppliedQuality();
+    juce::String getQualityError();
+    // For diagnostics and tests; read it on the message thread.
+    const engine::Engine& getEngine() const { return engine; }
 
     juce::AudioProcessorValueTreeState parameters;
 
@@ -63,29 +75,39 @@ private:
     void applyQuality(NamModel& target);
     void publish(Slot slot, std::unique_ptr<NamModel> newModel);
     void updateLatency();
-    float targetOutputGainDb() const;
-    std::unique_ptr<NamModel>& slotRef(Slot slot) { return slot == Slot::model ? model : ir; }
+    engine::Engine::Parameters currentParameters() const;
+    const NamModel*& slotRef(Slot slot) { return slot == Slot::model ? model : ir; }
 
-    // The audio thread only ever try-locks this, and only pointer swaps happen under it.
-    juce::SpinLock modelLock;
-    // Serialises the non-real-time work: loading, prepare and slimmable size changes.
+    // Held by prepareToPlay; the audio thread only try-locks it. Model swaps never touch it (they go through the
+    // engine's lock-free mailboxes), so it can only be contended by a host that processes during prepareToPlay.
+    juce::SpinLock prepareLock;
+    // Serialises the non-real-time work: loading, prepare, quality swaps and reaping retired instances.
     std::mutex loadMutex;
 
-    std::unique_ptr<NamModel> model;
-    std::unique_ptr<NamModel> ir;
+    engine::Engine engine;
+    // The newest instance posted to each slot (owned by the engine), for the message thread's reads of immutable
+    // metadata (file, description). Null when the slot is empty.
+    const NamModel* model = nullptr;
+    const NamModel* ir = nullptr;
     int appliedQuality = -1;
-    std::atomic<float> normalizeGainDb { 0.0f };
+    // The last failed Quality switch and the model file's modification time then (zero: missing), so it is
+    // retried when either changes rather than on every timer tick.
+    int failedQuality = -1;
+    juce::Time failedFileTime;
+    juce::String qualityError;
 
     double currentSampleRate = 48000.0;
     int currentBlockSize = 512;
-    std::vector<float> scratchA, scratchB;
-    juce::SmoothedValue<float> inputGain, outputGain;
+    std::vector<float> scratch;
 
     std::atomic<float>* inputGainParam = nullptr;
     std::atomic<float>* outputGainParam = nullptr;
     std::atomic<float>* normalizeParam = nullptr;
     std::atomic<float>* qualityParam = nullptr;
     std::atomic<float>* irEnabledParam = nullptr;
+
+    // Session references per slot (state/SessionState.h); only get/setStateInformation and getSlotReference use it.
+    umbriel::state::SlotReferences slotReferences;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(UmbrielProcessor)
 };

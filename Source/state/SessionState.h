@@ -1,0 +1,128 @@
+// SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#pragma once
+
+#include <array>
+#include <mutex>
+
+#include <juce_data_structures/juce_data_structures.h>
+
+#include "ParamIds.h"
+
+// Session state (what a host saves in a project). Message thread / host state thread only: everything here
+// allocates, parses or reads files.
+//
+// The blob is JUCE's binary-XML wrapper around a ValueTree. Schema history:
+//   0  (pre-v1 builds): <UmbrielBass modelPath irPath> + APVTS <PARAM id value/> children.
+//   1: adds schemaVersion and <Slot name="amp|cab" path sha256 fileHint mirroredPath/> children. modelPath/irPath
+//      are still written (the paths of the models actually loaded) so that older builds can open newer sessions.
+//      An older build keeps the whole tree but re-saves only modelPath/irPath, so each Slot records the value
+//      written beside it (mirroredPath); when they differ, an older build changed the slot and its path wins.
+// Each schema change adds a migrate_vN_to_vN+1() and a fixture in Tests/fixtures/state/.
+namespace umbriel::state
+{
+inline constexpr int currentSchemaVersion = 1;
+
+inline const juce::Identifier rootType { "UmbrielBass" };
+inline const juce::Identifier schemaVersionId { "schemaVersion" };
+inline const juce::Identifier modelPathId { "modelPath" };
+inline const juce::Identifier irPathId { "irPath" };
+inline const juce::Identifier paramType { "PARAM" };
+inline const juce::Identifier slotType { "Slot" };
+
+// A reference to a model or IR file: the absolute path it was loaded from, the SHA-256 of its contents and its
+// file name, so a future UI can offer to relocate a moved file.
+struct ModelReference
+{
+    juce::String path, sha256, fileHint;
+
+    bool isEmpty() const { return path.isEmpty(); }
+    bool operator==(const ModelReference&) const = default;
+
+    // Hashes the file; an empty reference if it can't be read.
+    static ModelReference fromFile(const juce::File& file);
+};
+
+enum class SlotStatus
+{
+    empty,   // nothing referenced
+    loaded,  // referenced and playing
+    missing, // referenced file not found: the reference is kept and re-saved, the chain plays without it
+    failed   // file found but didn't load: handled like missing
+};
+
+struct SlotReference
+{
+    ModelReference reference;
+    SlotStatus status = SlotStatus::empty;
+
+    bool operator==(const SlotReference&) const = default;
+};
+
+enum SlotIndex
+{
+    ampSlot,
+    cabSlot,
+    numSlots
+};
+
+const char* slotName(int slot);
+
+using ParamValues = std::array<float, params::registry.size()>; // physical units, in registry order
+
+ParamValues defaultParamValues();
+
+// A session at the current schema, ready to apply.
+struct Session
+{
+    int loadedSchemaVersion = 0; // as found in the blob, before migration
+    ParamValues params = defaultParamValues();
+    std::array<ModelReference, numSlots> slots;
+};
+
+// ---- Migrations ----------------------------------------------------------------------------------
+int schemaVersionOf(const juce::ValueTree& tree);
+juce::ValueTree migrate_v0_to_v1(juce::ValueTree tree);
+// Runs every migration from the tree's version to the current one. Newer trees pass through unchanged; reading
+// them picks out what this build knows.
+juce::ValueTree migrateToCurrent(juce::ValueTree tree);
+
+// ---- Tree <-> Session ----------------------------------------------------------------------------
+// Never fails: missing or malformed values take their defaults, out-of-range values are clamped.
+Session readSession(const juce::ValueTree& currentSchemaTree);
+// Loaded slots are also mirrored into modelPath/irPath, which is all older builds read.
+juce::ValueTree writeSession(const ParamValues& params, const std::array<SlotReference, numSlots>& slots);
+
+// ---- Blob ----------------------------------------------------------------------------------------
+// Returns an invalid tree for anything that isn't an Umbriel Bass state blob (corrupt, truncated, foreign).
+juce::ValueTree parseBlob(const void* data, int sizeInBytes);
+void writeBlob(const juce::ValueTree& tree, juce::MemoryBlock& destData);
+// parseBlob + migrateToCurrent + readSession; false if the blob was rejected.
+bool readBlob(const void* data, int sizeInBytes, Session& result);
+
+// Remembers which reference each slot holds, so a missing model survives save/restore unchanged and a loaded file
+// is hashed once rather than on every save. The processor identifies "what's in the slot" by the installed
+// model's address. Thread-safe.
+class SlotReferences
+{
+public:
+    // After a restore: `installed` is what the slot holds now (nullptr unless it loaded).
+    void remember(int slot, const SlotReference& reference, const void* installed);
+    // The slot's reference given what it holds now. If the slot changed since the last call, a new reference is
+    // derived from the installed model's file (hashing it), or an empty one when nothing is installed.
+    SlotReference resolve(int slot, const void* installed, const juce::File& installedFile);
+    // The slot's contents were replaced or cleared: drops what it referenced, so a missing reference from a
+    // restore doesn't come back once the user has loaded or cleared the slot.
+    void forget(int slot);
+
+private:
+    struct Entry
+    {
+        SlotReference reference;
+        const void* installed = nullptr;
+    };
+    std::mutex mutex;
+    std::array<Entry, numSlots> entries;
+};
+} // namespace umbriel::state

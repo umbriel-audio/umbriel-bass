@@ -27,6 +27,7 @@ using Slot = UmbrielProcessor::Slot;
 constexpr double hostRates[] = { 44100.0, 48000.0, 88200.0, 96000.0, 192000.0 };
 constexpr int blockSizes[] = { 1, 17, 64, 511, 4096 };
 constexpr int maxLag = 1024;
+constexpr double engineRate = 48000.0;
 
 std::unique_ptr<UmbrielProcessor> makeProcessor(double sampleRate, int blockSize)
 {
@@ -36,10 +37,13 @@ std::unique_ptr<UmbrielProcessor> makeProcessor(double sampleRate, int blockSize
     return processor;
 }
 
-// Noise that fits below both the host and the model Nyquist, plus room for the delayed tail.
+// Noise that fits below both the host and the model Nyquist, plus room for the delayed tail. With the host and the
+// model both off the engine rate there are two resampler pairs in series, whose four Lanczos stages roll off the top
+// of the band; the probe stays lower there so the correlation precondition checks for signal, not for passband.
 std::vector<float> probeSignal(double hostRate, double modelRate)
 {
-    auto signal = test_signals::bandLimitedNoise(hostRate, 0.3 * std::min(hostRate, modelRate), 16384);
+    const bool twoPairs = hostRate != engineRate && modelRate != engineRate;
+    auto signal = test_signals::bandLimitedNoise(hostRate, (twoPairs ? 0.25 : 0.3) * std::min(hostRate, modelRate), 16384);
     signal.resize(signal.size() + maxLag, 0.0f);
     return signal;
 }
@@ -74,6 +78,12 @@ Render render(juce::AudioProcessor& processor, const std::vector<float>& input, 
         position += (size_t) n;
     }
     return result;
+}
+
+// Lets a just-loaded model finish its crossfade in (ModelSlot::fadeSeconds), so a measurement sees only the model.
+void settle(juce::AudioProcessor& processor, double hostRate)
+{
+    render(processor, std::vector<float>((size_t) (0.1 * hostRate), 0.0f), { 512 });
 }
 
 // Captures everything written to std::cout and std::cerr while alive.
@@ -112,8 +122,11 @@ public:
         auto processor = makeProcessor(hostRate, preparedBlock);
         const auto* loaded = model.get(); // owned by the processor from here on; never swapped in this test
         expectEquals(processor->loadModel(Slot::model, std::move(model)), juce::String(), label);
-        const bool resampling = processor->getDescription(Slot::model).contains("resampling");
-        expect(resampling == (hostRate != modelRate), "resampling state, " + label);
+        // One boundary pair (host <-> 48 kHz engine); only a model trained at another rate resamples itself too.
+        const bool innerResampling = processor->getDescription(Slot::model).contains("resampling");
+        expect(innerResampling == (modelRate != engineRate), "inner resampling state, " + label);
+        expect(processor->getEngine().isResampling() == (hostRate != engineRate), "boundary resampling state, " + label);
+        settle(*processor, hostRate);
 
         const auto input = probeSignal(hostRate, modelRate);
         const auto result = render(*processor, input, pattern);
@@ -127,6 +140,8 @@ public:
         // An underrun holds samples, which can still pass the correlation and delay checks above.
         if (const auto* resampler = loaded->getResampler())
             expectEquals(resampler->getUnderrunCount(), 0, "resampler underruns, " + label);
+        if (const auto* boundary = processor->getEngine().getBoundaryResampler())
+            expectEquals(boundary->getUnderrunCount(), 0, "boundary resampler underruns, " + label);
         if (pattern.size() == 1 && pattern.front() == 64)
             logMessage(label + ": reported " + juce::String(reported) + ", measured " + juce::String(measured.delay, 2));
     }
@@ -140,6 +155,7 @@ public:
                 auto processor = makeProcessor(48000.0, 64);
                 expectEquals(processor->loadModel(Slot::model, test_dsp::delay(48000.0, delay)), juce::String());
                 expectEquals(processor->getLatencySamples(), 0);
+                settle(*processor, 48000.0);
                 const auto input = probeSignal(48000.0, 48000.0);
                 const auto measured = test_signals::estimateDelay(input, render(*processor, input, { 64 }).output, maxLag);
                 expectGreaterThan(measured.correlation, 0.999);
@@ -148,6 +164,7 @@ public:
 
             auto processor = makeProcessor(48000.0, 64);
             expectEquals(processor->loadModel(Slot::model, test_dsp::gain(48000.0, 0.25f)), juce::String());
+            settle(*processor, 48000.0);
             const auto input = probeSignal(48000.0, 48000.0);
             const auto output = render(*processor, input, { 64 }).output;
             expectWithinAbsoluteError(test_signals::rms(output) / test_signals::rms(input), 0.25, 1.0e-4);
@@ -181,9 +198,10 @@ public:
         beginTest("Delay metric sees a model's own delay (guards against a vacuous latency pass)");
         {
             // A model with 7 samples of delay at 48 kHz, hosted at 96 kHz: the measured delay must exceed the
-            // reported resampler latency by 14 host samples, which the latency check above would reject.
+            // reported boundary latency by 14 host samples, which the latency check above would reject.
             auto processor = makeProcessor(96000.0, 64);
             expectEquals(processor->loadModel(Slot::model, test_dsp::delay(48000.0, 7)), juce::String());
+            settle(*processor, 96000.0);
             const auto input = probeSignal(96000.0, 48000.0);
             const auto measured = test_signals::estimateDelay(input, render(*processor, input, { 64 }).output, maxLag);
             expectGreaterThan(measured.correlation, 0.95);
@@ -277,11 +295,14 @@ public:
             expect(rejects(44100.0, 48000.0, 0), "empty block size must be rejected");
             expect(!rejects(44100.0, 48000.0, 512), "a normal setting must be accepted");
 
-            // Through the processor: an error comes back and nothing gets installed.
+            // Through the processor: models are prepared at the 48 kHz engine rate, so a 5 kHz model (ratio 9.6) can't
+            // run at any host rate. An error comes back, nothing gets installed and the latency stays put.
             auto processor = makeProcessor(192000.0, 512);
-            expect(processor->loadModel(Slot::model, test_dsp::identity(8000.0)).isNotEmpty(), "load should fail");
+            const int latencyBefore = processor->getLatencySamples();
+            expectGreaterThan(latencyBefore, 0, "precondition: the boundary resampler is in use");
+            expect(processor->loadModel(Slot::model, test_dsp::identity(5000.0)).isNotEmpty(), "load should fail");
             expectEquals(processor->getDescription(Slot::model), juce::String());
-            expectEquals(processor->getLatencySamples(), 0);
+            expectEquals(processor->getLatencySamples(), latencyBefore);
         }
     }
 };

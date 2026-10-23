@@ -15,7 +15,8 @@
 #include "RealtimeResampler.h"
 
 // Wraps a NAM DSP object (a .nam model or a .wav IR loaded through nam::get_dsp) for mono use,
-// resampling to the model's training rate when the model can't run at the host rate.
+// resampling to the model's training rate when the model can't run at the rate it's prepared for (the engine rate,
+// 48 kHz, inside the plugin; see engine::Engine).
 //
 // Threading: load(), fromDsp() and prepare() allocate and must run off the audio thread.
 // process() is real-time safe once prepare() has been called.

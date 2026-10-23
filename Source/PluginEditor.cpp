@@ -99,7 +99,10 @@ void UmbrielEditor::timerCallback()
         label.setText(text.isNotEmpty() ? text : placeholder, juce::dontSendNotification);
         label.setColour(juce::Label::textColourId, text.isNotEmpty() ? juce::Colours::white : juce::Colours::grey);
     };
-    show(modelRow.info, processor.getDescription(Slot::model), "No model loaded");
+    auto modelText = processor.getDescription(Slot::model);
+    if (const auto qualityError = processor.getQualityError(); qualityError.isNotEmpty())
+        modelText << "\n" << qualityError;
+    show(modelRow.info, modelText, "No model loaded");
     show(irRow.info, processor.getDescription(Slot::ir), "No IR loaded");
 
     // Full/Lite only means something for A2 (slimmable) models.

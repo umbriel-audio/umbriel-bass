@@ -9,9 +9,6 @@ namespace
 // Same reference loudness the official NAM plugin normalises to.
 constexpr float targetLoudnessDb = -18.0f;
 constexpr int qualityFull = 0;
-
-const juce::Identifier modelPathId { "modelPath" };
-const juce::Identifier irPathId { "irPath" };
 } // namespace
 
 UmbrielProcessor::UmbrielProcessor()
@@ -26,7 +23,12 @@ UmbrielProcessor::UmbrielProcessor()
     qualityParam = parameters.getRawParameterValue("quality");
     irEnabledParam = parameters.getRawParameterValue("irEnabled");
 
-    // Slimmable size changes aren't real-time safe, so they're applied from the message thread.
+    // Ready for loads before the host calls prepareToPlay; models are prepared at the engine rate.
+    scratch.assign((size_t) currentBlockSize, 0.0f);
+    engine.prepare(currentSampleRate, currentBlockSize, currentParameters());
+
+    // Slimmable size changes aren't real-time safe, so they're applied from the message thread, which also
+    // deletes the instances the audio thread has retired.
     startTimerHz(10);
 }
 
@@ -38,17 +40,29 @@ UmbrielProcessor::~UmbrielProcessor()
 juce::AudioProcessorValueTreeState::ParameterLayout UmbrielProcessor::createParameterLayout()
 {
     using namespace juce;
+    using umbriel::params::Kind;
     AudioProcessorValueTreeState::ParameterLayout layout;
 
-    const auto db = AudioParameterFloatAttributes().withLabel("dB");
-    layout.add(std::make_unique<AudioParameterFloat>(ParameterID { "input", 1 }, "Input",
-                                                     NormalisableRange<float>(-24.0f, 24.0f, 0.1f), 0.0f, db));
-    layout.add(std::make_unique<AudioParameterFloat>(ParameterID { "output", 1 }, "Output",
-                                                     NormalisableRange<float>(-40.0f, 12.0f, 0.1f), 0.0f, db));
-    layout.add(std::make_unique<AudioParameterBool>(ParameterID { "normalize", 1 }, "Normalize", true));
-    layout.add(std::make_unique<AudioParameterChoice>(ParameterID { "quality", 1 }, "Quality",
-                                                      StringArray { "Full", "Lite" }, qualityFull));
-    layout.add(std::make_unique<AudioParameterBool>(ParameterID { "irEnabled", 1 }, "Cab IR", true));
+    // Built from the registry (state/ParamIds.h), in registry order, which hosts see as parameter order.
+    for (const auto& spec : umbriel::params::registry)
+    {
+        const ParameterID id { spec.id, spec.versionHint };
+        switch (spec.kind)
+        {
+            case Kind::floating:
+                layout.add(std::make_unique<AudioParameterFloat>(
+                    id, spec.name, NormalisableRange<float>(spec.minValue, spec.maxValue, spec.step), spec.defaultValue,
+                    AudioParameterFloatAttributes().withLabel(spec.unit)));
+                break;
+            case Kind::boolean:
+                layout.add(std::make_unique<AudioParameterBool>(id, spec.name, spec.defaultValue > 0.5f));
+                break;
+            case Kind::choice:
+                layout.add(std::make_unique<AudioParameterChoice>(id, spec.name, umbriel::params::choiceNames(spec),
+                                                                  juce::roundToInt(spec.defaultValue)));
+                break;
+        }
+    }
     return layout;
 }
 
@@ -64,47 +78,32 @@ bool UmbrielProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 void UmbrielProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     std::lock_guard<std::mutex> guard(loadMutex);
-    std::unique_ptr<NamModel> failedModel, failedIr; // destroyed after the lock is released
-
     {
-        // Audio isn't running during prepareToPlay, but everything processBlock reads is updated under
-        // the lock anyway in case a host misbehaves.
-        const juce::SpinLock::ScopedLockType lock(modelLock);
+        // Audio isn't running during prepareToPlay; the lock only keeps a misbehaving host's processBlock out.
+        const juce::SpinLock::ScopedLockType lock(prepareLock);
 
         currentSampleRate = sampleRate;
         currentBlockSize = juce::jmax(1, samplesPerBlock);
-        scratchA.assign((size_t) currentBlockSize, 0.0f);
-        scratchB.assign((size_t) currentBlockSize, 0.0f);
+        scratch.assign((size_t) currentBlockSize, 0.0f);
 
-        // A model that can't run at the new settings is dropped rather than letting the exception reach the host.
-        try
-        {
-            if (model != nullptr)
-                model->prepare(currentSampleRate, currentBlockSize);
-        }
-        catch (const std::exception&)
-        {
-            failedModel = std::move(model);
-            normalizeGainDb = 0.0f;
-        }
-        try
-        {
-            if (ir != nullptr)
-                ir->prepare(currentSampleRate, currentBlockSize);
-        }
-        catch (const std::exception&)
-        {
-            failedIr = std::move(ir);
-        }
-
-        // Start at the current settings rather than ramping up from silence.
-        inputGain.reset(sampleRate, 0.02);
-        outputGain.reset(sampleRate, 0.02);
-        inputGain.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(inputGainParam->load()));
-        outputGain.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(targetOutputGainDb()));
+        // Settles pending swaps and re-prepares the slots' models; one that can't run at the new settings is
+        // dropped rather than letting the exception reach the host. Gains start at the current settings.
+        engine.prepare(currentSampleRate, currentBlockSize, currentParameters());
+        model = engine.getSlot(engine::Engine::SlotId::amp).getActiveModel();
+        ir = engine.getSlot(engine::Engine::SlotId::cab).getActiveModel();
     }
 
     updateLatency();
+}
+
+engine::Engine::Parameters UmbrielProcessor::currentParameters() const
+{
+    engine::Engine::Parameters p;
+    p.inputGain = juce::Decibels::decibelsToGain(inputGainParam->load());
+    p.outputGain = juce::Decibels::decibelsToGain(outputGainParam->load());
+    p.normalize = normalizeParam->load() > 0.5f;
+    p.cabEnabled = irEnabledParam->load() > 0.5f;
+    return p;
 }
 
 void UmbrielProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -113,57 +112,31 @@ void UmbrielProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
 
     const int numInputs = getTotalNumInputChannels();
     const int numSamples = buffer.getNumSamples();
-    if (numInputs == 0)
+    const juce::SpinLock::ScopedTryLockType lock(prepareLock);
+    if (numInputs == 0 || !lock.isLocked())
     {
         buffer.clear();
         return;
     }
 
-    inputGain.setTargetValue(juce::Decibels::decibelsToGain(inputGainParam->load()));
-    outputGain.setTargetValue(juce::Decibels::decibelsToGain(targetOutputGainDb()));
-
-    const juce::SpinLock::ScopedTryLockType lock(modelLock);
-    if (!lock.isLocked())
-    {
-        // A model is being swapped in right now; drop this block rather than wait.
-        buffer.clear();
-        return;
-    }
-
-    const bool useIr = ir != nullptr && irEnabledParam->load() > 0.5f;
+    const auto parameters = currentParameters();
 
     // Hosts may occasionally exceed the block size given to prepareToPlay, so work in chunks.
     for (int start = 0; start < numSamples; start += currentBlockSize)
     {
         const int n = juce::jmin(currentBlockSize, numSamples - start);
-        float* current = scratchA.data();
-        float* spare = scratchB.data();
+        float* mono = scratch.data();
 
         // Bass is mono: sum to mono if the host gives us a stereo input.
         const float* left = buffer.getReadPointer(0, start);
         const float* right = numInputs > 1 ? buffer.getReadPointer(1, start) : nullptr;
         for (int i = 0; i < n; ++i)
-        {
-            const float x = right != nullptr ? 0.5f * (left[i] + right[i]) : left[i];
-            current[i] = x * inputGain.getNextValue();
-        }
+            mono[i] = right != nullptr ? 0.5f * (left[i] + right[i]) : left[i];
 
-        if (model != nullptr)
-        {
-            model->process(current, spare, n);
-            std::swap(current, spare);
-        }
-        if (useIr)
-        {
-            ir->process(current, spare, n);
-            std::swap(current, spare);
-        }
-
-        for (int i = 0; i < n; ++i)
-            current[i] *= outputGain.getNextValue();
+        engine.process(mono, n, parameters);
 
         for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
-            buffer.copyFrom(ch, start, current, n);
+            buffer.copyFrom(ch, start, mono, n);
     }
 }
 
@@ -187,9 +160,11 @@ juce::String UmbrielProcessor::loadModel(Slot slot, std::unique_ptr<NamModel> lo
         return "No model";
 
     std::lock_guard<std::mutex> guard(loadMutex);
+    engine.reapRetired();
     try
     {
-        loaded->prepare(currentSampleRate, currentBlockSize);
+        const auto& spec = engine.getSpec();
+        loaded->prepare(spec.sampleRate, spec.maxBlockSize);
         if (slot == Slot::model)
             applyQuality(*loaded);
     }
@@ -198,43 +173,36 @@ juce::String UmbrielProcessor::loadModel(Slot slot, std::unique_ptr<NamModel> lo
         return loaded->getFile().getFileName() + ": " + e.what();
     }
 
-    const float newNormalizeGainDb =
-        loaded->hasLoudness() ? targetLoudnessDb - (float) loaded->getLoudness() : 0.0f;
     publish(slot, std::move(loaded));
-
-    // After the swap, so the outgoing model never plays with the incoming model's gain.
-    if (slot == Slot::model)
-        normalizeGainDb = newNormalizeGainDb;
-    updateLatency();
     return {};
 }
 
 void UmbrielProcessor::clear(Slot slot)
 {
     std::lock_guard<std::mutex> guard(loadMutex);
-    if (slot == Slot::model)
-        normalizeGainDb = 0.0f;
+    engine.reapRetired();
     publish(slot, nullptr);
-    updateLatency();
 }
 
 void UmbrielProcessor::publish(Slot slot, std::unique_ptr<NamModel> newModel)
 {
-    {
-        const juce::SpinLock::ScopedLockType lock(modelLock);
-        std::swap(slotRef(slot), newModel);
-    }
-    // newModel now holds the previous one, which gets destroyed here, off the audio thread.
+    // The audio thread crossfades to it at its next block; the outgoing instance comes back through the retire queue.
+    auto instance = std::make_unique<engine::SlotInstance>();
+    if (slot == Slot::model && newModel != nullptr && newModel->hasLoudness())
+        instance->gain = juce::Decibels::decibelsToGain(targetLoudnessDb - (float) newModel->getLoudness());
+    instance->model = std::move(newModel);
+
+    slotRef(slot) = instance->model.get();
+    engine.post(slot == Slot::model ? engine::Engine::SlotId::amp : engine::Engine::SlotId::cab, std::move(instance));
+    updateLatency();
+    // The session reference follows the slot: a restored missing reference is dropped once the user loads or clears.
+    slotReferences.forget(slot == Slot::model ? umbriel::state::ampSlot : umbriel::state::cabSlot);
 }
 
 void UmbrielProcessor::updateLatency()
 {
-    int latency = 0;
-    if (model != nullptr)
-        latency += model->getLatencySamples();
-    if (ir != nullptr)
-        latency += ir->getLatencySamples();
-    setLatencySamples(latency);
+    // Constant for a given host rate, except while a model trained at another rate is loaded.
+    setLatencySamples(engine.getLatencySamples(model, ir));
 }
 
 void UmbrielProcessor::applyQuality(NamModel& target)
@@ -243,11 +211,8 @@ void UmbrielProcessor::applyQuality(NamModel& target)
     if (auto* slimmable = target.getSlimmable())
         slimmable->SetSlimmableSize(quality == qualityFull ? 1.0 : 0.0);
     appliedQuality = quality;
-}
-
-float UmbrielProcessor::targetOutputGainDb() const
-{
-    return outputGainParam->load() + (normalizeParam->load() > 0.5f ? normalizeGainDb.load() : 0.0f);
+    qualityError.clear();
+    failedQuality = -1;
 }
 
 void UmbrielProcessor::timerCallback()
@@ -258,24 +223,70 @@ void UmbrielProcessor::timerCallback()
 void UmbrielProcessor::syncQualityToModel()
 {
     std::lock_guard<std::mutex> guard(loadMutex);
-    if (model == nullptr || (int) qualityParam->load() == appliedQuality)
+    engine.reapRetired();
+
+    const int quality = (int) qualityParam->load();
+    if (model == nullptr || quality == appliedQuality)
+    {
+        // Nothing to switch (any earlier failure no longer applies).
+        qualityError.clear();
+        failedQuality = -1;
+        return;
+    }
+    // Only A2 containers switch size (see NamModel::getSlimmable()); other models play their one size.
+    if (model->getSlimmable() == nullptr)
+    {
+        appliedQuality = quality;
+        return;
+    }
+
+    // The live instance is never touched: a fresh one is loaded from the file, built at the requested size and
+    // crossfaded in. If that fails, appliedQuality keeps naming the size that plays and the error is reported;
+    // the attempt is retried when the file changes or comes back, not reparsed on every tick.
+    const auto file = model->getFile();
+    const auto fileTime = file.existsAsFile() ? file.getLastModificationTime() : juce::Time();
+    if (quality == failedQuality && fileTime == failedFileTime)
         return;
 
-    try
+    juce::String error = "file not found";
+    if (fileTime != juce::Time())
     {
-        applyQuality(*model);
+        try
+        {
+            auto next = NamModel::load(file);
+            const auto& spec = engine.getSpec();
+            next->prepare(spec.sampleRate, spec.maxBlockSize);
+            applyQuality(*next);
+            publish(Slot::model, std::move(next));
+            return;
+        }
+        catch (const std::exception& e)
+        {
+            error = e.what();
+        }
     }
-    catch (const std::exception&)
-    {
-        // Keep playing at the current size, and don't retry on every timer tick.
-        appliedQuality = (int) qualityParam->load();
-    }
+    failedQuality = quality;
+    failedFileTime = fileTime;
+    qualityError = "Still playing " + juce::String(appliedQuality == qualityFull ? "Full" : "Lite") + ": couldn't reload "
+                   + file.getFileName() + " (" + error + ")";
+}
+
+int UmbrielProcessor::getAppliedQuality()
+{
+    std::lock_guard<std::mutex> guard(loadMutex);
+    return model != nullptr ? appliedQuality : -1;
+}
+
+juce::String UmbrielProcessor::getQualityError()
+{
+    std::lock_guard<std::mutex> guard(loadMutex);
+    return qualityError;
 }
 
 juce::String UmbrielProcessor::getDescription(Slot slot)
 {
     std::lock_guard<std::mutex> guard(loadMutex);
-    const auto& target = slotRef(slot);
+    const auto* target = slotRef(slot);
     if (target == nullptr)
         return {};
     return target->getFile().getFileName() + "\n" + target->describe();
@@ -287,34 +298,83 @@ bool UmbrielProcessor::isModelSlimmable()
     return model != nullptr && model->getSlimmable() != nullptr;
 }
 
-void UmbrielProcessor::getStateInformation(juce::MemoryBlock& destData)
+umbriel::state::SlotReference UmbrielProcessor::getSlotReference(Slot slot)
 {
-    auto state = parameters.copyState();
+    const void* installed = nullptr;
+    juce::File installedFile;
     {
         std::lock_guard<std::mutex> guard(loadMutex);
-        state.setProperty(modelPathId, model != nullptr ? model->getFile().getFullPathName() : juce::String(), nullptr);
-        state.setProperty(irPathId, ir != nullptr ? ir->getFile().getFullPathName() : juce::String(), nullptr);
+        if (const auto& target = slotRef(slot))
+        {
+            installed = target;
+            installedFile = target->getFile();
+        }
     }
-    if (auto xml = state.createXml())
-        copyXmlToBinary(*xml, destData);
+    return slotReferences.resolve(slot == Slot::model ? umbriel::state::ampSlot : umbriel::state::cabSlot, installed,
+                                  installedFile);
+}
+
+void UmbrielProcessor::getStateInformation(juce::MemoryBlock& destData)
+{
+    using namespace umbriel;
+    auto values = state::defaultParamValues();
+    for (size_t i = 0; i < params::registry.size(); ++i)
+        if (const auto* value = parameters.getRawParameterValue(params::registry[i].id))
+            values[i] = value->load();
+
+    const std::array<state::SlotReference, state::numSlots> slots { getSlotReference(Slot::model),
+                                                                     getSlotReference(Slot::ir) };
+    state::writeBlob(state::writeSession(values, slots), destData);
 }
 
 void UmbrielProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
-    const auto xml = getXmlFromBinary(data, sizeInBytes);
-    if (xml == nullptr || !xml->hasTagName(parameters.state.getType()))
-        return;
+    using namespace umbriel;
+    state::Session session;
+    if (!state::readBlob(data, sizeInBytes, session))
+        return; // corrupt, truncated or not ours: keep the current state
 
-    const auto state = juce::ValueTree::fromXml(*xml);
-    parameters.replaceState(state);
-
-    for (const auto& [slot, id] : { std::pair { Slot::model, modelPathId }, std::pair { Slot::ir, irPathId } })
+    // Rebuilt from the registry rather than taken from the blob, so every parameter gets a sane value.
+    juce::ValueTree paramTree(parameters.state.getType());
+    for (size_t i = 0; i < params::registry.size(); ++i)
     {
-        const juce::File file(state.getProperty(id).toString());
-        if (file.existsAsFile())
-            loadFile(slot, file);
-        else
+        juce::ValueTree param(state::paramType);
+        param.setProperty("id", params::registry[i].id, nullptr);
+        param.setProperty("value", session.params[i], nullptr);
+        paramTree.appendChild(param, nullptr);
+    }
+    parameters.replaceState(paramTree);
+
+    for (const auto slot : { Slot::model, Slot::ir })
+    {
+        const int index = slot == Slot::model ? state::ampSlot : state::cabSlot;
+        const auto& reference = session.slots[(size_t) index];
+        state::SlotReference restored { reference, state::SlotStatus::empty };
+
+        const bool exists = juce::File::isAbsolutePath(reference.path) && juce::File(reference.path).existsAsFile();
+        if (reference.isEmpty())
             clear(slot);
+        else if (!exists)
+            restored.status = state::SlotStatus::missing;
+        else if (loadFile(slot, juce::File(reference.path)).isNotEmpty())
+            restored.status = state::SlotStatus::failed;
+        else
+        {
+            restored.status = state::SlotStatus::loaded;
+            if (const auto hashed = state::ModelReference::fromFile(juce::File(reference.path)); !hashed.isEmpty())
+                restored.reference.sha256 = hashed.sha256;
+        }
+
+        // A reference that didn't load leaves the slot empty rather than playing the previous session's model.
+        if (restored.status == state::SlotStatus::missing || restored.status == state::SlotStatus::failed)
+            clear(slot);
+
+        const void* installed = nullptr;
+        {
+            std::lock_guard<std::mutex> guard(loadMutex);
+            installed = slotRef(slot);
+        }
+        slotReferences.remember(index, restored, installed);
     }
 }
 

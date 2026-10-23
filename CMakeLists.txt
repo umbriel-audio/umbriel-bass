@@ -54,6 +54,11 @@ set(UMBRIEL_SOURCES
     Source/NamModel.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp)
+# Engine: fixed internal rate, boundary resampler, crossfaded slot swaps (N4).
+list(APPEND UMBRIEL_SOURCES Source/engine/Engine.cpp Source/engine/ModelSlot.cpp)
+
+# State v1 (N5): parameter registry, session schema + migrations, rig JSON.
+list(APPEND UMBRIEL_SOURCES Source/state/SessionState.cpp Source/state/Rig.cpp)
 
 set(UMBRIEL_DEFINITIONS
     JUCE_WEB_BROWSER=0
@@ -105,6 +110,10 @@ target_sources(UmbrielBassTests PRIVATE
     Tests/UmbrielBassTests.cpp)
 # Latency truth + synthetic-model seam (N1).
 target_sources(UmbrielBassTests PRIVATE Tests/LatencyTests.cpp)
+# DSP block library, header-only in Source/dsp (N6).
+target_sources(UmbrielBassTests PRIVATE Tests/DspTests.cpp)
+# Engine: constant latency, anti-aliasing, lock-free swaps (N4).
+target_sources(UmbrielBassTests PRIVATE Tests/EngineTests.cpp)
 target_include_directories(UmbrielBassTests PRIVATE Source)
 target_compile_definitions(UmbrielBassTests PRIVATE
     ${UMBRIEL_DEFINITIONS}
@@ -123,6 +132,14 @@ target_link_libraries(UmbrielBassTests
         juce::juce_audio_utils
     PUBLIC
         juce::juce_recommended_config_flags)
+
+# ---- State v1 (N5) -----------------------------------------------------------
+# juce::SHA256 hashes model files for session references.
+target_link_libraries(UmbrielBass PRIVATE juce::juce_cryptography)
+target_link_libraries(UmbrielBassTests PRIVATE juce::juce_cryptography)
+target_sources(UmbrielBassTests PRIVATE Tests/StateV1Tests.cpp)
+target_compile_definitions(UmbrielBassTests PRIVATE
+    UMBRIEL_STATE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/Tests/fixtures/state")
 
 # ---- ASIO (Windows) ----------------------------------------------------------
 # JUCE bundles Steinberg's ASIO SDK headers (dual Steinberg/GPLv3 licence; we use them under GPLv3). JUCE compiles its

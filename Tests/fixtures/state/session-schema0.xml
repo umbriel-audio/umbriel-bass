@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<UmbrielBass modelPath="C:\Users\peter\AppData\Local\Temp\umbriel-schema0-capture\A2.nam"
+             irPath="C:\Users\peter\AppData\Local\Temp\umbriel-schema0-capture\cab-ir-512.wav">
+  <PARAM id="input" value="6.0"/>
+  <PARAM id="irEnabled" value="0.0"/>
+  <PARAM id="normalize" value="0.0"/>
+  <PARAM id="output" value="-3.5"/>
+  <PARAM id="quality" value="1.0"/>
+</UmbrielBass>

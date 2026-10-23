@@ -13,9 +13,11 @@
 #include <vector>
 
 #include "IPlugResampler.h"
+#include "engine/AntiAliasFilter.h"
 
 // Runs a mono block function at another sample rate: host -> model rate -> host, using the two Lanczos
-// (A = 12) stages from AudioDSPTools. Replaces dsp::ResamplingContainer, which on the audio thread can
+// (A = 12) stages from AudioDSPTools. A decimating stage is preceded by an AntiAliasFilter where needed, since
+// the Lanczos kernel keeps the input-rate cutoff and would otherwise fold content above the output Nyquist back. Replaces dsp::ResamplingContainer, which on the audio thread can
 // throw, writes to std::cerr when it underruns, calls through std::function, and reports its warm-up
 // sample count as latency rather than the actual delay.
 //
@@ -74,6 +76,15 @@ public:
         if ((maxChunk + backlog) * (model / g) > limit || (maxModelBlock + backlog) * (host / g) > limit)
             throw std::invalid_argument("Sample rate ratio would overflow the resampler's phase counters");
 
+        // Anti-alias low-pass ahead of whichever stage decimates (only where folding could reach the audio band).
+        filterHostSide = AntiAliasFilter::isNeeded(hostRate, modelRate);
+        filterModelSide = AntiAliasFilter::isNeeded(modelRate, hostRate);
+        if (filterHostSide)
+            hostSideFilter.prepare(hostRate, modelRate, maxChunk);
+        if (filterModelSide)
+            modelSideFilter.prepare(modelRate, hostRate, maxModelBlock);
+        filtered.assign((size_t) maxChunk, 0.0f);
+
         modelIn.assign((size_t) maxModelBlock, 0.0f);
         modelOut.assign((size_t) maxModelBlock, 0.0f);
         priming = primeOutputs;
@@ -98,6 +109,11 @@ public:
         {
             const int n = std::min(maxChunk, numFrames - start);
             float* in[] = { const_cast<float*>(input) + start };
+            if (filterHostSide)
+            {
+                hostSideFilter.process(input + start, filtered.data(), n);
+                in[0] = filtered.data();
+            }
             float* out[] = { output + start };
 
             toModel->PushBlock(in, (size_t) n);
@@ -107,6 +123,8 @@ public:
                 if (got == 0)
                     break;
                 modelFn(modelIn.data(), modelOut.data(), (int) got);
+                if (filterModelSide)
+                    modelSideFilter.process(modelOut.data(), modelOut.data(), (int) got);
                 fromModel->PushBlock(modelOutPtr, got);
             }
 
@@ -140,6 +158,8 @@ private:
         // a function-local static makes it safe when two instances are prepared on different threads.
         [[maybe_unused]] static const bool tablesReady = [] { return std::make_unique<Lanczos>(48000.0f, 44100.0f) != nullptr; }();
 
+        hostSideFilter.reset();
+        modelSideFilter.reset();
         toModel = std::make_unique<Lanczos>((float) hostRate, (float) modelRate);
         fromModel = std::make_unique<Lanczos>((float) modelRate, (float) hostRate);
         underruns = 0;
@@ -181,7 +201,9 @@ private:
         const double ratio = hostRate / modelRate;
         const double cutoff = 0.4 * std::min(1.0, 1.0 / ratio); // cycles per host sample
         const int half = 32 * (int) std::ceil(std::max(1.0, ratio));
-        const int maxLag = 8 * ((int) lanczosA + 2) * (int) std::ceil(std::max(1.0, ratio)) + 4 * priming + 64;
+        const int maxLag = 8 * ((int) lanczosA + 2) * (int) std::ceil(std::max(1.0, ratio)) + 4 * priming + 64
+                           + (filterHostSide ? hostSideFilter.getLatencySamples() : 0)
+                           + (filterModelSide ? (int) std::ceil(modelSideFilter.getLatencySamples() * ratio) : 0);
 
         std::vector<float> pulse((size_t) (2 * half + 1));
         for (int k = 0; k <= 2 * half; ++k)
@@ -224,4 +246,7 @@ private:
 
     std::unique_ptr<Lanczos> toModel, fromModel;
     std::vector<float> modelIn, modelOut;
+    AntiAliasFilter hostSideFilter, modelSideFilter;
+    bool filterHostSide = false, filterModelSide = false;
+    std::vector<float> filtered;
 };

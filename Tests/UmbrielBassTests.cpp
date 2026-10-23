@@ -254,7 +254,9 @@ public:
             auto resampled = makeProcessor(44100.0, 512);
             expectEquals(resampled->loadFile(Slot::model, a2Model()), juce::String());
             expectGreaterThan(resampled->getLatencySamples(), 0);
-            expect(resampled->getDescription(Slot::model).contains("resampling"));
+            // The engine resamples once at the boundary; the 48 kHz model itself runs natively.
+            expect(resampled->getEngine().isResampling());
+            expect(!resampled->getDescription(Slot::model).contains("resampling"));
 
             const auto result = render(*resampled, bassSignal(44100.0, 1.0), { 512 });
             expect(allFinite(result.output), "output contains NaN/Inf");
@@ -394,9 +396,12 @@ public:
                     const auto full = render(*processor, signal, { 512, 100, 1, 333 }, true);
                     expectEquals(full.allocations, 0, "Full, " + label);
 
+                    const int swaps = processor->getEngine().getSlot(engine::Engine::SlotId::amp).getSwapCount();
                     setParameter(*processor, "quality", 1.0f);
                     processor->syncQualityToModel();
                     const auto lite = render(*processor, signal, { 512, 100, 1, 333 }, true);
+                    expectEquals(processor->getEngine().getSlot(engine::Engine::SlotId::amp).getSwapCount(), swaps + 1,
+                                 "precondition: Lite was crossfaded in during the tracked render, " + label);
                     expectEquals(lite.allocations, 0, "Lite, " + label);
                 }
             }
