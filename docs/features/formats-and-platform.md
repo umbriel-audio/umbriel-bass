@@ -58,4 +58,4 @@ n/a
   (JUCE 9.0.3).
 - 2026-10-22 `f12cb15` — product named Umbriel Bass (Umbriel Audio); AVX2 requirement in the README.
 - 2026-10-22 `4acfa12` — licence AGPL-3.0-or-later.
-- 2026-10-23 — CLAP format (uncommitted).
+- 2026-10-23 — CLAP format (`4e5e01e`).
