@@ -2,7 +2,7 @@
 id: gate-and-tuner
 name: Gate and tuner
 status: shipped
-since: 2026-10-23 (uncommitted)
+since: 2026-10-23
 last-verified: 2026-10-23
 ---
 
@@ -54,4 +54,4 @@ pending
 ## Changelog
 
 - 2026-10-23 — Gate and tuner wired into the plugin (pre-compression taps, gate applied after the cab), with
-  Tuner Mute, Reference A4 and a tuner readout (uncommitted).
+  Tuner Mute, Reference A4 and a tuner readout (`c396a23`).

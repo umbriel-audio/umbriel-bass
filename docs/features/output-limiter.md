@@ -2,7 +2,7 @@
 id: output-limiter
 name: Output limiter and safety
 status: shipped
-since: 2026-10-23 (uncommitted)
+since: 2026-10-23
 last-verified: 2026-10-23
 ---
 
@@ -74,4 +74,4 @@ pending
 ## Changelog
 
 - 2026-10-23 — Output limiter, NaN guard with model reset, Sub HPF, DC block and Safe DI wired into the plugin
-  (uncommitted).
+  (`c396a23`).

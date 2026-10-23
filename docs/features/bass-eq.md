@@ -2,7 +2,7 @@
 id: bass-eq
 name: Bass EQ
 status: shipped
-since: 2026-10-23 (uncommitted)
+since: 2026-10-23
 last-verified: 2026-10-23
 ---
 
@@ -45,4 +45,4 @@ pending
 
 ## Changelog
 
-- 2026-10-23 — Bass EQ wired into the plugin after the cab, with its controls in the editor (uncommitted).
+- 2026-10-23 — Bass EQ wired into the plugin after the cab, with its controls in the editor (`c396a23`).

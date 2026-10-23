@@ -97,4 +97,4 @@ pending
 - 2026-10-23 `1ab733f` — lock-free swaps with a 30 ms crossfade; Full/Lite as a crossfaded swap; truthful size
   on a failed reload.
 - 2026-10-23 — robust loading: every file checked and test-rendered before it can play; readable errors;
-  per-channel PReLU slopes checked; ConvNet captures refused (uncommitted).
+  per-channel PReLU slopes checked; ConvNet captures refused (`c396a23`).

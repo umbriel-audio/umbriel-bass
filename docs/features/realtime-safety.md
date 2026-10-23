@@ -54,4 +54,4 @@ n/a
 - 2026-10-23 `1ab733f` — lock-free swaps; old models freed only on the message thread.
 - 2026-10-23 `ca5298d` — Linux CI under ASan/UBSan and RealtimeSanitizer.
 - 2026-10-23 — full default chain under an every-parameter-every-block automation fuzz with zero allocations; NaN guard
-  quarantines a poisoned capture on the audio thread and resets it on the message thread (uncommitted).
+  quarantines a poisoned capture on the audio thread and resets it on the message thread (`c396a23`).

@@ -2,7 +2,7 @@
 id: comp
 name: Comp
 status: shipped
-since: 2026-10-23 (uncommitted)
+since: 2026-10-23
 last-verified: 2026-10-23
 ---
 
@@ -64,4 +64,4 @@ pending
 
 ## Changelog
 
-- 2026-10-23 — Comp wired into the plugin before the amp, with simple and advanced controls (uncommitted).
+- 2026-10-23 — Comp wired into the plugin before the amp, with simple and advanced controls (`c396a23`).

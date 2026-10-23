@@ -63,4 +63,4 @@ n/a
 - 2026-10-23 `1ab733f` — state v1: parameter registry snapshot, schema version and migrations, missing-file
   references (path, SHA-256, file name), corrupt-state fuzzing.
 - 2026-10-23 — 35 new parameters (version hint 2); sessions saved before them, including the schema 0 fixture,
-  load with the new parameters at their defaults; Tuner Mute always reopens off (uncommitted).
+  load with the new parameters at their defaults; Tuner Mute always reopens off (`c396a23`).
