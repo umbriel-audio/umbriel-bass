@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(BassModel VERSION 0.1.0 LANGUAGES C CXX)
+project(UmbrielBass VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -34,7 +34,7 @@ target_include_directories(nam_headers SYSTEM INTERFACE
     "${NAM_CORE_DIR}/Dependencies/AudioDSPTools/dsp")
 # Must match between NAM and everything that includes its headers.
 target_compile_definitions(nam_headers INTERFACE NAM_SAMPLE_FLOAT NAM_ENABLE_A2_FAST)
-# AVX2 cuts NAM's CPU substantially (see BassModelBench). It's set here rather than only on nam_core because
+# AVX2 cuts NAM's CPU substantially (see UmbrielBassBench). It's set here rather than only on nam_core because
 # Eigen's alignment and allocator choice depend on the SIMD level, so every file that includes Eigen must agree.
 if(MSVC)
     target_compile_options(nam_headers INTERFACE /arch:AVX2)
@@ -50,36 +50,39 @@ if(MSVC)
 endif()
 
 # ---- Sources shared by the plugin and the tests -------------------------------
-set(BASSMODEL_SOURCES
+set(UMBRIEL_SOURCES
     Source/NamModel.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp)
 
-set(BASSMODEL_DEFINITIONS
+set(UMBRIEL_DEFINITIONS
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0)
 
 # ---- Plugin ------------------------------------------------------------------
-juce_add_plugin(BassModel
-    COMPANY_NAME "BassModel"
-    PLUGIN_MANUFACTURER_CODE Bsmd
-    PLUGIN_CODE Bsm1
+# The plugin codes and BUNDLE_ID (also the future CLAP ID) freeze at the first public binary: hosts use them to
+# identify the plugin in saved sessions, so changing them afterwards orphans users' projects.
+juce_add_plugin(UmbrielBass
+    COMPANY_NAME "Umbriel Audio"
+    PLUGIN_MANUFACTURER_CODE Umbr
+    PLUGIN_CODE Umb1
+    BUNDLE_ID com.umbrielaudio.umbriel-bass
     FORMATS VST3 Standalone
-    PRODUCT_NAME "Bass Model"
+    PRODUCT_NAME "Umbriel Bass"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
     IS_MIDI_EFFECT FALSE
     COPY_PLUGIN_AFTER_BUILD FALSE)
 
-target_sources(BassModel PRIVATE ${BASSMODEL_SOURCES})
-target_compile_definitions(BassModel PUBLIC ${BASSMODEL_DEFINITIONS})
+target_sources(UmbrielBass PRIVATE ${UMBRIEL_SOURCES})
+target_compile_definitions(UmbrielBass PUBLIC ${UMBRIEL_DEFINITIONS})
 if(MSVC)
-    target_compile_options(BassModel PRIVATE /bigobj)
+    target_compile_options(UmbrielBass PRIVATE /bigobj)
 endif()
 
-target_link_libraries(BassModel
+target_link_libraries(UmbrielBass
     PRIVATE
         nam_headers
         juce::juce_audio_utils
@@ -87,34 +90,34 @@ target_link_libraries(BassModel
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags)
 
-# JUCE compiles BassModel into a static "SharedCode" library that each format links, so NAM's objects
+# JUCE compiles UmbrielBass into a static "SharedCode" library that each format links, so NAM's objects
 # must go into the format binaries themselves (see nam_core above).
-foreach(format_target BassModel_VST3 BassModel_Standalone)
+foreach(format_target UmbrielBass_VST3 UmbrielBass_Standalone)
     target_link_libraries(${format_target} PRIVATE nam_core)
 endforeach()
 
 # ---- Headless tests ----------------------------------------------------------
-juce_add_console_app(BassModelTests PRODUCT_NAME "BassModelTests")
+juce_add_console_app(UmbrielBassTests PRODUCT_NAME "UmbrielBassTests")
 
-target_sources(BassModelTests PRIVATE
-    ${BASSMODEL_SOURCES}
+target_sources(UmbrielBassTests PRIVATE
+    ${UMBRIEL_SOURCES}
     Tests/AllocationTracker.cpp
-    Tests/BassModelTests.cpp)
+    Tests/UmbrielBassTests.cpp)
 # Latency truth + synthetic-model seam (N1).
-target_sources(BassModelTests PRIVATE Tests/LatencyTests.cpp)
-target_include_directories(BassModelTests PRIVATE Source)
-target_compile_definitions(BassModelTests PRIVATE
-    ${BASSMODEL_DEFINITIONS}
-    BASSMODEL_EXAMPLE_MODELS="${NAM_CORE_DIR}/example_models"
+target_sources(UmbrielBassTests PRIVATE Tests/LatencyTests.cpp)
+target_include_directories(UmbrielBassTests PRIVATE Source)
+target_compile_definitions(UmbrielBassTests PRIVATE
+    ${UMBRIEL_DEFINITIONS}
+    UMBRIEL_EXAMPLE_MODELS="${NAM_CORE_DIR}/example_models"
     # End-to-end test hosts the shipped VST3, which catches linkage problems unit tests can't see.
     JUCE_PLUGINHOST_VST3=1
-    BASSMODEL_VST3_PATH="$<TARGET_GENEX_EVAL:BassModel_VST3,$<TARGET_PROPERTY:BassModel_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>")
-add_dependencies(BassModelTests BassModel_VST3)
+    UMBRIEL_VST3_PATH="$<TARGET_GENEX_EVAL:UmbrielBass_VST3,$<TARGET_PROPERTY:UmbrielBass_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>")
+add_dependencies(UmbrielBassTests UmbrielBass_VST3)
 if(MSVC)
-    target_compile_options(BassModelTests PRIVATE /bigobj)
+    target_compile_options(UmbrielBassTests PRIVATE /bigobj)
 endif()
 
-target_link_libraries(BassModelTests
+target_link_libraries(UmbrielBassTests
     PRIVATE
         nam_core
         juce::juce_audio_utils
@@ -123,32 +126,32 @@ target_link_libraries(BassModelTests
 
 # ---- ASIO (Windows) ----------------------------------------------------------
 # JUCE bundles Steinberg's ASIO SDK headers (dual Steinberg/GPLv3 licence; we use them under GPLv3). JUCE compiles its
-# modules once into the BassModel SharedCode library; the linker drops the unused ASIO backend from the VST3. The tests get
+# modules once into the UmbrielBass SharedCode library; the linker drops the unused ASIO backend from the VST3. The tests get
 # the same flag, and also check the shipped Standalone binary.
 if(WIN32)
-    target_compile_definitions(BassModel PUBLIC JUCE_ASIO=1)
-    target_sources(BassModelTests PRIVATE Tests/AsioTests.cpp)
-    target_compile_definitions(BassModelTests PRIVATE
+    target_compile_definitions(UmbrielBass PUBLIC JUCE_ASIO=1)
+    target_sources(UmbrielBassTests PRIVATE Tests/AsioTests.cpp)
+    target_compile_definitions(UmbrielBassTests PRIVATE
         JUCE_ASIO=1
-        BASSMODEL_STANDALONE_PATH="$<TARGET_FILE:BassModel_Standalone>")
-    add_dependencies(BassModelTests BassModel_Standalone)
+        UMBRIEL_STANDALONE_PATH="$<TARGET_FILE:UmbrielBass_Standalone>")
+    add_dependencies(UmbrielBassTests UmbrielBass_Standalone)
 endif()
 
 enable_testing()
-add_test(NAME BassModelTests COMMAND BassModelTests)
+add_test(NAME UmbrielBassTests COMMAND UmbrielBassTests)
 
 # ---- CPU benchmark (not a gate; run with ./build.ps1 -Bench) -----------------
-juce_add_console_app(BassModelBench PRODUCT_NAME "BassModelBench")
-target_sources(BassModelBench PRIVATE Source/NamModel.cpp Tests/BassModelBench.cpp)
-target_include_directories(BassModelBench PRIVATE Source)
-target_compile_definitions(BassModelBench PRIVATE
+juce_add_console_app(UmbrielBassBench PRODUCT_NAME "UmbrielBassBench")
+target_sources(UmbrielBassBench PRIVATE Source/NamModel.cpp Tests/UmbrielBassBench.cpp)
+target_include_directories(UmbrielBassBench PRIVATE Source)
+target_compile_definitions(UmbrielBassBench PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
-    BASSMODEL_EXAMPLE_MODELS="${NAM_CORE_DIR}/example_models")
+    UMBRIEL_EXAMPLE_MODELS="${NAM_CORE_DIR}/example_models")
 if(MSVC)
-    target_compile_options(BassModelBench PRIVATE /bigobj)
+    target_compile_options(UmbrielBassBench PRIVATE /bigobj)
 endif()
-target_link_libraries(BassModelBench
+target_link_libraries(UmbrielBassBench
     PRIVATE
         nam_core
         juce::juce_core

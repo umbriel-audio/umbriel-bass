@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 The Bass Model contributors
+// SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
 #include "PluginEditor.h"
@@ -10,7 +10,7 @@ const juce::Colour panel { 0xff262931 };
 const juce::Colour accent { 0xffe0a040 };
 } // namespace
 
-BassModelEditor::BassModelEditor(BassModelProcessor& p)
+UmbrielEditor::UmbrielEditor(UmbrielProcessor& p)
     : AudioProcessorEditor(p),
       processor(p),
       inputAttachment(p.parameters, "input", inputSlider),
@@ -39,12 +39,12 @@ BassModelEditor::BassModelEditor(BassModelProcessor& p)
     startTimerHz(4);
 }
 
-BassModelEditor::~BassModelEditor()
+UmbrielEditor::~UmbrielEditor()
 {
     stopTimer();
 }
 
-void BassModelEditor::setUpFileRow(FileRow& row, Slot slot, const juce::String& buttonText,
+void UmbrielEditor::setUpFileRow(FileRow& row, Slot slot, const juce::String& buttonText,
                                    const juce::String& patterns)
 {
     row.load.setButtonText(buttonText);
@@ -58,7 +58,7 @@ void BassModelEditor::setUpFileRow(FileRow& row, Slot slot, const juce::String& 
     addAndMakeVisible(row.info);
 }
 
-void BassModelEditor::setUpKnob(juce::Slider& slider, juce::Label& label, const juce::String& text)
+void UmbrielEditor::setUpKnob(juce::Slider& slider, juce::Label& label, const juce::String& text)
 {
     slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
     slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 70, 20);
@@ -72,7 +72,7 @@ void BassModelEditor::setUpKnob(juce::Slider& slider, juce::Label& label, const 
     addAndMakeVisible(label);
 }
 
-void BassModelEditor::chooseFile(Slot slot, const juce::String& patterns)
+void UmbrielEditor::chooseFile(Slot slot, const juce::String& patterns)
 {
     chooser = std::make_unique<juce::FileChooser>(slot == Slot::model ? "Choose a NAM model" : "Choose a cab IR",
                                                   juce::File(), patterns);
@@ -92,7 +92,7 @@ void BassModelEditor::chooseFile(Slot slot, const juce::String& patterns)
                          });
 }
 
-void BassModelEditor::timerCallback()
+void UmbrielEditor::timerCallback()
 {
     const auto show = [](juce::Label& label, const juce::String& text, const juce::String& placeholder)
     {
@@ -106,20 +106,20 @@ void BassModelEditor::timerCallback()
     qualityBox.setEnabled(processor.isModelSlimmable());
 }
 
-void BassModelEditor::paint(juce::Graphics& g)
+void UmbrielEditor::paint(juce::Graphics& g)
 {
     g.fillAll(background);
 
     auto area = getLocalBounds().reduced(12);
     g.setColour(accent);
     g.setFont(juce::FontOptions(22.0f).withStyle("Bold"));
-    g.drawText("BASS MODEL", area.removeFromTop(30), juce::Justification::centredLeft);
+    g.drawText("UMBRIEL BASS", area.removeFromTop(30), juce::Justification::centredLeft);
 
     g.setColour(panel);
     g.fillRoundedRectangle(area.removeFromTop(120).toFloat(), 6.0f);
 }
 
-void BassModelEditor::resized()
+void UmbrielEditor::resized()
 {
     auto area = getLocalBounds().reduced(12);
     area.removeFromTop(30);

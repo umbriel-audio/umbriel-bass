@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Builds Bass Model and optionally runs the test gates.
+    Builds Umbriel Bass and optionally runs the test gates.
 .DESCRIPTION
     Loads the MSVC x64 environment (like the Developer Command Prompt), then configures and builds
     with CMake + Ninja into build/<config>. Uses Visual Studio's bundled CMake/Ninja when they're not on PATH.
@@ -57,8 +57,8 @@ function Invoke-Build([string] $config, [string[]] $targets) {
 }
 
 function Invoke-Tests([string] $dir, [string] $category = '') {
-    $exe = Get-ChildItem $dir -Recurse -Filter 'BassModelTests.exe' | Select-Object -First 1
-    if (-not $exe) { throw "BassModelTests.exe not found under $dir" }
+    $exe = Get-ChildItem $dir -Recurse -Filter 'UmbrielBassTests.exe' | Select-Object -First 1
+    if (-not $exe) { throw "UmbrielBassTests.exe not found under $dir" }
     if ($category) { & $exe.FullName $category } else { & $exe.FullName }
     if ($LASTEXITCODE) { throw "Tests failed: $($exe.FullName)" }
 }
@@ -67,7 +67,7 @@ Initialize-MsvcEnvironment
 
 if ($Gates) {
     Invoke-Tests (Invoke-Build 'Release' @())
-    Invoke-Tests (Invoke-Build 'Debug' @('BassModelTests'))
+    Invoke-Tests (Invoke-Build 'Debug' @('UmbrielBassTests'))
     Write-Host 'ALL GATES PASSED' -ForegroundColor Green
     return
 }
@@ -75,7 +75,7 @@ if ($Gates) {
 $dir = Invoke-Build $Config @()
 if ($Test) { Invoke-Tests $dir $Category }
 if ($Bench) {
-    $bench = Get-ChildItem $dir -Recurse -Filter 'BassModelBench.exe' | Select-Object -First 1
-    if (-not $bench) { throw "BassModelBench.exe not found under $dir" }
+    $bench = Get-ChildItem $dir -Recurse -Filter 'UmbrielBassBench.exe' | Select-Object -First 1
+    if (-not $bench) { throw "UmbrielBassBench.exe not found under $dir" }
     & $bench.FullName
 }

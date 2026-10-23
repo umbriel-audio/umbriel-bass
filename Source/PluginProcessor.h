@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 The Bass Model contributors
+// SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
 #pragma once
@@ -12,13 +12,13 @@
 
 #include "NamModel.h"
 
-class BassModelProcessor : public juce::AudioProcessor, private juce::Timer
+class UmbrielProcessor : public juce::AudioProcessor, private juce::Timer
 {
 public:
     enum class Slot { model, ir };
 
-    BassModelProcessor();
-    ~BassModelProcessor() override;
+    UmbrielProcessor();
+    ~UmbrielProcessor() override;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -29,7 +29,7 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
 
-    const juce::String getName() const override { return "Bass Model"; }
+    const juce::String getName() const override { return "Umbriel Bass"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
@@ -87,5 +87,5 @@ private:
     std::atomic<float>* qualityParam = nullptr;
     std::atomic<float>* irEnabledParam = nullptr;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BassModelProcessor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(UmbrielProcessor)
 };

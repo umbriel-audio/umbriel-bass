@@ -1,7 +1,8 @@
-# Bass Model — guidance for AI coding agents (Claude Code etc.)
+# Umbriel Bass — guidance for AI coding agents (Claude Code etc.)
 
-Bass amp-modeling plugin (VST3 + Standalone) built with JUCE 9 on NeuralAmpModelerCore (NAM), including
-A2 models with Full/Lite sizes. Open source (AGPLv3). Human contributors: see `CONTRIBUTING.md`.
+Umbriel Bass, by Umbriel Audio: a bass amp-modeling plugin (VST3 + Standalone) built with JUCE 9 on
+NeuralAmpModelerCore (NAM), including A2 models with Full/Lite sizes. Open source (AGPLv3). Human contributors: see
+`CONTRIBUTING.md`.
 
 **Start here:** if a local `BUILD-STATE.md` exists (untracked working notes), read it for current state and next action.
 
@@ -14,8 +15,8 @@ A2 models with Full/Lite sizes. Open source (AGPLv3). Human contributors: see `C
 - `Source/PluginProcessor.*` — signal chain, parameters, model hot-swap, state.
 - `Source/PluginEditor.*` — UI.
 - `Tests/` — headless JUCE `UnitTest` suite driving the real processor, one class per category (Model, Audio,
-  Realtime, State, Shipped; `BassModelTests <category>` runs one); `AllocationTracker` for real-time safety;
-  `BassModelBench` (CPU benchmark, not a gate: `./build.ps1 -Bench`).
+  Realtime, State, Shipped; `UmbrielBassTests <category>` runs one); `AllocationTracker` for real-time safety;
+  `UmbrielBassBench` (CPU benchmark, not a gate: `./build.ps1 -Bench`).
 - `tools/pluginval.ps1` — pinned pluginval at strictness 10 against the Release VST3 (CI runs it after the gates).
 - `THIRD_PARTY_NOTICES.md`, `REUSE.toml`, `LICENSES/` — licence hygiene; update the notices with any dependency change.
 - `third_party/NeuralAmpModelerCore` — submodule pinned at v0.6.0. Don't edit it; its `example_models/` feed the tests.
@@ -42,7 +43,7 @@ Don't skip, weaken or delete tests to get green. A gate failing for an unrelated
 | Audio thread never blocks | Only `SpinLock::ScopedTryLockType`; on contention the block is cleared, not waited on | Code review |
 | No `Reset`/`prepare`/`SetSlimmableSize` on the audio thread | Quality changes go through `syncQualityToModel()` on a timer; loads run on the message thread | Code review + allocation test |
 | Arbitrary host block sizes are safe | `processBlock` chunks to the prepared block size | "irregular and oversized host blocks" + bit-identical chunking tests |
-| The shipped binary behaves like the tested code | Format targets link NAM objects directly | "Shipped VST3" test hosts `Bass Model.vst3`, restores a session, compares audio |
+| The shipped binary behaves like the tested code | Format targets link NAM objects directly | "Shipped VST3" test hosts `Umbriel Bass.vst3`, restores a session, compares audio |
 | Host rate ≠ model rate still sounds right | `NamModel` resamples to the model rate | "Resamples at 44.1 kHz" test |
 | Reported latency is the real delay | `RealtimeResampler` measures its delay in `prepare()`; the processor reports it | "Latency truth" tests: 5 host rates × 5 block sizes, ±1 sample, mutation-checked |
 
@@ -51,9 +52,9 @@ Tests must fail when their precondition is missing (e.g. a model didn't load); a
 loaded proves nothing.
 
 **NAM linkage:** NAM registers architectures via static initialisers, which the linker drops from static
-libraries. So `nam_core` is an OBJECT library linked into each *final* binary (`BassModel_VST3`,
-`BassModel_Standalone`, `BassModelTests`), while JUCE's static `BassModel` SharedCode target gets only
-`nam_headers`. Linking `nam_core` into `BassModel` silently breaks model loading in the shipped plugin while unit
+libraries. So `nam_core` is an OBJECT library linked into each *final* binary (`UmbrielBass_VST3`,
+`UmbrielBass_Standalone`, `UmbrielBassTests`), while JUCE's static `UmbrielBass` SharedCode target gets only
+`nam_headers`. Linking `nam_core` into `UmbrielBass` silently breaks model loading in the shipped plugin while unit
 tests still pass. The "Shipped VST3" test hosts the real binary to catch this (mutation-checked).
 Upstream hazard: NAM's `SlimmableWavenet` frees the old network inside `process()` (audio thread) when switching
 sizes, and races with `SetSlimmableSize`. So `NamModel::getSlimmable()` only exposes `ContainerModel` (the A2 file

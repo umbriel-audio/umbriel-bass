@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 The Bass Model contributors
+// SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
 #pragma once

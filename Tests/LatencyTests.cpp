@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 The Bass Model contributors
+// SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Latency truth: the latency the plugin reports must be the delay it actually has, at every host rate and
@@ -22,15 +22,15 @@
 
 namespace
 {
-using Slot = BassModelProcessor::Slot;
+using Slot = UmbrielProcessor::Slot;
 
 constexpr double hostRates[] = { 44100.0, 48000.0, 88200.0, 96000.0, 192000.0 };
 constexpr int blockSizes[] = { 1, 17, 64, 511, 4096 };
 constexpr int maxLag = 1024;
 
-std::unique_ptr<BassModelProcessor> makeProcessor(double sampleRate, int blockSize)
+std::unique_ptr<UmbrielProcessor> makeProcessor(double sampleRate, int blockSize)
 {
-    auto processor = std::make_unique<BassModelProcessor>();
+    auto processor = std::make_unique<UmbrielProcessor>();
     processor->setRateAndBufferSizeDetails(sampleRate, blockSize);
     processor->prepareToPlay(sampleRate, blockSize);
     return processor;

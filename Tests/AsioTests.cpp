@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 The Bass Model contributors
+// SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The Standalone offers ASIO on Windows. JUCE only compiles its ASIO backend (with the Steinberg SDK headers it
@@ -32,7 +32,7 @@ public:
         {
             // The tests compile their own copy of JUCE, so check the shipped binary itself for a string literal
             // that only JUCE's ASIO backend (juce_ASIO_windows.cpp, its driver blacklist) contains.
-            const juce::File standalone { BASSMODEL_STANDALONE_PATH };
+            const juce::File standalone { UMBRIEL_STANDALONE_PATH };
             juce::MemoryBlock binary;
             expect(standalone.loadFileAsData(binary) && binary.getSize() > 0,
                    "Standalone not found at " + standalone.getFullPathName());

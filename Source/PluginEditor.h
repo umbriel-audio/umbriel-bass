@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 The Bass Model contributors
+// SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
 #pragma once
@@ -7,17 +7,17 @@
 
 #include "PluginProcessor.h"
 
-class BassModelEditor : public juce::AudioProcessorEditor, private juce::Timer
+class UmbrielEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
-    explicit BassModelEditor(BassModelProcessor&);
-    ~BassModelEditor() override;
+    explicit UmbrielEditor(UmbrielProcessor&);
+    ~UmbrielEditor() override;
 
     void paint(juce::Graphics&) override;
     void resized() override;
 
 private:
-    using Slot = BassModelProcessor::Slot;
+    using Slot = UmbrielProcessor::Slot;
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
     using ComboBoxAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
@@ -33,7 +33,7 @@ private:
     void chooseFile(Slot slot, const juce::String& patterns);
     void setUpKnob(juce::Slider& slider, juce::Label& label, const juce::String& text);
 
-    BassModelProcessor& processor;
+    UmbrielProcessor& processor;
 
     FileRow modelRow, irRow;
     juce::Slider inputSlider, outputSlider;
@@ -48,5 +48,5 @@ private:
 
     std::unique_ptr<juce::FileChooser> chooser;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BassModelEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(UmbrielEditor)
 };

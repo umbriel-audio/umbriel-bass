@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 The Bass Model contributors
+# SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 
 <#
@@ -12,7 +12,7 @@
     ./tools/pluginval.ps1
 #>
 param(
-    [string] $Plugin = (Join-Path $PSScriptRoot '..\build\release\BassModel_artefacts\Release\VST3\Bass Model.vst3'),
+    [string] $Plugin = (Join-Path $PSScriptRoot '..\build\release\UmbrielBass_artefacts\Release\VST3\Umbriel Bass.vst3'),
     [int] $Strictness = 10
 )
 

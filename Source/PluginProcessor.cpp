@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 The Bass Model contributors
+// SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
 #include "PluginProcessor.h"
@@ -14,11 +14,11 @@ const juce::Identifier modelPathId { "modelPath" };
 const juce::Identifier irPathId { "irPath" };
 } // namespace
 
-BassModelProcessor::BassModelProcessor()
+UmbrielProcessor::UmbrielProcessor()
     : AudioProcessor(BusesProperties()
                          .withInput("Input", juce::AudioChannelSet::mono(), true)
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
-      parameters(*this, nullptr, "BassModel", createParameterLayout())
+      parameters(*this, nullptr, "UmbrielBass", createParameterLayout())
 {
     inputGainParam = parameters.getRawParameterValue("input");
     outputGainParam = parameters.getRawParameterValue("output");
@@ -30,12 +30,12 @@ BassModelProcessor::BassModelProcessor()
     startTimerHz(10);
 }
 
-BassModelProcessor::~BassModelProcessor()
+UmbrielProcessor::~UmbrielProcessor()
 {
     stopTimer();
 }
 
-juce::AudioProcessorValueTreeState::ParameterLayout BassModelProcessor::createParameterLayout()
+juce::AudioProcessorValueTreeState::ParameterLayout UmbrielProcessor::createParameterLayout()
 {
     using namespace juce;
     AudioProcessorValueTreeState::ParameterLayout layout;
@@ -52,7 +52,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout BassModelProcessor::createPa
     return layout;
 }
 
-bool BassModelProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
+bool UmbrielProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 {
     const auto in = layouts.getMainInputChannelSet();
     const auto out = layouts.getMainOutputChannelSet();
@@ -61,7 +61,7 @@ bool BassModelProcessor::isBusesLayoutSupported(const BusesLayout& layouts) cons
     return monoOrStereo(in) && monoOrStereo(out);
 }
 
-void BassModelProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
+void UmbrielProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     std::lock_guard<std::mutex> guard(loadMutex);
     std::unique_ptr<NamModel> failedModel, failedIr; // destroyed after the lock is released
@@ -107,7 +107,7 @@ void BassModelProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     updateLatency();
 }
 
-void BassModelProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void UmbrielProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
 
@@ -167,7 +167,7 @@ void BassModelProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mi
     }
 }
 
-juce::String BassModelProcessor::loadFile(Slot slot, const juce::File& file)
+juce::String UmbrielProcessor::loadFile(Slot slot, const juce::File& file)
 {
     std::unique_ptr<NamModel> loaded;
     try
@@ -181,7 +181,7 @@ juce::String BassModelProcessor::loadFile(Slot slot, const juce::File& file)
     return loadModel(slot, std::move(loaded));
 }
 
-juce::String BassModelProcessor::loadModel(Slot slot, std::unique_ptr<NamModel> loaded)
+juce::String UmbrielProcessor::loadModel(Slot slot, std::unique_ptr<NamModel> loaded)
 {
     if (loaded == nullptr)
         return "No model";
@@ -209,7 +209,7 @@ juce::String BassModelProcessor::loadModel(Slot slot, std::unique_ptr<NamModel> 
     return {};
 }
 
-void BassModelProcessor::clear(Slot slot)
+void UmbrielProcessor::clear(Slot slot)
 {
     std::lock_guard<std::mutex> guard(loadMutex);
     if (slot == Slot::model)
@@ -218,7 +218,7 @@ void BassModelProcessor::clear(Slot slot)
     updateLatency();
 }
 
-void BassModelProcessor::publish(Slot slot, std::unique_ptr<NamModel> newModel)
+void UmbrielProcessor::publish(Slot slot, std::unique_ptr<NamModel> newModel)
 {
     {
         const juce::SpinLock::ScopedLockType lock(modelLock);
@@ -227,7 +227,7 @@ void BassModelProcessor::publish(Slot slot, std::unique_ptr<NamModel> newModel)
     // newModel now holds the previous one, which gets destroyed here, off the audio thread.
 }
 
-void BassModelProcessor::updateLatency()
+void UmbrielProcessor::updateLatency()
 {
     int latency = 0;
     if (model != nullptr)
@@ -237,7 +237,7 @@ void BassModelProcessor::updateLatency()
     setLatencySamples(latency);
 }
 
-void BassModelProcessor::applyQuality(NamModel& target)
+void UmbrielProcessor::applyQuality(NamModel& target)
 {
     const int quality = (int) qualityParam->load();
     if (auto* slimmable = target.getSlimmable())
@@ -245,17 +245,17 @@ void BassModelProcessor::applyQuality(NamModel& target)
     appliedQuality = quality;
 }
 
-float BassModelProcessor::targetOutputGainDb() const
+float UmbrielProcessor::targetOutputGainDb() const
 {
     return outputGainParam->load() + (normalizeParam->load() > 0.5f ? normalizeGainDb.load() : 0.0f);
 }
 
-void BassModelProcessor::timerCallback()
+void UmbrielProcessor::timerCallback()
 {
     syncQualityToModel();
 }
 
-void BassModelProcessor::syncQualityToModel()
+void UmbrielProcessor::syncQualityToModel()
 {
     std::lock_guard<std::mutex> guard(loadMutex);
     if (model == nullptr || (int) qualityParam->load() == appliedQuality)
@@ -272,7 +272,7 @@ void BassModelProcessor::syncQualityToModel()
     }
 }
 
-juce::String BassModelProcessor::getDescription(Slot slot)
+juce::String UmbrielProcessor::getDescription(Slot slot)
 {
     std::lock_guard<std::mutex> guard(loadMutex);
     const auto& target = slotRef(slot);
@@ -281,13 +281,13 @@ juce::String BassModelProcessor::getDescription(Slot slot)
     return target->getFile().getFileName() + "\n" + target->describe();
 }
 
-bool BassModelProcessor::isModelSlimmable()
+bool UmbrielProcessor::isModelSlimmable()
 {
     std::lock_guard<std::mutex> guard(loadMutex);
     return model != nullptr && model->getSlimmable() != nullptr;
 }
 
-void BassModelProcessor::getStateInformation(juce::MemoryBlock& destData)
+void UmbrielProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto state = parameters.copyState();
     {
@@ -299,7 +299,7 @@ void BassModelProcessor::getStateInformation(juce::MemoryBlock& destData)
         copyXmlToBinary(*xml, destData);
 }
 
-void BassModelProcessor::setStateInformation(const void* data, int sizeInBytes)
+void UmbrielProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
     const auto xml = getXmlFromBinary(data, sizeInBytes);
     if (xml == nullptr || !xml->hasTagName(parameters.state.getType()))
@@ -318,12 +318,12 @@ void BassModelProcessor::setStateInformation(const void* data, int sizeInBytes)
     }
 }
 
-juce::AudioProcessorEditor* BassModelProcessor::createEditor()
+juce::AudioProcessorEditor* UmbrielProcessor::createEditor()
 {
-    return new BassModelEditor(*this);
+    return new UmbrielEditor(*this);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
-    return new BassModelProcessor();
+    return new UmbrielProcessor();
 }

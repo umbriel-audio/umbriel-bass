@@ -1,9 +1,9 @@
-// SPDX-FileCopyrightText: 2026 The Bass Model contributors
+// SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Measures model CPU as a percentage of one core: the time NamModel::process takes for a stretch of
 // audio, divided by that audio's duration. Not a gate (timings are machine-dependent), just a number to
-// compare builds with. Run: BassModelBench [blockSize] [seconds]   (defaults: 64, 10)
+// compare builds with. Run: UmbrielBassBench [blockSize] [seconds]   (defaults: 64, 10)
 
 #include <algorithm>
 #include <cmath>
@@ -78,7 +78,7 @@ int main(int argc, char* argv[])
 {
     const int blockSize = argc > 1 ? juce::jmax(1, juce::String(argv[1]).getIntValue()) : 64;
     const double seconds = argc > 2 ? juce::jmax(1.0, juce::String(argv[2]).getDoubleValue()) : 10.0;
-    const juce::File a2 = juce::File(BASSMODEL_EXAMPLE_MODELS).getChildFile("A2.nam");
+    const juce::File a2 = juce::File(UMBRIEL_EXAMPLE_MODELS).getChildFile("A2.nam");
 
     std::cout << "A2 example model, 48 kHz, block " << blockSize << ", " << seconds << " s x " << repeats
               << " runs (best), " << arch << std::endl;

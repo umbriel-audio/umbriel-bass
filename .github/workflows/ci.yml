@@ -35,10 +35,10 @@ jobs:
       - name: Upload plugin builds
         uses: actions/upload-artifact@v4
         with:
-          name: bass-model-windows
+          name: umbriel-bass-windows
           path: |
-            build/release/BassModel_artefacts/Release/VST3/Bass Model.vst3
-            build/release/BassModel_artefacts/Release/Standalone/Bass Model.exe
+            build/release/UmbrielBass_artefacts/Release/VST3/Umbriel Bass.vst3
+            build/release/UmbrielBass_artefacts/Release/Standalone/Umbriel Bass.exe
 
   # Every file has machine-readable copyright and licence info (SPDX headers or REUSE.toml).
   reuse:

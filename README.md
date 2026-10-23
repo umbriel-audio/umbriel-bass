@@ -1,6 +1,6 @@
-# Bass Model
+# Umbriel Bass
 
-An open-source bass amp-modeling plugin (VST3 + standalone) built on
+An open-source bass amp-modeling plugin (VST3 + standalone) by Umbriel Audio, built on
 [Neural Amp Modeler](https://www.neuralampmodeler.com) (NAM), including NAM's **A2** architecture.
 
 > **Status: proof of concept.** It loads NAM models and cab IRs and plays them with low CPU and no audio-thread
@@ -26,7 +26,10 @@ Signal flow: `input gain → mono → NAM model → cab IR → output gain (+ no
 ## Get it
 
 Download the latest Windows build (VST3 + standalone) from the **Actions** tab: open the newest successful CI run
-and grab the `bass-model-windows` artifact. Copy `Bass Model.vst3` to `C:\Program Files\Common Files\VST3`.
+and grab the `umbriel-bass-windows` artifact. Copy `Umbriel Bass.vst3` to `C:\Program Files\Common Files\VST3`.
+
+Requires a 64-bit CPU with AVX2 (Intel Haswell / AMD Excavator, 2013–2015, or newer). On older CPUs the plugin
+won't load.
 
 Models: find bass amp and pedal captures on [TONE3000](https://www.tone3000.com). Look for A2 captures to get the
 Full/Lite switch.
@@ -41,7 +44,7 @@ cd <repo>
 ./build.ps1 -Gates   # builds plugin, standalone and tests, then runs the tests in Release and Debug
 ```
 
-Outputs land in `build/release/BassModel_artefacts/Release/`. See [CONTRIBUTING.md](CONTRIBUTING.md) for more.
+Outputs land in `build/release/UmbrielBass_artefacts/Release/`. See [CONTRIBUTING.md](CONTRIBUTING.md) for more.
 
 ## Engineering notes
 
@@ -51,7 +54,7 @@ automated tests that run on every pull request:
 - **No allocations on the audio thread.** A custom allocation tracker hooks the C runtime heap in Debug builds,
   so even allocations inside the math library (Eigen) are caught. It's checked at multiple sample rates, block
   sizes, both IR convolution paths, and across a Full→Lite switch. A self-test proves the tracker can fail.
-- **The shipped binary is tested, not just the code.** One test hosts the built `Bass Model.vst3` the way a DAW
+- **The shipped binary is tested, not just the code.** One test hosts the built `Umbriel Bass.vst3` the way a DAW
   does, restores a session that points at an A2 model, and checks the audio matches the in-process processor.
   This caught a real linker issue that unit tests missed.
 - **Lock-free model swaps.** New models are loaded and prepared off the audio thread, then swapped in by pointer.

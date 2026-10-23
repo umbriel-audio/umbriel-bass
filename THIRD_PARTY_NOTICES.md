@@ -1,6 +1,6 @@
 # Third-party notices
 
-Bass Model is licensed under the GNU AGPLv3 (see [LICENSE](LICENSE)). It is built from, and its binaries
+Umbriel Bass is licensed under the GNU AGPLv3 (see [LICENSE](LICENSE)). It is built from, and its binaries
 contain, the third-party components below. Each entry was checked against the licence file or header in that
 component's own source tree at the version we build (paths are relative to the repo root; JUCE's paths are
 relative to its FetchContent checkout, `build/<config>/_deps/juce-src`).

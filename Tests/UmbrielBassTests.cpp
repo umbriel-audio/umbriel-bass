@@ -1,9 +1,9 @@
-// SPDX-FileCopyrightText: 2026 The Bass Model contributors
+// SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Headless regression tests: drive BassModelProcessor the way a host would, with NAM Core's
+// Headless regression tests: drive UmbrielProcessor the way a host would, with NAM Core's
 // bundled example models, and check output validity, resampling, Full/Lite, state and
-// real-time safety. Run: BassModelTests [category]  (exit code 0 = pass; no category runs everything).
+// real-time safety. Run: UmbrielBassTests [category]  (exit code 0 = pass; no category runs everything).
 // Categories: Model, Audio, Realtime, State, Shipped. Add a test to the class for its area.
 
 #include <algorithm>
@@ -19,9 +19,9 @@
 
 namespace
 {
-using Slot = BassModelProcessor::Slot;
+using Slot = UmbrielProcessor::Slot;
 
-const juce::File exampleModels { BASSMODEL_EXAMPLE_MODELS };
+const juce::File exampleModels { UMBRIEL_EXAMPLE_MODELS };
 juce::File a2Model() { return exampleModels.getChildFile("A2.nam"); }
 juce::File a1Model() { return exampleModels.getChildFile("wavenet_a1_standard.nam"); }
 juce::File slimmableWavenetModel() { return exampleModels.getChildFile("slimmable_wavenet.nam"); }
@@ -32,7 +32,7 @@ const juce::File& testRunDirectory()
     static const auto dir = []
     {
         auto d = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                     .getChildFile("bassmodel-tests-" + juce::Uuid().toDashedString());
+                     .getChildFile("umbriel-tests-" + juce::Uuid().toDashedString());
         d.createDirectory();
         return d;
     }();
@@ -82,20 +82,20 @@ juce::File writeTestIr(int numSamples)
     for (int i = 0; i < numSamples; ++i)
         out.writeFloat((float) (std::exp(-i / 40.0) * std::cos(i * 0.07)));
 
-    auto file = tempFile("bassmodel_test_ir_" + juce::String(numSamples) + ".wav");
+    auto file = tempFile("umbriel_test_ir_" + juce::String(numSamples) + ".wav");
     file.replaceWithData(out.getData(), out.getDataSize());
     return file;
 }
 
-std::unique_ptr<BassModelProcessor> makeProcessor(double sampleRate, int blockSize)
+std::unique_ptr<UmbrielProcessor> makeProcessor(double sampleRate, int blockSize)
 {
-    auto processor = std::make_unique<BassModelProcessor>();
+    auto processor = std::make_unique<UmbrielProcessor>();
     processor->setRateAndBufferSizeDetails(sampleRate, blockSize);
     processor->prepareToPlay(sampleRate, blockSize);
     return processor;
 }
 
-void setParameter(BassModelProcessor& processor, const juce::String& id, float plainValue)
+void setParameter(UmbrielProcessor& processor, const juce::String& id, float plainValue)
 {
     auto* parameter = processor.parameters.getParameter(id);
     parameter->setValueNotifyingHost(parameter->convertTo0to1(plainValue));
@@ -158,10 +158,10 @@ double rmsDb(const std::vector<float>& samples) { return juce::Decibels::gainToD
 } // namespace
 
 // Each test area is its own JUCE UnitTest category, so the runner can run one area on its own.
-class BassModelTest : public juce::UnitTest
+class UmbrielBassTest : public juce::UnitTest
 {
 public:
-    explicit BassModelTest(const juce::String& area) : juce::UnitTest("Bass Model: " + area, area) {}
+    explicit UmbrielBassTest(const juce::String& area) : juce::UnitTest("Umbriel Bass: " + area, area) {}
 
     // Reports the loader's error as a test failure instead of an anonymous "unhandled exception".
     std::unique_ptr<NamModel> loadModel(const juce::File& file)
@@ -179,10 +179,10 @@ public:
 };
 
 // Loading models and files, and rejecting bad ones.
-class ModelTests : public BassModelTest
+class ModelTests : public UmbrielBassTest
 {
 public:
-    ModelTests() : BassModelTest("Model") {}
+    ModelTests() : UmbrielBassTest("Model") {}
 
     void runTest() override
     {
@@ -210,7 +210,7 @@ public:
             const auto before = processor->getDescription(Slot::model);
             expect(before.isNotEmpty(), "precondition: a model is loaded");
 
-            const auto broken = tempFile("bassmodel_broken.nam");
+            const auto broken = tempFile("umbriel_broken.nam");
             broken.replaceWithText("{ this is not a model");
             expect(processor->loadFile(Slot::model, broken).isNotEmpty(), "loading a broken file should fail");
             expectEquals(processor->getDescription(Slot::model), before);
@@ -222,10 +222,10 @@ public:
 static ModelTests modelTests;
 
 // What comes out: levels, resampling, host block handling, Full/Lite and normalisation.
-class AudioTests : public BassModelTest
+class AudioTests : public UmbrielBassTest
 {
 public:
-    AudioTests() : BassModelTest("Audio") {}
+    AudioTests() : UmbrielBassTest("Audio") {}
 
     void runTest() override
     {
@@ -348,10 +348,10 @@ public:
 static AudioTests audioTests;
 
 // Real-time safety of the audio thread (Debug builds also catch malloc).
-class RealtimeTests : public BassModelTest
+class RealtimeTests : public UmbrielBassTest
 {
 public:
-    RealtimeTests() : BassModelTest("Realtime") {}
+    RealtimeTests() : UmbrielBassTest("Realtime") {}
 
     void runTest() override
     {
@@ -427,22 +427,22 @@ public:
 
 static RealtimeTests realtimeTests;
 
-// The built Bass Model.vst3, hosted the way a DAW hosts it.
-class ShippedTests : public BassModelTest
+// The built Umbriel Bass.vst3, hosted the way a DAW hosts it.
+class ShippedTests : public UmbrielBassTest
 {
 public:
-    ShippedTests() : BassModelTest("Shipped") {}
+    ShippedTests() : UmbrielBassTest("Shipped") {}
 
     void runTest() override
     {
         beginTest("Shipped VST3 restores a session with an A2 model and matches in-process output");
         {
-            // Hosts the real Bass Model.vst3 the way a DAW does. This is the only test that exercises how the
+            // Hosts the real Umbriel Bass.vst3 the way a DAW does. This is the only test that exercises how the
             // plugin binary is linked (a static-library link once dropped NAM's model registrations there).
             juce::VST3PluginFormat format;
             juce::OwnedArray<juce::PluginDescription> types;
-            format.findAllTypesForFile(types, BASSMODEL_VST3_PATH);
-            expectEquals(types.size(), 1, "VST3 not found at " + juce::String(BASSMODEL_VST3_PATH));
+            format.findAllTypesForFile(types, UMBRIEL_VST3_PATH);
+            expectEquals(types.size(), 1, "VST3 not found at " + juce::String(UMBRIEL_VST3_PATH));
 
             juce::String error;
             auto plugin = types.size() == 1 ? format.createInstanceFromDescription(*types[0], 48000.0, 512, error)
@@ -500,10 +500,10 @@ public:
 static ShippedTests shippedTests;
 
 // Saving and restoring sessions.
-class StateTests : public BassModelTest
+class StateTests : public UmbrielBassTest
 {
 public:
-    StateTests() : BassModelTest("State") {}
+    StateTests() : UmbrielBassTest("State") {}
 
     void runTest() override
     {
@@ -523,7 +523,7 @@ public:
             auto restored = makeProcessor(48000.0, 512);
             restored->setStateInformation(state.getData(), (int) state.getSize());
             expect(restored->getDescription(Slot::model).contains("A2.nam"), "model should be restored");
-            expect(restored->getDescription(Slot::ir).contains("bassmodel_test_ir_512.wav"), "IR should be restored");
+            expect(restored->getDescription(Slot::ir).contains("umbriel_test_ir_512.wav"), "IR should be restored");
             expectEquals(restored->getDescription(Slot::model), original->getDescription(Slot::model));
             expectEquals(restored->getDescription(Slot::ir), original->getDescription(Slot::ir));
             expectWithinAbsoluteError(restored->parameters.getRawParameterValue("input")->load(), 6.0f, 0.01f);
@@ -542,7 +542,7 @@ class ConsoleTestRunner : public juce::UnitTestRunner
     void logMessage(const juce::String& message) override { std::cout << message << std::endl; }
 };
 
-// Usage: BassModelTests [category]. With no argument every category runs (this is what the gates do).
+// Usage: UmbrielBassTests [category]. With no argument every category runs (this is what the gates do).
 int main(int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI juce;
