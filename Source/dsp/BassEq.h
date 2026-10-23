@@ -360,7 +360,7 @@ private:
     }
 
     template <typename S>
-    static auto& gainField(S& s, Band band) noexcept
+    static auto gainField(S& s, Band band) noexcept -> decltype((s.bassDb))
     {
         switch (band)
         {

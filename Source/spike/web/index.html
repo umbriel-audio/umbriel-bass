@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Umbriel UI Spike</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="app.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<main class="panel">
+  <section class="knobs">
+    <div class="knob" data-param="drive"></div>
+    <div class="knob" data-param="tone"></div>
+    <div class="knob" data-param="level"></div>
+  </section>
+  <section class="side">
+    <button class="toggle" id="bright" role="switch" aria-checked="false">Bright</button>
+    <label class="choice">Voicing <select id="voicing"></select></label>
+  </section>
+  <section class="sonar" aria-label="Sonar: input level meter and scrolling spectrogram">
+    <canvas id="spectrogram" width="640" height="64"></canvas>
+    <div class="meter"><div class="meter-fill" id="meter"></div></div>
+  </section>
+</main>
+</body>
+</html>

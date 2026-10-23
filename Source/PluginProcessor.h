@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -65,6 +66,18 @@ public:
     juce::String getQualityError();
     // For diagnostics and tests; read it on the message thread.
     const engine::Engine& getEngine() const { return engine; }
+    // Peak-hold meters (take each with exchange()) and the NaN guard's trip count, for the editor; any thread.
+    engine::Engine::Meters& getMeters() { return engine.getMeters(); }
+    int getNanTripCount() const { return engine.getNanTripCount(); }
+    // Message thread (the timer calls it). Runs the tuner on what the audio thread pushed and keeps the result,
+    // which getTunerReading() returns.
+    umbriel::analysis::TunerReading analyseTuner();
+    umbriel::analysis::TunerReading getTunerReading() const { return tunerReading; }
+    // Resets the models the NaN guard quarantined and crossfades them back in; a model that fails to re-prepare
+    // leaves its slot empty. Returns how many it handled. Not real-time safe; the timer calls it.
+    int resetPoisonedModels();
+    // Test seam: skips the Sub HPF and DC block (see Engine::Parameters::bypassInputFilters). Any thread.
+    void setInputFiltersBypassedForTesting(bool bypass) { inputFiltersBypassed.store(bypass); }
 
     juce::AudioProcessorValueTreeState parameters;
 
@@ -100,11 +113,13 @@ private:
     int currentBlockSize = 512;
     std::vector<float> scratch;
 
-    std::atomic<float>* inputGainParam = nullptr;
-    std::atomic<float>* outputGainParam = nullptr;
-    std::atomic<float>* normalizeParam = nullptr;
-    std::atomic<float>* qualityParam = nullptr;
-    std::atomic<float>* irEnabledParam = nullptr;
+    // Every registry parameter's value, in registry order (state/ParamIds.h).
+    std::array<std::atomic<float>*, umbriel::params::registry.size()> paramValues {};
+    float value(size_t index) const { return paramValues[index]->load(); }
+    bool flag(size_t index) const { return value(index) > 0.5f; }
+
+    umbriel::analysis::TunerReading tunerReading;
+    std::atomic<bool> inputFiltersBypassed { false };
 
     // Session references per slot (state/SessionState.h); only get/setStateInformation and getSlotReference use it.
     umbriel::state::SlotReferences slotReferences;

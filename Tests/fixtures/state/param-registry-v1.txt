@@ -6,3 +6,39 @@ output v1 float "Output" range=[-40.000, 12.000] step=0.100 default=0.000 unit="
 normalize v1 bool "Normalize" range=[0.000, 1.000] step=1.000 default=1.000 unit=""
 quality v1 choice "Quality" range=[0.000, 1.000] step=1.000 default=0.000 unit="" choices="Full|Lite"
 irEnabled v1 bool "Cab IR" range=[0.000, 1.000] step=1.000 default=1.000 unit=""
+# N10 (default signal path): appended with version hint 2.
+subHpf v2 choice "Sub HPF" range=[0.000, 3.000] step=1.000 default=1.000 unit="" choices="20 Hz|24 Hz|30 Hz|35 Hz"
+compOn v2 bool "Comp" range=[0.000, 1.000] step=1.000 default=0.000 unit=""
+compAmount v2 float "Comp Amount" range=[0.000, 20.000] step=0.100 default=6.000 unit="dB"
+compStyle v2 choice "Comp Style" range=[0.000, 2.000] step=1.000 default=0.000 unit="" choices="Smooth|Punch|Clean"
+compMix v2 float "Comp Mix" range=[0.000, 100.000] step=1.000 default=100.000 unit="%"
+compLowGuard v2 bool "Comp Low Guard" range=[0.000, 1.000] step=1.000 default=1.000 unit=""
+compLowGuardHz v2 float "Comp Low Guard Freq" range=[20.000, 400.000] step=1.000 default=80.000 unit="Hz" skew=0.400
+compRatio v2 float "Comp Ratio" range=[1.000, 21.000] step=0.100 default=3.000 unit=":1" skew=0.365
+compKnee v2 float "Comp Knee" range=[0.000, 18.000] step=0.100 default=12.000 unit="dB"
+compAttack v2 float "Comp Attack" range=[0.100, 100.000] step=0.010 default=10.000 unit="ms" skew=0.300
+compRelease v2 float "Comp Release" range=[30.000, 2000.000] step=1.000 default=100.000 unit="ms" skew=0.300
+compAutoRelease v2 bool "Comp Auto Release" range=[0.000, 1.000] step=1.000 default=1.000 unit=""
+compScListen v2 bool "Comp SC Listen" range=[0.000, 1.000] step=1.000 default=0.000 unit=""
+compAutoGain v2 bool "Comp Auto Gain" range=[0.000, 1.000] step=1.000 default=1.000 unit=""
+compOutput v2 float "Comp Output" range=[-12.000, 12.000] step=0.100 default=0.000 unit="dB"
+eqOn v2 bool "EQ" range=[0.000, 1.000] step=1.000 default=1.000 unit=""
+eqBass v2 float "EQ Bass" range=[-15.000, 15.000] step=0.100 default=0.000 unit="dB"
+eqBassFreq v2 choice "EQ Bass Freq" range=[0.000, 2.000] step=1.000 default=1.000 unit="" choices="40 Hz|80 Hz|100 Hz"
+eqLowMid v2 float "EQ Low-Mid" range=[-15.000, 15.000] step=0.100 default=0.000 unit="dB"
+eqLowMidFreq v2 float "EQ Low-Mid Freq" range=[150.000, 1000.000] step=1.000 default=400.000 unit="Hz" skew=0.566
+eqLowMidQ v2 float "EQ Low-Mid Q" range=[0.500, 4.000] step=0.010 default=0.700 unit="" skew=0.356
+eqHighMid v2 float "EQ High-Mid" range=[-15.000, 15.000] step=0.100 default=0.000 unit="dB"
+eqHighMidFreq v2 float "EQ High-Mid Freq" range=[500.000, 4000.000] step=1.000 default=1500.000 unit="Hz" skew=0.553
+eqHighMidQ v2 float "EQ High-Mid Q" range=[0.500, 4.000] step=0.010 default=0.700 unit="" skew=0.356
+eqTreble v2 float "EQ Treble" range=[-15.000, 15.000] step=0.100 default=0.000 unit="dB"
+gateOn v2 bool "Gate" range=[0.000, 1.000] step=1.000 default=0.000 unit=""
+gateThreshold v2 float "Gate Threshold" range=[-96.000, 0.000] step=0.100 default=-60.000 unit="dB"
+gateHysteresis v2 float "Gate Hysteresis" range=[0.000, 24.000] step=0.100 default=6.000 unit="dB"
+gateRelease v2 float "Gate Release" range=[100.000, 4000.000] step=1.000 default=250.000 unit="ms" skew=0.300
+gateRange v2 float "Gate Range" range=[-96.000, 0.000] step=0.100 default=-80.000 unit="dB"
+limiterOn v2 bool "Limiter" range=[0.000, 1.000] step=1.000 default=1.000 unit=""
+outputMute v2 bool "Mute" range=[0.000, 1.000] step=1.000 default=0.000 unit=""
+tunerMute v2 bool "Tuner Mute" range=[0.000, 1.000] step=1.000 default=0.000 unit=""
+tunerReference v2 float "Tuner Reference A4" range=[400.000, 480.000] step=0.100 default=440.000 unit="Hz"
+safeDi v2 bool "Safe DI" range=[0.000, 1.000] step=1.000 default=0.000 unit=""

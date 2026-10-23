@@ -1,0 +1,27 @@
+name: Feature request
+description: An idea for something Umbriel Bass should do, or do differently.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you're trying to do
+      description: The playing, recording or mixing situation, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you'd like
+      description: How you imagine it working. Rigs, pedals or other plugins that do it well are useful references.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you've tried
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else
+      description: Your bass, rig, host or genre, if it matters for this.

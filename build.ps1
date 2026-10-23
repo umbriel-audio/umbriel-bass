@@ -11,13 +11,15 @@
     ./build.ps1 -Gates           # Release build + tests, then Debug tests (full gate set from CLAUDE.md)
     ./build.ps1 -Test -Category Realtime   # Release build + one test category (Model, Audio, Realtime, State, Shipped)
     ./build.ps1 -Bench           # Release build + CPU benchmark (not a gate)
+    ./build.ps1 -Spike           # Release build + UI spike tests with measurements (500 web cycles, CPU, memory)
 #>
 param(
     [ValidateSet('Release', 'Debug')] [string] $Config = 'Release',
     [switch] $Test,
     [switch] $Gates,
     [string] $Category = '',
-    [switch] $Bench
+    [switch] $Bench,
+    [switch] $Spike
 )
 
 $ErrorActionPreference = 'Stop'
@@ -63,10 +65,20 @@ function Invoke-Tests([string] $dir, [string] $category = '') {
     if ($LASTEXITCODE) { throw "Tests failed: $($exe.FullName)" }
 }
 
+# UI technology spike (N17, Windows only, never shipped): drives the real spike editors on screen.
+function Invoke-SpikeTests([string] $dir, [string[]] $arguments = @()) {
+    $exe = Get-ChildItem $dir -Recurse -Filter 'UmbrielUiSpikeTests.exe' | Select-Object -First 1
+    if (-not $exe) { throw "UmbrielUiSpikeTests.exe not found under $dir" }
+    & $exe.FullName @arguments
+    if ($LASTEXITCODE) { throw "UI spike tests failed: $($exe.FullName)" }
+}
+
 Initialize-MsvcEnvironment
 
 if ($Gates) {
-    Invoke-Tests (Invoke-Build 'Release' @())
+    $release = Invoke-Build 'Release' @()
+    Invoke-Tests $release
+    Invoke-SpikeTests $release
     Invoke-Tests (Invoke-Build 'Debug' @('UmbrielBassTests'))
     Write-Host 'ALL GATES PASSED' -ForegroundColor Green
     return
@@ -74,6 +86,7 @@ if ($Gates) {
 
 $dir = Invoke-Build $Config @()
 if ($Test) { Invoke-Tests $dir $Category }
+if ($Spike) { Invoke-SpikeTests $dir @('--measure') }
 if ($Bench) {
     $bench = Get-ChildItem $dir -Recurse -Filter 'UmbrielBassBench.exe' | Select-Object -First 1
     if (-not $bench) { throw "UmbrielBassBench.exe not found under $dir" }

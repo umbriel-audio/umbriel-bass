@@ -35,6 +35,7 @@ project keeps remembering which file it was, so nothing is lost when you save ag
 - A session from a newer version loads what this version understands. Out-of-range values are clamped; a corrupt
   or foreign state is ignored and the current settings stay.
 - Sessions saved before the Umbriel Bass rename don't load (nothing had been released).
+- Tuner Mute is momentary: it is saved, but a session always reopens with it off.
 
 ## Proof
 
@@ -61,3 +62,5 @@ n/a
 - 2026-10-22 `f12cb15` — renamed to Umbriel Bass; sessions from the unreleased earlier build no longer load.
 - 2026-10-23 `1ab733f` — state v1: parameter registry snapshot, schema version and migrations, missing-file
   references (path, SHA-256, file name), corrupt-state fuzzing.
+- 2026-10-23 — 35 new parameters (version hint 2); sessions saved before them, including the schema 0 fixture,
+  load with the new parameters at their defaults; Tuner Mute always reopens off (uncommitted).

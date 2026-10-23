@@ -150,6 +150,15 @@ public:
     {
         beginTest("Synthetic models and delay metric are exact without resampling");
         {
+            // "Exact" means the slot alone: the Sub HPF / DC block (phase near DC) and the limiter (the probe's peaks)
+            // are taken out of the chain.
+            const auto makeProcessor = [](double rate, int block)
+            {
+                auto processor = ::makeProcessor(rate, block);
+                processor->setInputFiltersBypassedForTesting(true);
+                processor->parameters.getParameter(umbriel::params::limiterOn)->setValueNotifyingHost(0.0f);
+                return processor;
+            };
             for (const int delay : { 0, 10 })
             {
                 auto processor = makeProcessor(48000.0, 64);

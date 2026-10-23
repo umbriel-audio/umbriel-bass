@@ -64,6 +64,8 @@ automated tests that run on every pull request:
 - **Mutation-checked regression tests.** Key tests were verified by temporarily reintroducing the bug and
   confirming the test fails.
 
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes the signal flow, threads and code layout.
+
 ## Roadmap
 
 - [ ] Crossover blend: keep the low end clean, send the highs through the model

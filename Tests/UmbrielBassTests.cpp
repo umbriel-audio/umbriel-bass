@@ -329,6 +329,9 @@ public:
             expectEquals(normalized->loadFile(Slot::model, a2Model()), juce::String());
             auto raw = makeProcessor(48000.0, 512);
             setParameter(*raw, "normalize", 0.0f);
+            // The limiter is non-linear, so with it on the outputs wouldn't differ by just the gain.
+            setParameter(*normalized, "limiterOn", 0.0f);
+            setParameter(*raw, "limiterOn", 0.0f);
             expectEquals(raw->loadFile(Slot::model, a2Model()), juce::String());
 
             const auto on = render(*normalized, signal, { 512 }).output;

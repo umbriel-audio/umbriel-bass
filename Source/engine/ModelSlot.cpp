@@ -12,6 +12,7 @@ namespace engine
 ModelSlot::~ModelSlot()
 {
     delete mailbox.exchange(nullptr);
+    delete poisoned.exchange(nullptr);
     delete active;
     delete outgoing;
     delete held;
@@ -29,6 +30,15 @@ void ModelSlot::prepare(const EngineSpec& spec)
     outgoing = nullptr;
     delete held;
     held = nullptr;
+    // A quarantined model comes back (it is re-prepared, i.e. reset, below) unless the slot has moved on.
+    if (auto* quarantined = poisoned.exchange(nullptr, std::memory_order_acq_rel))
+    {
+        if (active == nullptr)
+            active = quarantined;
+        else
+            delete quarantined;
+    }
+    activeSilenced = false;
     fading = false;
     fadingFlag = false;
     holdingFlag = false;
@@ -81,6 +91,16 @@ void ModelSlot::pickUp()
     if (next == nullptr)
         return;
     outgoing = active;
+    if (activeSilenced)
+    {
+        // A silenced (poisoned) model is never faded from: retire it now and fade in from passthrough.
+        // pickUp() only runs with nothing held, so `held` is free.
+        if (outgoing != nullptr && !retireQueue.push(outgoing))
+            held = outgoing;
+        holdingFlag.store(held != nullptr, std::memory_order_relaxed);
+        outgoing = nullptr;
+        activeSilenced = false;
+    }
     active = next;
     fading = true;
     fadePosition = 0;
@@ -101,6 +121,21 @@ void ModelSlot::endFade()
     holdingFlag.store(held != nullptr, std::memory_order_relaxed);
 }
 
+void ModelSlot::quarantine() noexcept
+{
+    if (fading)
+        endFade(); // the outgoing instance retires as usual (it may be poisoned too; it was leaving anyway)
+    if (active == nullptr || active->model == nullptr || activeSilenced)
+        return;
+
+    SlotInstance* expected = nullptr;
+    if (poisoned.compare_exchange_strong(expected, active, std::memory_order_acq_rel))
+        active = nullptr;
+    else
+        activeSilenced = true;
+    quarantines.fetch_add(1, std::memory_order_relaxed);
+}
+
 void ModelSlot::render(const SlotInstance* instance, const float* input, float* output, int numSamples)
 {
     if (instance == nullptr || instance->model == nullptr)
@@ -118,6 +153,16 @@ void ModelSlot::render(const SlotInstance* instance, const float* input, float* 
 
 void ModelSlot::process(float* io, int numSamples)
 {
+    // A model silenced while the poisoned mailbox was full goes there as soon as it's free, so it gets reset too.
+    if (activeSilenced)
+    {
+        SlotInstance* expected = nullptr;
+        if (poisoned.compare_exchange_strong(expected, active, std::memory_order_acq_rel))
+        {
+            active = nullptr;
+            activeSilenced = false;
+        }
+    }
     if (held != nullptr && retireQueue.push(held))
     {
         held = nullptr;
@@ -139,7 +184,8 @@ void ModelSlot::process(float* io, int numSamples)
 
     if (!fading)
     {
-        render(active, io, io, numSamples);
+        if (!activeSilenced)
+            render(active, io, io, numSamples);
         return;
     }
 

@@ -9,6 +9,15 @@ namespace
 // Same reference loudness the official NAM plugin normalises to.
 constexpr float targetLoudnessDb = -18.0f;
 constexpr int qualityFull = 0;
+
+// Registry index of a parameter ID, resolved at compile time.
+consteval size_t at(const char* id)
+{
+    const int index = umbriel::params::indexOf(id);
+    if (index < 0)
+        throw "unknown parameter ID"; // a compile error in a consteval context
+    return (size_t) index;
+}
 } // namespace
 
 UmbrielProcessor::UmbrielProcessor()
@@ -17,19 +26,19 @@ UmbrielProcessor::UmbrielProcessor()
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       parameters(*this, nullptr, "UmbrielBass", createParameterLayout())
 {
-    inputGainParam = parameters.getRawParameterValue("input");
-    outputGainParam = parameters.getRawParameterValue("output");
-    normalizeParam = parameters.getRawParameterValue("normalize");
-    qualityParam = parameters.getRawParameterValue("quality");
-    irEnabledParam = parameters.getRawParameterValue("irEnabled");
+    for (size_t i = 0; i < umbriel::params::registry.size(); ++i)
+    {
+        paramValues[i] = parameters.getRawParameterValue(umbriel::params::registry[i].id);
+        jassert(paramValues[i] != nullptr);
+    }
 
     // Ready for loads before the host calls prepareToPlay; models are prepared at the engine rate.
     scratch.assign((size_t) currentBlockSize, 0.0f);
     engine.prepare(currentSampleRate, currentBlockSize, currentParameters());
 
-    // Slimmable size changes aren't real-time safe, so they're applied from the message thread, which also
-    // deletes the instances the audio thread has retired.
-    startTimerHz(10);
+    // Slimmable size changes and model resets after a NaN aren't real-time safe, so they're applied from the
+    // message thread, which also deletes the instances the audio thread has retired and runs the tuner (~30 Hz).
+    startTimerHz(30);
 }
 
 UmbrielProcessor::~UmbrielProcessor()
@@ -51,8 +60,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout UmbrielProcessor::createPara
         {
             case Kind::floating:
                 layout.add(std::make_unique<AudioParameterFloat>(
-                    id, spec.name, NormalisableRange<float>(spec.minValue, spec.maxValue, spec.step), spec.defaultValue,
-                    AudioParameterFloatAttributes().withLabel(spec.unit)));
+                    id, spec.name, NormalisableRange<float>(spec.minValue, spec.maxValue, spec.step, spec.skew),
+                    spec.defaultValue, AudioParameterFloatAttributes().withLabel(spec.unit)));
                 break;
             case Kind::boolean:
                 layout.add(std::make_unique<AudioParameterBool>(id, spec.name, spec.defaultValue > 0.5f));
@@ -98,11 +107,61 @@ void UmbrielProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 
 engine::Engine::Parameters UmbrielProcessor::currentParameters() const
 {
+    namespace ids = umbriel::params;
+    using juce::Decibels;
     engine::Engine::Parameters p;
-    p.inputGain = juce::Decibels::decibelsToGain(inputGainParam->load());
-    p.outputGain = juce::Decibels::decibelsToGain(outputGainParam->load());
-    p.normalize = normalizeParam->load() > 0.5f;
-    p.cabEnabled = irEnabledParam->load() > 0.5f;
+    p.inputGain = Decibels::decibelsToGain(value(at(ids::input)));
+    p.outputGain = Decibels::decibelsToGain(value(at(ids::output)));
+    p.normalize = flag(at(ids::normalize));
+    p.cabEnabled = flag(at(ids::irEnabled));
+    p.calibrationGain = 1.0f; // per-bass calibration (N14) will set this; 0 dB until then
+
+    const auto hpf = (size_t) juce::jlimit(0, (int) ids::subHpfHz.size() - 1, juce::roundToInt(value(at(ids::subHpf))));
+    p.subHpfHz = ids::subHpfHz[hpf];
+
+    auto& c = p.comp;
+    c.enabled = flag(at(ids::compOn));
+    c.amountDb = value(at(ids::compAmount));
+    c.style = juce::roundToInt(value(at(ids::compStyle)));
+    c.mix = 0.01f * value(at(ids::compMix));
+    c.lowGuard = flag(at(ids::compLowGuard));
+    c.lowGuardHz = value(at(ids::compLowGuardHz));
+    c.ratio = value(at(ids::compRatio));
+    c.kneeDb = value(at(ids::compKnee));
+    c.attackMs = value(at(ids::compAttack));
+    c.releaseMs = value(at(ids::compRelease));
+    c.autoRelease = flag(at(ids::compAutoRelease));
+    c.sidechainListen = flag(at(ids::compScListen));
+    c.autoGain = flag(at(ids::compAutoGain));
+    c.outputDb = value(at(ids::compOutput));
+
+    using Corner = umbriel::dsp::BassEq::BassCorner;
+    auto& eq = p.eq;
+    eq.enabled = flag(at(ids::eqOn));
+    const int corner = juce::roundToInt(value(at(ids::eqBassFreq)));
+    eq.bassCorner = corner == 0 ? Corner::hz40 : corner == 2 ? Corner::hz100 : Corner::hz80;
+    eq.bassDb = value(at(ids::eqBass));
+    eq.lowMidDb = value(at(ids::eqLowMid));
+    eq.lowMidHz = value(at(ids::eqLowMidFreq));
+    eq.lowMidQ = value(at(ids::eqLowMidQ));
+    eq.highMidDb = value(at(ids::eqHighMid));
+    eq.highMidHz = value(at(ids::eqHighMidFreq));
+    eq.highMidQ = value(at(ids::eqHighMidQ));
+    eq.trebleDb = value(at(ids::eqTreble));
+
+    auto& g = p.gate;
+    g.enabled = flag(at(ids::gateOn));
+    g.thresholdDb = value(at(ids::gateThreshold));
+    g.hysteresisDb = value(at(ids::gateHysteresis));
+    g.releaseMs = value(at(ids::gateRelease));
+    g.rangeDb = value(at(ids::gateRange));
+
+    p.limiterEnabled = flag(at(ids::limiterOn));
+    p.mute = flag(at(ids::outputMute));
+    p.tunerMute = flag(at(ids::tunerMute));
+    p.tunerReferenceHz = value(at(ids::tunerReference));
+    p.safeDi = flag(at(ids::safeDi));
+    p.bypassInputFilters = inputFiltersBypassed.load();
     return p;
 }
 
@@ -207,7 +266,7 @@ void UmbrielProcessor::updateLatency()
 
 void UmbrielProcessor::applyQuality(NamModel& target)
 {
-    const int quality = (int) qualityParam->load();
+    const int quality = (int) value(at(umbriel::params::quality));
     if (auto* slimmable = target.getSlimmable())
         slimmable->SetSlimmableSize(quality == qualityFull ? 1.0 : 0.0);
     appliedQuality = quality;
@@ -217,7 +276,52 @@ void UmbrielProcessor::applyQuality(NamModel& target)
 
 void UmbrielProcessor::timerCallback()
 {
+    resetPoisonedModels();
     syncQualityToModel();
+    analyseTuner();
+}
+
+umbriel::analysis::TunerReading UmbrielProcessor::analyseTuner()
+{
+    // prepareToPlay (which re-prepares the tuner) holds the same lock, whichever thread the host calls it on.
+    std::lock_guard<std::mutex> guard(loadMutex);
+    tunerReading = engine.getTuner().analyse();
+    return tunerReading;
+}
+
+int UmbrielProcessor::resetPoisonedModels()
+{
+    std::lock_guard<std::mutex> guard(loadMutex);
+    int handled = 0;
+    for (const auto slot : { Slot::model, Slot::ir })
+    {
+        const auto id = slot == Slot::model ? engine::Engine::SlotId::amp : engine::Engine::SlotId::cab;
+        auto& engineSlot = engine.getSlot(id);
+        std::unique_ptr<engine::SlotInstance> instance(engineSlot.takePoisoned());
+        if (instance == nullptr)
+            continue;
+        ++handled;
+
+        // Superseded by a newer load (installed or still in the mailbox): just delete it. Only this thread posts,
+        // under loadMutex, so an empty mailbox can't fill between this check and the post below.
+        if (engineSlot.hasPending() || instance->model.get() != slotRef(slot))
+            continue;
+
+        try
+        {
+            // prepare() resets the model's state (and prewarms it); the audio thread no longer touches it.
+            const auto& spec = engine.getSpec();
+            instance->model->prepare(spec.sampleRate, spec.maxBlockSize);
+        }
+        catch (const std::exception&)
+        {
+            instance.reset();
+            publish(slot, nullptr);
+            continue;
+        }
+        engine.post(id, std::move(instance)); // crossfades in from the passthrough the slot plays meanwhile
+    }
+    return handled;
 }
 
 void UmbrielProcessor::syncQualityToModel()
@@ -225,7 +329,7 @@ void UmbrielProcessor::syncQualityToModel()
     std::lock_guard<std::mutex> guard(loadMutex);
     engine.reapRetired();
 
-    const int quality = (int) qualityParam->load();
+    const int quality = (int) value(at(umbriel::params::quality));
     if (model == nullptr || quality == appliedQuality)
     {
         // Nothing to switch (any earlier failure no longer applies).
@@ -340,7 +444,9 @@ void UmbrielProcessor::setStateInformation(const void* data, int sizeInBytes)
     {
         juce::ValueTree param(state::paramType);
         param.setProperty("id", params::registry[i].id, nullptr);
-        param.setProperty("value", session.params[i], nullptr);
+        // Tuner Mute is momentary: a session saved while tuning must not reopen silent.
+        const bool momentary = juce::String(params::registry[i].id) == params::tunerMute;
+        param.setProperty("value", momentary ? params::registry[i].defaultValue : session.params[i], nullptr);
         paramTree.appendChild(param, nullptr);
     }
     parameters.replaceState(paramTree);

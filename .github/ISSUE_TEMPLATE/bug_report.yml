@@ -1,0 +1,93 @@
+name: Bug report
+description: Something doesn't work, crashes, clicks, drops out or sounds wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! The details below let us reproduce the problem. For a security problem, don't open an
+        issue: see SECURITY.md for how to report it privately.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw or heard, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The shortest sequence that shows the problem.
+      placeholder: |
+        1. Insert Umbriel Bass on a track
+        2. Load the capture ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Umbriel Bass version or build
+      description: Release version, or the CI run / commit you downloaded.
+    validations:
+      required: true
+  - type: dropdown
+    id: format
+    attributes:
+      label: Plugin format
+      options:
+        - VST3
+        - CLAP
+        - Standalone
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Host and version
+      description: DAW or host application and its version (for the Standalone, say "Standalone").
+      placeholder: e.g. REAPER 7.x, Bitwig Studio 5.x, Cubase 14
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: e.g. Windows 11 24H2
+    validations:
+      required: true
+  - type: input
+    id: audio-device
+    attributes:
+      label: Audio interface and driver
+      placeholder: e.g. Focusrite Scarlett 2i2, ASIO
+  - type: input
+    id: sample-rate
+    attributes:
+      label: Sample rate
+      placeholder: e.g. 44.1 kHz, 48 kHz, 96 kHz
+    validations:
+      required: true
+  - type: input
+    id: buffer-size
+    attributes:
+      label: Buffer size
+      placeholder: e.g. 64, 128, 256 samples
+    validations:
+      required: true
+  - type: textarea
+    id: capture
+    attributes:
+      label: Capture and IR used
+      description: |
+        The NAM capture (name and a link, e.g. its TONE3000 page), whether it's an A2 capture and which size (Full
+        or Lite) was playing, and the cab IR if one was loaded. Please don't attach files you don't have the rights
+        to share.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, screenshots or audio
+      description: Crash logs, host error messages, a screenshot, or a short clip that shows the problem.

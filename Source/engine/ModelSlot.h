@@ -52,6 +52,16 @@ public:
     // Message thread, only while audio is stopped (e.g. right after prepare()).
     const NamModel* getActiveModel() const { return active != nullptr ? active->model.get() : nullptr; }
 
+    // Audio thread: the NaN guard tripped. Stops running the active model without freeing anything: it goes to a
+    // one-deep "poisoned" mailbox for the message thread to reset and re-post (takePoisoned()), and the slot passes
+    // audio through meanwhile. If that mailbox is still full, the model stays installed but silent (passthrough)
+    // and moves there once it is free (a swap before then retires it rather than fading from it). A running fade
+    // finishes at once.
+    void quarantine() noexcept;
+    // Message thread: the instance quarantine() handed over, or null. The caller owns it.
+    SlotInstance* takePoisoned() noexcept { return poisoned.exchange(nullptr, std::memory_order_acq_rel); }
+    int getQuarantineCount() const { return quarantines.load(std::memory_order_relaxed); }
+
     // Audio thread, before process().
     void setEnabled(bool shouldBeEnabled) { enabled = shouldBeEnabled; }
     void setGainAmount(float target) { gainAmount.setTargetValue(target); }
@@ -71,6 +81,7 @@ private:
 
     RetireQueueType& retireQueue;
     std::atomic<SlotInstance*> mailbox { nullptr };
+    std::atomic<SlotInstance*> poisoned { nullptr };
 
     // Audio-thread state.
     SlotInstance* active = nullptr;   // null: passthrough
@@ -80,12 +91,13 @@ private:
     int fadePosition = 0;
     int fadeLength = 1;
     bool enabled = true;
+    bool activeSilenced = false; // quarantined while the poisoned mailbox was full
     juce::SmoothedValue<float> gainAmount { 1.0f };
 
     std::vector<float> dry, faded, modelOut, amounts;
 
     std::atomic<bool> fadingFlag { false }, holdingFlag { false };
-    std::atomic<int> swaps { 0 };
+    std::atomic<int> swaps { 0 }, quarantines { 0 };
 };
 
 static_assert(Block<ModelSlot>);

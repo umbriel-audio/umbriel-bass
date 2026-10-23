@@ -87,6 +87,11 @@ The test binary also includes the CLAP headers, to host the built CLAP. Not bund
 [clap-validator](https://github.com/free-audio/clap-validator) 0.4.1 (MIT) to validate the CLAP; it is not part
 of any release.
 
+### In the repository, not in the binaries
+
+- `CODE_OF_CONDUCT.md` is the [Contributor Covenant](https://www.contributor-covenant.org) 2.1 (CC-BY-4.0; licence
+  text in `LICENSES/CC-BY-4.0.txt`), unchanged apart from the enforcement contact.
+
 ## Notes
 
 - **Eigen:** we don't define `EIGEN_MPL2_ONLY`, so the few non-MPL files Eigen lists in `COPYING.README` may be
@@ -121,5 +126,10 @@ of any release.
 - **Not bundled:** the CI downloads [pluginval](https://github.com/Tracktion/pluginval) (GPL-3.0) to validate the
   plugin; it is not part of any release. The tests read NAM Core's `example_models/` from the submodule; release
   builds don't ship them.
+- **UI spike only (never shipped):** the `UmbrielUiSpike` plugin and `UmbrielUiSpikeTests` (Windows) statically link
+  Microsoft's WebView2 SDK loader, NuGet package `Microsoft.Web.WebView2` 1.0.3485.44 (BSD-3-Clause, (C) Microsoft
+  Corporation; `LICENSE.txt` in the package, which CMake downloads into `build/<config>/_deps/webview2`), build JUCE
+  with `JUCE_WEB_BROWSER=1`, and embed JUCE's `@juce-framework/webview` bridge module (`index.js`, JUCE's dual
+  licence). None of it is in the Umbriel Bass binaries.
 
 <!-- REUSE-IgnoreEnd -->

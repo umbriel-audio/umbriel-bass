@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cmath>
+#include <string_view>
 
 #include <juce_core/juce_core.h>
 
@@ -31,6 +32,8 @@ struct Spec
     float defaultValue;
     const char* unit;    // "" when unitless
     const char* choices; // '|'-separated choice names, kind == choice only
+    // NormalisableRange skew (floating only). Hosts store automation normalised, so it is frozen like the range.
+    float skew = 1.0f;
 };
 
 inline constexpr const char* input = "input";
@@ -39,16 +42,102 @@ inline constexpr const char* normalize = "normalize";
 inline constexpr const char* quality = "quality";
 inline constexpr const char* irEnabled = "irEnabled";
 
+// Default signal path (N10, version hint 2).
+inline constexpr const char* subHpf = "subHpf";
+inline constexpr const char* compOn = "compOn";
+inline constexpr const char* compAmount = "compAmount";
+inline constexpr const char* compStyle = "compStyle";
+inline constexpr const char* compMix = "compMix";
+inline constexpr const char* compLowGuard = "compLowGuard";
+inline constexpr const char* compLowGuardHz = "compLowGuardHz";
+inline constexpr const char* compRatio = "compRatio";
+inline constexpr const char* compKnee = "compKnee";
+inline constexpr const char* compAttack = "compAttack";
+inline constexpr const char* compRelease = "compRelease";
+inline constexpr const char* compAutoRelease = "compAutoRelease";
+inline constexpr const char* compScListen = "compScListen";
+inline constexpr const char* compAutoGain = "compAutoGain";
+inline constexpr const char* compOutput = "compOutput";
+inline constexpr const char* eqOn = "eqOn";
+inline constexpr const char* eqBass = "eqBass";
+inline constexpr const char* eqBassFreq = "eqBassFreq";
+inline constexpr const char* eqLowMid = "eqLowMid";
+inline constexpr const char* eqLowMidFreq = "eqLowMidFreq";
+inline constexpr const char* eqLowMidQ = "eqLowMidQ";
+inline constexpr const char* eqHighMid = "eqHighMid";
+inline constexpr const char* eqHighMidFreq = "eqHighMidFreq";
+inline constexpr const char* eqHighMidQ = "eqHighMidQ";
+inline constexpr const char* eqTreble = "eqTreble";
+inline constexpr const char* gateOn = "gateOn";
+inline constexpr const char* gateThreshold = "gateThreshold";
+inline constexpr const char* gateHysteresis = "gateHysteresis";
+inline constexpr const char* gateRelease = "gateRelease";
+inline constexpr const char* gateRange = "gateRange";
+inline constexpr const char* limiterOn = "limiterOn";
+inline constexpr const char* outputMute = "outputMute";
+inline constexpr const char* tunerMute = "tunerMute";
+inline constexpr const char* tunerReference = "tunerReference";
+inline constexpr const char* safeDi = "safeDi";
+
 inline constexpr int qualityFull = 0;
+// Sub HPF choices, in Hz.
+inline constexpr std::array<float, 4> subHpfHz { 20.0f, 24.0f, 30.0f, 35.0f };
+// compRatio at or above this is infinity ("Limit"); the range ends at 21.
+inline constexpr float compRatioInfinity = 20.95f;
 
 // Append only.
-inline constexpr std::array<Spec, 5> registry { {
+inline constexpr std::array<Spec, 40> registry { {
     { input, 1, "Input", Kind::floating, -24.0f, 24.0f, 0.1f, 0.0f, "dB", "" },
     { output, 1, "Output", Kind::floating, -40.0f, 12.0f, 0.1f, 0.0f, "dB", "" },
     { normalize, 1, "Normalize", Kind::boolean, 0.0f, 1.0f, 1.0f, 1.0f, "", "" },
     { quality, 1, "Quality", Kind::choice, 0.0f, 1.0f, 1.0f, (float) qualityFull, "", "Full|Lite" },
     { irEnabled, 1, "Cab IR", Kind::boolean, 0.0f, 1.0f, 1.0f, 1.0f, "", "" },
+    // ---- N10: default signal path (15 §2, §4.2, §4.4, §4.6-§4.8, §4.10; defaults §6) ----
+    { subHpf, 2, "Sub HPF", Kind::choice, 0.0f, 3.0f, 1.0f, 1.0f, "", "20 Hz|24 Hz|30 Hz|35 Hz" },
+    { compOn, 2, "Comp", Kind::boolean, 0.0f, 1.0f, 1.0f, 0.0f, "", "" },
+    { compAmount, 2, "Comp Amount", Kind::floating, 0.0f, 20.0f, 0.1f, 6.0f, "dB", "" },
+    { compStyle, 2, "Comp Style", Kind::choice, 0.0f, 2.0f, 1.0f, 0.0f, "", "Smooth|Punch|Clean" },
+    { compMix, 2, "Comp Mix", Kind::floating, 0.0f, 100.0f, 1.0f, 100.0f, "%", "" },
+    { compLowGuard, 2, "Comp Low Guard", Kind::boolean, 0.0f, 1.0f, 1.0f, 1.0f, "", "" },
+    { compLowGuardHz, 2, "Comp Low Guard Freq", Kind::floating, 20.0f, 400.0f, 1.0f, 80.0f, "Hz", "", 0.4f },
+    { compRatio, 2, "Comp Ratio", Kind::floating, 1.0f, 21.0f, 0.1f, 3.0f, ":1", "", 0.365f },
+    { compKnee, 2, "Comp Knee", Kind::floating, 0.0f, 18.0f, 0.1f, 12.0f, "dB", "" },
+    { compAttack, 2, "Comp Attack", Kind::floating, 0.1f, 100.0f, 0.01f, 10.0f, "ms", "", 0.3f },
+    { compRelease, 2, "Comp Release", Kind::floating, 30.0f, 2000.0f, 1.0f, 100.0f, "ms", "", 0.3f },
+    { compAutoRelease, 2, "Comp Auto Release", Kind::boolean, 0.0f, 1.0f, 1.0f, 1.0f, "", "" },
+    { compScListen, 2, "Comp SC Listen", Kind::boolean, 0.0f, 1.0f, 1.0f, 0.0f, "", "" },
+    { compAutoGain, 2, "Comp Auto Gain", Kind::boolean, 0.0f, 1.0f, 1.0f, 1.0f, "", "" },
+    { compOutput, 2, "Comp Output", Kind::floating, -12.0f, 12.0f, 0.1f, 0.0f, "dB", "" },
+    { eqOn, 2, "EQ", Kind::boolean, 0.0f, 1.0f, 1.0f, 1.0f, "", "" },
+    { eqBass, 2, "EQ Bass", Kind::floating, -15.0f, 15.0f, 0.1f, 0.0f, "dB", "" },
+    { eqBassFreq, 2, "EQ Bass Freq", Kind::choice, 0.0f, 2.0f, 1.0f, 1.0f, "", "40 Hz|80 Hz|100 Hz" },
+    { eqLowMid, 2, "EQ Low-Mid", Kind::floating, -15.0f, 15.0f, 0.1f, 0.0f, "dB", "" },
+    { eqLowMidFreq, 2, "EQ Low-Mid Freq", Kind::floating, 150.0f, 1000.0f, 1.0f, 400.0f, "Hz", "", 0.566f },
+    { eqLowMidQ, 2, "EQ Low-Mid Q", Kind::floating, 0.5f, 4.0f, 0.01f, 0.7f, "", "", 0.356f },
+    { eqHighMid, 2, "EQ High-Mid", Kind::floating, -15.0f, 15.0f, 0.1f, 0.0f, "dB", "" },
+    { eqHighMidFreq, 2, "EQ High-Mid Freq", Kind::floating, 500.0f, 4000.0f, 1.0f, 1500.0f, "Hz", "", 0.553f },
+    { eqHighMidQ, 2, "EQ High-Mid Q", Kind::floating, 0.5f, 4.0f, 0.01f, 0.7f, "", "", 0.356f },
+    { eqTreble, 2, "EQ Treble", Kind::floating, -15.0f, 15.0f, 0.1f, 0.0f, "dB", "" },
+    { gateOn, 2, "Gate", Kind::boolean, 0.0f, 1.0f, 1.0f, 0.0f, "", "" },
+    { gateThreshold, 2, "Gate Threshold", Kind::floating, -96.0f, 0.0f, 0.1f, -60.0f, "dB", "" },
+    { gateHysteresis, 2, "Gate Hysteresis", Kind::floating, 0.0f, 24.0f, 0.1f, 6.0f, "dB", "" },
+    { gateRelease, 2, "Gate Release", Kind::floating, 100.0f, 4000.0f, 1.0f, 250.0f, "ms", "", 0.3f },
+    { gateRange, 2, "Gate Range", Kind::floating, -96.0f, 0.0f, 0.1f, -80.0f, "dB", "" },
+    { limiterOn, 2, "Limiter", Kind::boolean, 0.0f, 1.0f, 1.0f, 1.0f, "", "" },
+    { outputMute, 2, "Mute", Kind::boolean, 0.0f, 1.0f, 1.0f, 0.0f, "", "" },
+    { tunerMute, 2, "Tuner Mute", Kind::boolean, 0.0f, 1.0f, 1.0f, 0.0f, "", "" },
+    { tunerReference, 2, "Tuner Reference A4", Kind::floating, 400.0f, 480.0f, 0.1f, 440.0f, "Hz", "" },
+    { safeDi, 2, "Safe DI", Kind::boolean, 0.0f, 1.0f, 1.0f, 0.0f, "", "" },
 } };
+
+// Registry index of an ID, or -1. Constexpr, so lookups by ID compile to constants.
+constexpr int indexOf(const char* id)
+{
+    for (size_t i = 0; i < registry.size(); ++i)
+        if (std::string_view(registry[i].id) == std::string_view(id))
+            return (int) i;
+    return -1;
+}
 
 inline const Spec* find(juce::StringRef id)
 {
@@ -90,6 +179,8 @@ inline juce::String describeRegistry()
              << " unit=\"" << spec.unit << "\"";
         if (spec.kind == Kind::choice)
             text << " choices=\"" << spec.choices << "\"";
+        if (spec.skew != 1.0f)
+            text << " skew=" << juce::String(spec.skew, 3);
         text << "\n";
     }
     return text;

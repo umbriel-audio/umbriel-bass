@@ -217,6 +217,8 @@ public:
             {
                 const auto label = juce::String(hostRate) + " Hz";
                 auto processor = makeProcessor(hostRate, 512);
+                // DC probe: the input filters would block it (0.5 is below the limiter's knee).
+                processor->setInputFiltersBypassedForTesting(true);
                 expectEquals(processor->loadModel(Slot::model, test_dsp::gain(48000.0, 1.0f)), juce::String());
                 settle(*processor, hostRate);
                 const int swapsBefore = processor->getEngine().getSlot(SlotId::amp).getSwapCount();
@@ -331,8 +333,12 @@ public:
 
         beginTest("Retire queue full: the slot keeps the pointer, never frees on the audio thread, and drains after reaping");
         {
+            // DC probe up to 2.0: the input filters and the limiter would change the levels being checked.
+            engine::Engine::Parameters transparent;
+            transparent.bypassInputFilters = true;
+            transparent.limiterEnabled = false;
             engine::Engine eng;
-            expect(eng.prepare(48000.0, 64, {}));
+            expect(eng.prepare(48000.0, 64, transparent));
             auto& slot = eng.getSlot(SlotId::amp);
             std::vector<float> io(64);
 
@@ -343,7 +349,7 @@ public:
                 {
                     std::fill(io.begin(), io.end(), 0.5f);
                     alloc_tracker::begin();
-                    eng.process(io.data(), 64, {});
+                    eng.process(io.data(), 64, transparent);
                     allocations += alloc_tracker::end();
                 }
                 return io.back();

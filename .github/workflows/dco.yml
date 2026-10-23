@@ -1,0 +1,61 @@
+name: DCO
+
+# Developer Certificate of Origin (https://developercertificate.org/): every commit a pull request adds must carry a
+# "Signed-off-by: Name <email>" trailer matching its author (git commit -s). Pull requests only: pushes to main are
+# the maintainer's own commits and aren't checked. Merge commits are skipped (e.g. GitHub's "Update branch").
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dco:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Check Signed-off-by on every commit
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          lower() { tr '[:upper:]' '[:lower:]'; }
+          # The PR's own commits: reachable from its head but not from the base branch, as of the event or now
+          # (so commits the PR merged in from a base branch that has moved on aren't counted).
+          exclude=("$BASE_SHA")
+          if git rev-parse -q --verify "refs/remotes/origin/$BASE_REF" > /dev/null; then
+            exclude+=("refs/remotes/origin/$BASE_REF")
+          fi
+          # Assigned first so that a git error fails the step (inside a for list, set -e wouldn't see it).
+          commits="$(git rev-list --no-merges --reverse "$HEAD_SHA" --not "${exclude[@]}")"
+          checked=0
+          failed=0
+          for sha in $commits; do
+            checked=$((checked + 1))
+            author="$(git log -1 --format='%an <%ae>' "$sha")"
+            subject="$(git log -1 --format='%s' "$sha")"
+            # Trailer values only (a "Signed-off-by:" in the body text doesn't count), one per line, trailing
+            # whitespace trimmed; the match is exact apart from case.
+            signoffs="$(git log -1 --format='%(trailers:key=Signed-off-by,valueonly)' "$sha" \
+              | sed 's/[[:space:]]*$//' | lower)"
+            if grep -Fxq -- "$(printf '%s' "$author" | lower)" <<< "$signoffs"; then
+              echo "ok      ${sha:0:12} $subject"
+            else
+              failed=$((failed + 1))
+              echo "::error::Commit ${sha:0:12} (\"$subject\") has no 'Signed-off-by: $author' line."
+            fi
+          done
+          echo "Checked $checked commit(s); $failed without a matching sign-off."
+          if [ "$failed" -ne 0 ]; then
+            echo "Add the sign-off with 'git commit --amend -s --no-edit' (last commit) or"
+            echo "'git rebase --signoff <base branch>' (every commit), then force-push. See CONTRIBUTING.md."
+            exit 1
+          fi

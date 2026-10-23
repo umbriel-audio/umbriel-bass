@@ -1,0 +1,34 @@
+/* SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors */
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Layout only: every colour and radius comes from theme.css (the shared design tokens). */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--surface); color: var(--ink);
+  font: 14px system-ui, "Segoe UI", sans-serif; overflow: hidden; user-select: none; }
+.panel { display: grid; grid-template-columns: 1fr 160px; grid-template-rows: 1fr 1fr; gap: 12px;
+  height: 100%; padding: 16px; }
+.knobs { display: flex; justify-content: space-around; align-items: center; }
+.knob { display: flex; flex-direction: column; align-items: center; gap: 4px; outline: none; cursor: ns-resize; }
+.knob svg { width: 84px; height: 84px; }
+.knob .track, .knob .value { fill: none; stroke-width: var(--knob-stroke); stroke-linecap: round; }
+.knob .track { stroke: var(--knob-track); }
+.knob .value { stroke: var(--accent); }
+.knob .cap { fill: var(--surface-raised); }
+.knob .pointer { stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; }
+.knob:focus-visible svg { outline: 2px solid var(--accent-strong); border-radius: 50%; }
+.knob .readout { background: var(--surface-raised); border-radius: var(--radius); padding: 1px 8px; min-width: 64px;
+  text-align: center; font-variant-numeric: tabular-nums; }
+.side { display: flex; flex-direction: column; gap: 8px; justify-content: center; }
+.toggle { font: inherit; color: var(--ink); background: var(--surface-raised); border: 1px solid var(--knob-track);
+  border-radius: var(--radius); padding: 6px; cursor: pointer; }
+.toggle[aria-checked="true"] { background: var(--accent); border-color: var(--accent-strong); }
+.toggle:focus-visible, select:focus-visible { outline: 2px solid var(--accent-strong); }
+.choice { display: flex; flex-direction: column; gap: 4px; }
+select { font: inherit; color: var(--ink); background: var(--surface-raised); border: 1px solid var(--knob-track);
+  border-radius: var(--radius); padding: 4px; }
+.sonar { grid-column: 1 / -1; display: flex; gap: 4px; padding: 4px; background: var(--surface-sunken);
+  border-radius: var(--radius); min-height: 0; }
+#spectrogram { flex: 1; width: 100%; height: 100%; min-width: 0; image-rendering: pixelated;
+  background: var(--sonar-floor); }
+.meter { width: 12px; background: var(--sonar-floor); display: flex; align-items: flex-end; }
+.meter-fill { width: 100%; height: 0; background: var(--meter-low); }
+.meter-fill.hot { background: var(--meter-hot); }

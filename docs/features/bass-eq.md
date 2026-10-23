@@ -1,0 +1,48 @@
+---
+id: bass-eq
+name: Bass EQ
+status: shipped
+since: 2026-10-23 (uncommitted)
+last-verified: 2026-10-23
+---
+
+# Bass EQ
+
+## What it does
+
+A four-band, preamp-style EQ after the amp and cab: Bass, Low-mid, High-mid and Treble. It starts flat, so it
+changes nothing until you turn a knob.
+
+## Why it's built this way
+
+- **After the amp and cab**, like the EQ on a bass amp's preamp or a DI box: it shapes the finished sound
+  rather than what goes into the capture.
+- **Flat is exactly flat.** At 0 dB every band is the identity, so a fresh instance passes your signal untouched.
+- **Smoothed per sample**, so sweeping a frequency while playing never zippers or clicks.
+
+## How it works
+
+- **EQ** on/off (default on; it's flat anyway). Switching off ramps out over 20 ms.
+- **Bass** shelf ±15 dB at 40 / 80 / 100 Hz (default 80).
+- **Low-mid** ±15 dB, 150 Hz-1 kHz (default 400 Hz), Q 0.5-4 (default 0.7).
+- **High-mid** ±15 dB, 500 Hz-4 kHz (default 1.5 kHz), Q 0.5-4 (default 0.7).
+- **Treble** shelf ±15 dB at 4 kHz.
+- The live response curve comes with the designed UI; the functional editor has the knobs only.
+
+## Proof
+
+- "Fresh instance defaults match spec 6 (Comp off, limiter on, Sub HPF 24 Hz, flat EQ, gate off)".
+- "S1: fresh instance, no model: non-silent, undistorted, within 1 dB of the input loudness": -20.68 dBFS in,
+  -20.82 dBFS out; a -12 dBFS low E's 2nd and 3rd harmonics at -111.8 and -125.7 dB.
+- "Chunk invariance end to end" (EQ boosted and cut) and "No parameter changes the latency (reported, and the
+  measured onset at 48 kHz)": every EQ control at both ends of its range leaves the latency and the impulse onset
+  unchanged.
+- DSP behaviour of the EQ itself: the "Bass EQ" tests.
+
+## Listening sign-off
+
+pending
+
+## Changelog
+
+- 2026-10-23 — Bass EQ wired into the plugin after the cab, with its controls in the editor (uncommitted).

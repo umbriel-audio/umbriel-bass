@@ -248,3 +248,114 @@ target_link_libraries(UmbrielBassBench
 
 # ---- Alignment utility (N12): offline probe + phase fit, off the audio thread -----
 target_sources(UmbrielBassTests PRIVATE Source/analysis/Alignment.cpp Tests/AlignmentTests.cpp)
+
+# ---- UI technology spike (N17): never shipped -----------------------------------
+# A separate plugin (own codes and name, never a release artefact) with a WebView editor and a token-driven native
+# editor, switchable at runtime, plus a Windows-only test host (Tests/UiSpikeTests.cpp). See docs/ui-spike-results.md.
+# The sonar feed is header-only (Source/spike/SonarFeed.h) and its real-time test runs in UmbrielBassTests everywhere.
+target_sources(UmbrielBassTests PRIVATE Tests/UiSpikeFeedTests.cpp)
+
+if(WIN32)
+    option(UMBRIEL_UI_SPIKE "Build the UI technology spike (UmbrielUiSpike + UmbrielUiSpikeTests); never shipped" ON)
+else()
+    set(UMBRIEL_UI_SPIKE OFF) # the web editor would need WebKitGTK; the spike is measured on Windows
+endif()
+
+if(UMBRIEL_UI_SPIKE)
+    # JUCE 9.0.3 needs the WebView2 SDK (headers + WebView2LoaderStatic.lib) from NuGet, which CMake can't fetch as a
+    # package. Pinned to the version JUCE's own FindWebView2.cmake recommends, verified by hash. BSD-3-Clause.
+    set(UMBRIEL_WEBVIEW2_VERSION 1.0.3485.44)
+    set(UMBRIEL_WEBVIEW2_SHA256 bc09150b179246ac90189649b13be8e6b11b3ac200e817e18df106e1f3cf489e)
+    set(webview2_dir "${CMAKE_BINARY_DIR}/_deps/webview2/Microsoft.Web.WebView2.${UMBRIEL_WEBVIEW2_VERSION}")
+    if(NOT EXISTS "${webview2_dir}/build/native/include/WebView2.h")
+        set(webview2_package "${CMAKE_BINARY_DIR}/_deps/webview2/Microsoft.Web.WebView2.${UMBRIEL_WEBVIEW2_VERSION}.nupkg")
+        file(DOWNLOAD "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/${UMBRIEL_WEBVIEW2_VERSION}"
+            "${webview2_package}"
+            EXPECTED_HASH SHA256=${UMBRIEL_WEBVIEW2_SHA256}
+            TLS_VERIFY ON)
+        file(ARCHIVE_EXTRACT INPUT "${webview2_package}" DESTINATION "${webview2_dir}")
+    endif()
+    add_library(umbriel_webview2 INTERFACE)
+    target_include_directories(umbriel_webview2 SYSTEM INTERFACE "${webview2_dir}/build/native/include")
+    target_link_libraries(umbriel_webview2 INTERFACE "${webview2_dir}/build/native/x64/WebView2LoaderStatic.lib")
+
+    # Embedded web assets. JUCE's bridge (a prebuilt ES module) is served from the pinned JUCE tree: no npm step.
+    juce_add_binary_data(UmbrielUiSpikeWeb
+        HEADER_NAME SpikeWebAssets.h
+        NAMESPACE SpikeWebAssets
+        SOURCES
+            Source/spike/web/index.html
+            Source/spike/web/app.js
+            Source/spike/web/app.css
+            "${juce_SOURCE_DIR}/modules/juce_gui_extra/native/typescript/webview-interop/dist/index.js")
+
+    set(UMBRIEL_SPIKE_SOURCES
+        Source/spike/SpikeProcessor.cpp
+        Source/spike/SpikeEditor.cpp
+        Source/spike/NativePanel.cpp
+        Source/spike/WebPanel.cpp)
+    set(UMBRIEL_SPIKE_DEFINITIONS
+        JUCE_WEB_BROWSER=1
+        JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1
+        JUCE_USE_CURL=0
+        JUCE_VST3_CAN_REPLACE_VST2=0)
+
+    juce_add_plugin(UmbrielUiSpike
+        COMPANY_NAME "Umbriel Audio"
+        PLUGIN_MANUFACTURER_CODE Umbr
+        PLUGIN_CODE UmbS
+        BUNDLE_ID com.umbrielaudio.umbriel-ui-spike
+        FORMATS VST3 Standalone
+        PRODUCT_NAME "Umbriel UI Spike"
+        IS_SYNTH FALSE
+        NEEDS_MIDI_INPUT FALSE
+        NEEDS_MIDI_OUTPUT FALSE
+        IS_MIDI_EFFECT FALSE
+        COPY_PLUGIN_AFTER_BUILD FALSE)
+    target_sources(UmbrielUiSpike PRIVATE ${UMBRIEL_SPIKE_SOURCES})
+    target_include_directories(UmbrielUiSpike PRIVATE Source)
+    target_compile_definitions(UmbrielUiSpike PUBLIC ${UMBRIEL_SPIKE_DEFINITIONS})
+    target_link_libraries(UmbrielUiSpike
+        PRIVATE
+            UmbrielUiSpikeWeb
+            umbriel_webview2
+            juce::juce_audio_utils
+            juce::juce_dsp
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_lto_flags)
+
+    juce_add_console_app(UmbrielUiSpikeTests PRODUCT_NAME "UmbrielUiSpikeTests")
+    target_sources(UmbrielUiSpikeTests PRIVATE ${UMBRIEL_SPIKE_SOURCES} Tests/UiSpikeTests.cpp)
+    target_include_directories(UmbrielUiSpikeTests PRIVATE Source)
+    # The test host pumps the message loop itself (MessageManager::runDispatchLoopUntil).
+    target_compile_definitions(UmbrielUiSpikeTests PRIVATE ${UMBRIEL_SPIKE_DEFINITIONS} JUCE_MODAL_LOOPS_PERMITTED=1)
+    target_link_libraries(UmbrielUiSpikeTests
+        PRIVATE
+            UmbrielUiSpikeWeb
+            umbriel_webview2
+            juce::juce_audio_utils
+            juce::juce_dsp
+        PUBLIC
+            juce::juce_recommended_config_flags)
+endif()
+# ---- Calibration + bass profiles (N14a): offline analysis, RT-safe recorder, per-bass profiles -----
+# Compiled into the plugin too, ready for the engine and UI to wire up.
+target_sources(UmbrielBass PRIVATE Source/analysis/Calibration.cpp Source/state/BassProfile.cpp)
+target_sources(UmbrielBassTests PRIVATE
+    Source/analysis/Calibration.cpp Source/state/BassProfile.cpp
+    Tests/CalibrationTests.cpp Tests/BassProfileTests.cpp)
+# ---- Model robustness (N15): hardened loading, fuzz corpus ---------------------
+# nlohmann's JSON_ASSERT preconditions (e.g. a missing key read through a const json) throw instead of asserting or
+# being undefined behaviour, so a damaged capture becomes a readable load error. It's a usage requirement of
+# nam_headers so that every file including json.hpp agrees on the definition.
+if(MSVC)
+    target_compile_options(nam_headers INTERFACE "/FI${CMAKE_CURRENT_SOURCE_DIR}/Source/NamJsonAssert.h")
+else()
+    target_compile_options(nam_headers INTERFACE "SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/Source/NamJsonAssert.h\"")
+endif()
+target_sources(UmbrielBassTests PRIVATE Tests/ModelRobustnessTests.cpp)
+target_compile_definitions(UmbrielBassTests PRIVATE
+    UMBRIEL_MODEL_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/Tests/fixtures/models")
+# ---- Default signal path (N10): the chain wired into the engine, parameters, Safe DI, tuner mute -----
+target_sources(UmbrielBassTests PRIVATE Tests/SignalPathTests.cpp)

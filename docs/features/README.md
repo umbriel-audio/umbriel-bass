@@ -9,7 +9,7 @@ the plugin) · **planned** (1.0 scope, no file yet).
 
 ## Rig
 
-- [Amp and cab](amp-and-cab.md) — load a NAM capture and a cab IR; A2 Full/Lite; click-free swaps; level matching — shipped
+- [Amp and cab](amp-and-cab.md) — load a NAM capture and a cab IR; A2 Full/Lite; click-free swaps; level matching; damaged files rejected with a plain reason — shipped
 - Split amp — clean low band under any capture, 4 modes, auto phase-match, sum-health display — planned
 - Phase alignment — measures the capture and fits the correction so the clean and amp bands add without a notch; built and tested, not yet wired into the plugin — building
 - Cab placement — cab on the high band only or on the whole rig — planned
@@ -18,26 +18,27 @@ the plugin) · **planned** (1.0 scope, no file yet).
 
 ## Dynamics
 
-- Comp + Low Glue — a bass compressor before the amp (Smooth/Punch/Clean) and a glue compressor on the low band; built and tested, not yet wired into the plugin — building
-- Gate — noise gate that closes the clean and amp bands together, without chatter on low notes; built and tested, not yet wired into the plugin — building
-- Output limiter — zero-latency limiter at -1 dBFS, on by default — planned
+- [Comp](comp.md) — a bass compressor before the amp (Smooth/Punch/Clean), off in a fresh instance — shipped
+- Low Glue — a glue compressor on the split's clean low band; built and tested, waits for the split amp — building
+- [Gate and tuner](gate-and-tuner.md) — noise gate that closes the whole sound together, without chatter on low notes; tuner down to drop A, with mute — shipped
+- [Output limiter and safety](output-limiter.md) — zero-latency limiter at -1 dBFS (on by default), NaN guard with capture reset, sub filter, Safe DI — shipped
 
 ## Tone
 
-- Bass EQ — post-amp, preamp-style 4-band EQ (Bass, Low-mid, High-mid, Treble) with a live curve; built and tested, not yet wired into the plugin — building
+- [Bass EQ](bass-eq.md) — post-amp, preamp-style 4-band EQ (Bass, Low-mid, High-mid, Treble) — shipped
 - Grunt / Attack — low and high shelves into the amp capture — planned
 - Translate — harmonics that make the low end audible on small speakers, with a phone preview — planned
 - Envelope filter — 4 Sounds, before the split — planned
 
 ## Setup
 
-- Tuner — tracks down to low B and drop A, with mute; built and tested, not yet wired into the plugin — building
-- Calibration and bass profiles — "play your loudest note" once per bass — planned
+- Calibration and bass profiles — "play your loudest note" once per bass, so Comp Amount and Drive mean the same on every bass; per-bass profiles kept outside rigs; built and tested, not yet wired into the plugin — building
 
 ## Platform
 
 - [Formats, CPU and ASIO](formats-and-platform.md) — VST3, CLAP and standalone on Windows, ASIO, AVX2 requirement, CPU cost — shipped
 - DSP block library — internal building blocks (crossover, filters, limiter) for the features above; not user-facing — building
+- UI technology spike — a separate, never-shipped test plugin comparing a WebView editor with a native one; not user-facing; results in [ui-spike-results.md](../ui-spike-results.md) — building
 
 ## Trust
 
