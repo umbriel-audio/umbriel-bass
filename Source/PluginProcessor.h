@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 The Bass Model contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
 #pragma once
 
 #include <atomic>
@@ -43,6 +46,8 @@ public:
 
     // Message-thread API. loadFile() returns an error message, or an empty string on success.
     juce::String loadFile(Slot slot, const juce::File& file);
+    // Prepares and installs an already-built model; loadFile() uses it, tests pass synthetic ones.
+    juce::String loadModel(Slot slot, std::unique_ptr<NamModel> loaded);
     void clear(Slot slot);
     juce::String getDescription(Slot slot);
     bool isModelSlimmable();

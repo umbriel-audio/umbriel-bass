@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 The Bass Model contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
 #pragma once
 
 // Counts heap allocations and frees made by the calling thread between begin() and end(),

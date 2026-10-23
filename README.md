@@ -75,4 +75,6 @@ automated tests that run on every pull request:
 - [JUCE](https://juce.com) (AGPLv3 / commercial).
 - Eigen (MPL2), nlohmann/json (MIT), and AudioDSPTools (MIT) via NAM Core.
 
+Versions, licences and copyright holders of everything bundled are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 This project is licensed under the **GNU AGPLv3**. See [LICENSE](LICENSE).

@@ -1,6 +1,6 @@
 # Bass Model — guidance for AI coding agents (Claude Code etc.)
 
-Bass amp-modeling plugin (VST3 + Standalone) built with JUCE 8 on NeuralAmpModelerCore (NAM), including
+Bass amp-modeling plugin (VST3 + Standalone) built with JUCE 9 on NeuralAmpModelerCore (NAM), including
 A2 models with Full/Lite sizes. Open source (AGPLv3). Human contributors: see `CONTRIBUTING.md`.
 
 **Start here:** if a local `BUILD-STATE.md` exists (untracked working notes), read it for current state and next action.
@@ -8,10 +8,16 @@ A2 models with Full/Lite sizes. Open source (AGPLv3). Human contributors: see `C
 ## Layout
 
 - `Source/NamModel.*` — wraps one `nam::DSP` (.nam model or .wav IR): loading, resampling to the model rate, Full/Lite.
-- `Source/IPlugResampler.h` — include shim so AudioDSPTools' iPlug2-derived resampler builds under JUCE.
+- `Source/RealtimeResampler.h` — audio-thread-safe wrapper over AudioDSPTools' Lanczos resampler (host ⟷ model rate):
+  validates everything in `prepare()`, measures its own latency there, never throws/prints/allocates in `process()`.
+- `Source/IPlugResampler.h` — include shim so the iPlug2-derived Lanczos header builds under JUCE.
 - `Source/PluginProcessor.*` — signal chain, parameters, model hot-swap, state.
 - `Source/PluginEditor.*` — UI.
-- `Tests/` — headless JUCE `UnitTest` suite driving the real processor; `AllocationTracker` for real-time safety.
+- `Tests/` — headless JUCE `UnitTest` suite driving the real processor, one class per category (Model, Audio,
+  Realtime, State, Shipped; `BassModelTests <category>` runs one); `AllocationTracker` for real-time safety;
+  `BassModelBench` (CPU benchmark, not a gate: `./build.ps1 -Bench`).
+- `tools/pluginval.ps1` — pinned pluginval at strictness 10 against the Release VST3 (CI runs it after the gates).
+- `THIRD_PARTY_NOTICES.md`, `REUSE.toml`, `LICENSES/` — licence hygiene; update the notices with any dependency change.
 - `third_party/NeuralAmpModelerCore` — submodule pinned at v0.6.0. Don't edit it; its `example_models/` feed the tests.
 
 ## Gates (all green before any commit)
@@ -37,7 +43,8 @@ Don't skip, weaken or delete tests to get green. A gate failing for an unrelated
 | No `Reset`/`prepare`/`SetSlimmableSize` on the audio thread | Quality changes go through `syncQualityToModel()` on a timer; loads run on the message thread | Code review + allocation test |
 | Arbitrary host block sizes are safe | `processBlock` chunks to the prepared block size | "irregular and oversized host blocks" + bit-identical chunking tests |
 | The shipped binary behaves like the tested code | Format targets link NAM objects directly | "Shipped VST3" test hosts `Bass Model.vst3`, restores a session, compares audio |
-| Host rate ≠ model rate still sounds right | `NamModel` resamples to the model rate and reports latency | "Resamples at 44.1 kHz" test |
+| Host rate ≠ model rate still sounds right | `NamModel` resamples to the model rate | "Resamples at 44.1 kHz" test |
+| Reported latency is the real delay | `RealtimeResampler` measures its delay in `prepare()`; the processor reports it | "Latency truth" tests: 5 host rates × 5 block sizes, ±1 sample, mutation-checked |
 
 Anything touching `processBlock`, `NamModel::process`, or model swapping is high risk: add or extend a test for it.
 Tests must fail when their precondition is missing (e.g. a model didn't load); a test that passes with nothing

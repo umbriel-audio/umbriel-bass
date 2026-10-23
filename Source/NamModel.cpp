@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 The Bass Model contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
 #include "NamModel.h"
 
 #include <cmath>
@@ -19,40 +22,39 @@ std::unique_ptr<NamModel> NamModel::load(const juce::File& file)
     if (dsp->NumInputChannels() != 1 || dsp->NumOutputChannels() > 2)
         throw std::runtime_error("Unsupported channel layout (expected mono in, mono or stereo out)");
 
-    return std::unique_ptr<NamModel>(new NamModel(std::move(dsp), file));
+    // Pull the architecture name out of the .nam JSON for display; .wav IRs don't have one.
+    std::string architecture = "IR";
+    if (file.hasFileExtension("nam"))
+        architecture = juce::JSON::parse(file).getProperty("architecture", "").toString().toStdString();
+
+    return std::unique_ptr<NamModel>(new NamModel(std::move(dsp), file, architecture));
 }
 
-NamModel::NamModel(std::unique_ptr<nam::DSP> dspToUse, const juce::File& sourceFile)
-    : dsp(std::move(dspToUse)), file(sourceFile)
+std::unique_ptr<NamModel> NamModel::fromDsp(std::unique_ptr<nam::DSP> dsp, const juce::String& description)
 {
-    // Pull the architecture name out of the .nam JSON for display; .wav IRs don't have one.
-    if (file.hasFileExtension("nam"))
-    {
-        const auto json = juce::JSON::parse(file);
-        architecture = json.getProperty("architecture", "").toString().toStdString();
-    }
-    else
-    {
-        architecture = "IR";
-    }
+    if (dsp == nullptr || dsp->NumInputChannels() != 1 || dsp->NumOutputChannels() < 1 || dsp->NumOutputChannels() > 2)
+        throw std::runtime_error("Unsupported channel layout (expected mono in, mono or stereo out)");
+    return std::unique_ptr<NamModel>(new NamModel(std::move(dsp), {}, description.toStdString()));
+}
 
-    nativeFunc = [this](float** in, float** out, int n) { processNative(in, out, n); };
+NamModel::NamModel(std::unique_ptr<nam::DSP> dspToUse, const juce::File& sourceFile, std::string architectureName)
+    : dsp(std::move(dspToUse)), file(sourceFile), architecture(std::move(architectureName))
+{
 }
 
 void NamModel::prepare(double hostSampleRate, int maxBlockSize)
 {
     const double modelRate = dsp->GetExpectedSampleRate();
-    resampling = !dsp->SupportsArbitrarySampleRate() && modelRate > 0.0
-                 && std::abs(modelRate - hostSampleRate) > 0.5;
+    const bool needsResampling = !dsp->SupportsArbitrarySampleRate() && modelRate > 0.0
+                                 && std::abs(modelRate - hostSampleRate) > 0.5;
 
+    // Until everything below succeeds, process() must not use a half-prepared resampler.
+    resampling = false;
     int nativeBlockSize = maxBlockSize;
-    if (resampling)
+    if (needsResampling)
     {
-        if (resampler == nullptr)
-            resampler = std::make_unique<Resampler>(modelRate);
-        resampler->Reset(hostSampleRate, maxBlockSize);
-        // Matches ResamplingContainer's largest encapsulated block, plus a margin.
-        nativeBlockSize = (int) std::ceil(maxBlockSize * modelRate / hostSampleRate) + 1;
+        resampler.prepare(hostSampleRate, modelRate, maxBlockSize);
+        nativeBlockSize = resampler.getMaxModelBlockSize();
         dsp->Reset(modelRate, nativeBlockSize);
     }
     else
@@ -61,24 +63,23 @@ void NamModel::prepare(double hostSampleRate, int maxBlockSize)
     }
 
     extraOutput.assign((size_t) nativeBlockSize, 0.0f);
+    resampling = needsResampling;
 }
 
-void NamModel::processNative(float** input, float** output, int numFrames)
+void NamModel::processNative(float* input, float* output, int numFrames)
 {
-    outputPointers[0] = output[0];
+    float* in[] = { input };
+    outputPointers[0] = output;
     outputPointers[1] = extraOutput.data();
-    dsp->process(input, outputPointers.data(), numFrames);
+    dsp->process(in, outputPointers.data(), numFrames);
 }
 
 void NamModel::process(const float* input, float* output, int numFrames)
 {
-    float* in[] = { const_cast<float*>(input) };
-    float* out[] = { output };
-
     if (resampling)
-        resampler->ProcessBlock(in, out, numFrames, nativeFunc);
+        resampler.process(input, output, numFrames, [this](float* in, float* out, int n) { processNative(in, out, n); });
     else
-        processNative(in, out, numFrames);
+        processNative(const_cast<float*>(input), output, numFrames);
 }
 
 nam::SlimmableModel* NamModel::getSlimmable()

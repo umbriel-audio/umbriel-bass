@@ -15,12 +15,17 @@ of the work) would be a great contribution.
 
 ## Before opening a pull request
 
-- `./build.ps1 -Gates` passes. CI runs the same gates on every pull request.
-- New behavior comes with a test in `Tests/BassModelTests.cpp`. The suite is headless and uses NAM Core's bundled
-  example models, so no audio hardware or downloads are needed.
+- `./build.ps1 -Gates` passes. CI runs the same gates on every pull request, plus pluginval at strictness 10
+  (`./tools/pluginval.ps1` runs it locally) and a [REUSE](https://reuse.software) licence check.
+- New behavior comes with a test in `Tests/BassModelTests.cpp`, in the class for its area (Model, Audio, Realtime,
+  State or Shipped); `./build.ps1 -Test -Category Realtime` runs one area. The suite is headless and uses NAM Core's
+  bundled example models, so no audio hardware or downloads are needed.
 - Tests must fail when their precondition is missing. Assert that the model actually loaded, rather than letting a
   test pass with nothing to test.
 - Keep pull requests focused; one feature or fix each.
+- New source files start with the same two SPDX lines (copyright and licence) as the files in `Source/`. Code
+  copied from elsewhere keeps its original licence header, and the same pull request adds it to
+  `THIRD_PARTY_NOTICES.md`.
 
 ## The real-time rules
 

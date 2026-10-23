@@ -1,6 +1,10 @@
+// SPDX-FileCopyrightText: 2026 The Bass Model contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Headless regression tests: drive BassModelProcessor the way a host would, with NAM Core's
 // bundled example models, and check output validity, resampling, Full/Lite, state and
-// real-time safety. Run: BassModelTests (exit code 0 = pass).
+// real-time safety. Run: BassModelTests [category]  (exit code 0 = pass; no category runs everything).
+// Categories: Model, Audio, Realtime, State, Shipped. Add a test to the class for its area.
 
 #include <algorithm>
 #include <cmath>
@@ -22,9 +26,22 @@ juce::File a2Model() { return exampleModels.getChildFile("A2.nam"); }
 juce::File a1Model() { return exampleModels.getChildFile("wavenet_a1_standard.nam"); }
 juce::File slimmableWavenetModel() { return exampleModels.getChildFile("slimmable_wavenet.nam"); }
 
+// One folder per test run, so concurrent runs (e.g. gates in parallel worktrees) can't delete each other's files.
+const juce::File& testRunDirectory()
+{
+    static const auto dir = []
+    {
+        auto d = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                     .getChildFile("bassmodel-tests-" + juce::Uuid().toDashedString());
+        d.createDirectory();
+        return d;
+    }();
+    return dir;
+}
+
 juce::File tempFile(const juce::String& name)
 {
-    return juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile(name);
+    return testRunDirectory().getChildFile(name);
 }
 
 // Low E plus its octave, re-plucked every half second: a rough stand-in for a bass DI.
@@ -140,10 +157,11 @@ double rms(const std::vector<float>& samples, size_t from = 0)
 double rmsDb(const std::vector<float>& samples) { return juce::Decibels::gainToDecibels(rms(samples), -200.0); }
 } // namespace
 
-class BassModelTests : public juce::UnitTest
+// Each test area is its own JUCE UnitTest category, so the runner can run one area on its own.
+class BassModelTest : public juce::UnitTest
 {
 public:
-    BassModelTests() : juce::UnitTest("Bass Model", "BassModel") {}
+    explicit BassModelTest(const juce::String& area) : juce::UnitTest("Bass Model: " + area, area) {}
 
     // Reports the loader's error as a test failure instead of an anonymous "unhandled exception".
     std::unique_ptr<NamModel> loadModel(const juce::File& file)
@@ -158,12 +176,16 @@ public:
             return nullptr;
         }
     }
+};
+
+// Loading models and files, and rejecting bad ones.
+class ModelTests : public BassModelTest
+{
+public:
+    ModelTests() : BassModelTest("Model") {}
 
     void runTest() override
     {
-        const auto ir = writeTestIr(512);
-        const auto longIr = writeTestIr(4096);
-
         beginTest("A2 example model loads as slimmable at 48 kHz");
         {
             if (const auto model = loadModel(a2Model()))
@@ -180,6 +202,35 @@ public:
             if (const auto model = loadModel(a1Model()))
                 expect(model->getSlimmable() == nullptr);
         }
+
+        beginTest("Rejects a bad file and keeps the current model");
+        {
+            auto processor = makeProcessor(48000.0, 512);
+            expectEquals(processor->loadFile(Slot::model, a2Model()), juce::String());
+            const auto before = processor->getDescription(Slot::model);
+            expect(before.isNotEmpty(), "precondition: a model is loaded");
+
+            const auto broken = tempFile("bassmodel_broken.nam");
+            broken.replaceWithText("{ this is not a model");
+            expect(processor->loadFile(Slot::model, broken).isNotEmpty(), "loading a broken file should fail");
+            expectEquals(processor->getDescription(Slot::model), before);
+            broken.deleteFile();
+        }
+    }
+};
+
+static ModelTests modelTests;
+
+// What comes out: levels, resampling, host block handling, Full/Lite and normalisation.
+class AudioTests : public BassModelTest
+{
+public:
+    AudioTests() : BassModelTest("Audio") {}
+
+    void runTest() override
+    {
+        const auto ir = writeTestIr(512);
+        const auto longIr = writeTestIr(4096);
 
         beginTest("Processes a bass signal at 48 kHz without resampling");
         {
@@ -241,6 +292,71 @@ public:
                 difference[i] = chunked[i] - reference[i];
             expectLessThan(rms(difference), rms(reference) * 1.0e-5);
         }
+
+        beginTest("Full and Lite produce different, valid output");
+        {
+            const auto signal = bassSignal(48000.0, 1.0);
+
+            auto full = makeProcessor(48000.0, 512);
+            expectEquals(full->loadFile(Slot::model, a2Model()), juce::String());
+            expect(full->isModelSlimmable());
+
+            auto lite = makeProcessor(48000.0, 512);
+            setParameter(*lite, "quality", 1.0f);
+            expectEquals(lite->loadFile(Slot::model, a2Model()), juce::String());
+
+            const auto fullOut = render(*full, signal, { 512 }).output;
+            const auto liteOut = render(*lite, signal, { 512 }).output;
+            expect(allFinite(fullOut) && allFinite(liteOut), "output contains NaN/Inf");
+            expectGreaterThan(rms(liteOut), 1.0e-3);
+
+            float maxDifference = 0.0f;
+            for (size_t i = 0; i < fullOut.size(); ++i)
+                maxDifference = std::max(maxDifference, std::abs(fullOut[i] - liteOut[i]));
+            expectGreaterThan(maxDifference, 1.0e-4f, "Lite should be a different network than Full");
+        }
+
+        beginTest("Normalize applies the model's loudness");
+        {
+            const auto model = loadModel(a2Model());
+            const double expectedDb = model != nullptr && model->hasLoudness() ? -18.0 - model->getLoudness() : 0.0;
+            logMessage("Expected normalisation gain: " + juce::String(expectedDb, 2) + " dB");
+
+            const auto signal = bassSignal(48000.0, 1.0);
+            auto normalized = makeProcessor(48000.0, 512);
+            expectEquals(normalized->loadFile(Slot::model, a2Model()), juce::String());
+            auto raw = makeProcessor(48000.0, 512);
+            setParameter(*raw, "normalize", 0.0f);
+            expectEquals(raw->loadFile(Slot::model, a2Model()), juce::String());
+
+            const auto on = render(*normalized, signal, { 512 }).output;
+            const auto off = render(*raw, signal, { 512 }).output;
+
+            // Skip the 20 ms gain ramp at the start, then the outputs should differ by exactly the gain.
+            const auto gain = (float) juce::Decibels::decibelsToGain(expectedDb);
+            std::vector<float> error;
+            for (size_t i = 4800; i < on.size(); ++i)
+                error.push_back(on[i] - gain * off[i]);
+            expectLessThan(rms(error), rms(on, 4800) * 1.0e-3);
+        }
+
+        ir.deleteFile();
+        longIr.deleteFile();
+    }
+};
+
+static AudioTests audioTests;
+
+// Real-time safety of the audio thread (Debug builds also catch malloc).
+class RealtimeTests : public BassModelTest
+{
+public:
+    RealtimeTests() : BassModelTest("Realtime") {}
+
+    void runTest() override
+    {
+        const auto ir = writeTestIr(512);
+        const auto longIr = writeTestIr(4096);
 
         beginTest("Allocation tracker detects allocations (guards against a vacuous pass)");
         {
@@ -304,67 +420,21 @@ public:
             expectEquals(result.allocations, 0);
         }
 
-        beginTest("Full and Lite produce different, valid output");
-        {
-            const auto signal = bassSignal(48000.0, 1.0);
+        ir.deleteFile();
+        longIr.deleteFile();
+    }
+};
 
-            auto full = makeProcessor(48000.0, 512);
-            expectEquals(full->loadFile(Slot::model, a2Model()), juce::String());
-            expect(full->isModelSlimmable());
+static RealtimeTests realtimeTests;
 
-            auto lite = makeProcessor(48000.0, 512);
-            setParameter(*lite, "quality", 1.0f);
-            expectEquals(lite->loadFile(Slot::model, a2Model()), juce::String());
+// The built Bass Model.vst3, hosted the way a DAW hosts it.
+class ShippedTests : public BassModelTest
+{
+public:
+    ShippedTests() : BassModelTest("Shipped") {}
 
-            const auto fullOut = render(*full, signal, { 512 }).output;
-            const auto liteOut = render(*lite, signal, { 512 }).output;
-            expect(allFinite(fullOut) && allFinite(liteOut), "output contains NaN/Inf");
-            expectGreaterThan(rms(liteOut), 1.0e-3);
-
-            float maxDifference = 0.0f;
-            for (size_t i = 0; i < fullOut.size(); ++i)
-                maxDifference = std::max(maxDifference, std::abs(fullOut[i] - liteOut[i]));
-            expectGreaterThan(maxDifference, 1.0e-4f, "Lite should be a different network than Full");
-        }
-
-        beginTest("Normalize applies the model's loudness");
-        {
-            const auto model = loadModel(a2Model());
-            const double expectedDb = model != nullptr && model->hasLoudness() ? -18.0 - model->getLoudness() : 0.0;
-            logMessage("Expected normalisation gain: " + juce::String(expectedDb, 2) + " dB");
-
-            const auto signal = bassSignal(48000.0, 1.0);
-            auto normalized = makeProcessor(48000.0, 512);
-            expectEquals(normalized->loadFile(Slot::model, a2Model()), juce::String());
-            auto raw = makeProcessor(48000.0, 512);
-            setParameter(*raw, "normalize", 0.0f);
-            expectEquals(raw->loadFile(Slot::model, a2Model()), juce::String());
-
-            const auto on = render(*normalized, signal, { 512 }).output;
-            const auto off = render(*raw, signal, { 512 }).output;
-
-            // Skip the 20 ms gain ramp at the start, then the outputs should differ by exactly the gain.
-            const auto gain = (float) juce::Decibels::decibelsToGain(expectedDb);
-            std::vector<float> error;
-            for (size_t i = 4800; i < on.size(); ++i)
-                error.push_back(on[i] - gain * off[i]);
-            expectLessThan(rms(error), rms(on, 4800) * 1.0e-3);
-        }
-
-        beginTest("Rejects a bad file and keeps the current model");
-        {
-            auto processor = makeProcessor(48000.0, 512);
-            expectEquals(processor->loadFile(Slot::model, a2Model()), juce::String());
-            const auto before = processor->getDescription(Slot::model);
-            expect(before.isNotEmpty(), "precondition: a model is loaded");
-
-            const auto broken = tempFile("bassmodel_broken.nam");
-            broken.replaceWithText("{ this is not a model");
-            expect(processor->loadFile(Slot::model, broken).isNotEmpty(), "loading a broken file should fail");
-            expectEquals(processor->getDescription(Slot::model), before);
-            broken.deleteFile();
-        }
-
+    void runTest() override
+    {
         beginTest("Shipped VST3 restores a session with an A2 model and matches in-process output");
         {
             // Hosts the real Bass Model.vst3 the way a DAW does. This is the only test that exercises how the
@@ -424,6 +494,20 @@ public:
                 expectLessThan(rms(difference), rms(inProcess, settled) * 1.0e-4);
             }
         }
+    }
+};
+
+static ShippedTests shippedTests;
+
+// Saving and restoring sessions.
+class StateTests : public BassModelTest
+{
+public:
+    StateTests() : BassModelTest("State") {}
+
+    void runTest() override
+    {
+        const auto ir = writeTestIr(512);
 
         beginTest("State round-trip restores model, IR and parameters");
         {
@@ -447,11 +531,10 @@ public:
         }
 
         ir.deleteFile();
-        longIr.deleteFile();
     }
 };
 
-static BassModelTests bassModelTests;
+static StateTests stateTests;
 
 // JUCE's default runner logs to the debugger; print to the console so gate runs show failures.
 class ConsoleTestRunner : public juce::UnitTestRunner
@@ -459,18 +542,46 @@ class ConsoleTestRunner : public juce::UnitTestRunner
     void logMessage(const juce::String& message) override { std::cout << message << std::endl; }
 };
 
-int main()
+// Usage: BassModelTests [category]. With no argument every category runs (this is what the gates do).
+int main(int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI juce;
 
+    const auto categories = juce::UnitTest::getAllCategories();
+    juce::String category = argc > 1 ? juce::String(argv[1]) : juce::String();
+    if (category.isNotEmpty())
+    {
+        const int index = categories.indexOf(category, true);
+        if (index < 0)
+        {
+            std::cout << "Unknown test category '" << category << "'. Categories: "
+                      << categories.joinIntoString(", ") << std::endl;
+            return 2;
+        }
+        category = categories[index];
+    }
+
     ConsoleTestRunner runner;
     runner.setAssertOnFailure(false);
-    runner.runTestsInCategory("BassModel");
+    if (category.isEmpty())
+        runner.runAllTests();
+    else
+        runner.runTestsInCategory(category);
+
+    testRunDirectory().deleteRecursively();
 
     int failures = 0;
     for (int i = 0; i < runner.getNumResults(); ++i)
         failures += runner.getResult(i)->failures;
 
-    std::cout << (failures == 0 ? "ALL TESTS PASSED" : juce::String(failures) + " FAILURE(S)") << std::endl;
+    // A run that executed nothing proves nothing.
+    if (runner.getNumResults() == 0)
+    {
+        std::cout << "NO TESTS RAN" << std::endl;
+        return 1;
+    }
+
+    std::cout << (failures == 0 ? "ALL TESTS PASSED" : juce::String(failures) + " FAILURE(S)")
+              << (category.isEmpty() ? juce::String() : " (category " + category + ")") << std::endl;
     return failures == 0 ? 0 : 1;
 }

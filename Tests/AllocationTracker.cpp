@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 The Bass Model contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
 #include "AllocationTracker.h"
 
 #include <atomic>

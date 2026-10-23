@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 The Bass Model contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
@@ -167,17 +170,32 @@ void BassModelProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mi
 juce::String BassModelProcessor::loadFile(Slot slot, const juce::File& file)
 {
     std::unique_ptr<NamModel> loaded;
-    std::lock_guard<std::mutex> guard(loadMutex);
     try
     {
         loaded = NamModel::load(file);
+    }
+    catch (const std::exception& e)
+    {
+        return file.getFileName() + ": " + e.what();
+    }
+    return loadModel(slot, std::move(loaded));
+}
+
+juce::String BassModelProcessor::loadModel(Slot slot, std::unique_ptr<NamModel> loaded)
+{
+    if (loaded == nullptr)
+        return "No model";
+
+    std::lock_guard<std::mutex> guard(loadMutex);
+    try
+    {
         loaded->prepare(currentSampleRate, currentBlockSize);
         if (slot == Slot::model)
             applyQuality(*loaded);
     }
     catch (const std::exception& e)
     {
-        return file.getFileName() + ": " + e.what();
+        return loaded->getFile().getFileName() + ": " + e.what();
     }
 
     const float newNormalizeGainDb =

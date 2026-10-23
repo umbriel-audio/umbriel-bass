@@ -8,7 +8,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(FetchContent)
 FetchContent_Declare(JUCE
     GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-    GIT_TAG 8.0.9
+    GIT_TAG 9.0.3
     GIT_SHALLOW ON)
 FetchContent_MakeAvailable(JUCE)
 
@@ -34,6 +34,11 @@ target_include_directories(nam_headers SYSTEM INTERFACE
     "${NAM_CORE_DIR}/Dependencies/AudioDSPTools/dsp")
 # Must match between NAM and everything that includes its headers.
 target_compile_definitions(nam_headers INTERFACE NAM_SAMPLE_FLOAT NAM_ENABLE_A2_FAST)
+# AVX2 cuts NAM's CPU substantially (see BassModelBench). It's set here rather than only on nam_core because
+# Eigen's alignment and allocator choice depend on the SIMD level, so every file that includes Eigen must agree.
+if(MSVC)
+    target_compile_options(nam_headers INTERFACE /arch:AVX2)
+endif()
 
 add_library(nam_core OBJECT ${NAM_SOURCES})
 target_link_libraries(nam_core PUBLIC nam_headers)
@@ -95,6 +100,8 @@ target_sources(BassModelTests PRIVATE
     ${BASSMODEL_SOURCES}
     Tests/AllocationTracker.cpp
     Tests/BassModelTests.cpp)
+# Latency truth + synthetic-model seam (N1).
+target_sources(BassModelTests PRIVATE Tests/LatencyTests.cpp)
 target_include_directories(BassModelTests PRIVATE Source)
 target_compile_definitions(BassModelTests PRIVATE
     ${BASSMODEL_DEFINITIONS}
@@ -114,5 +121,36 @@ target_link_libraries(BassModelTests
     PUBLIC
         juce::juce_recommended_config_flags)
 
+# ---- ASIO (Windows) ----------------------------------------------------------
+# JUCE bundles Steinberg's ASIO SDK headers (dual Steinberg/GPLv3 licence; we use them under GPLv3). JUCE compiles its
+# modules once into the BassModel SharedCode library; the linker drops the unused ASIO backend from the VST3. The tests get
+# the same flag, and also check the shipped Standalone binary.
+if(WIN32)
+    target_compile_definitions(BassModel PUBLIC JUCE_ASIO=1)
+    target_sources(BassModelTests PRIVATE Tests/AsioTests.cpp)
+    target_compile_definitions(BassModelTests PRIVATE
+        JUCE_ASIO=1
+        BASSMODEL_STANDALONE_PATH="$<TARGET_FILE:BassModel_Standalone>")
+    add_dependencies(BassModelTests BassModel_Standalone)
+endif()
+
 enable_testing()
 add_test(NAME BassModelTests COMMAND BassModelTests)
+
+# ---- CPU benchmark (not a gate; run with ./build.ps1 -Bench) -----------------
+juce_add_console_app(BassModelBench PRODUCT_NAME "BassModelBench")
+target_sources(BassModelBench PRIVATE Source/NamModel.cpp Tests/BassModelBench.cpp)
+target_include_directories(BassModelBench PRIVATE Source)
+target_compile_definitions(BassModelBench PRIVATE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    BASSMODEL_EXAMPLE_MODELS="${NAM_CORE_DIR}/example_models")
+if(MSVC)
+    target_compile_options(BassModelBench PRIVATE /bigobj)
+endif()
+target_link_libraries(BassModelBench
+    PRIVATE
+        nam_core
+        juce::juce_core
+    PUBLIC
+        juce::juce_recommended_config_flags)

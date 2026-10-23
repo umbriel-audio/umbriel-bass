@@ -1,20 +1,21 @@
+// SPDX-FileCopyrightText: 2026 The Bass Model contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
 #pragma once
 
-// Includes AudioDSPTools' ResamplingContainer outside of iPlug2.
-// The container was lifted from iPlug2 and still expects a couple of its constants, and its WDL
-// dependency includes <windows.h>, whose min/max macros would break std::min/std::max.
+// Includes AudioDSPTools' Lanczos resampler outside of iPlug2. It was lifted from iPlug2 and still
+// expects iplug::PI, plus std::cerr (used only in its constructor, for fractional sample rates).
+// RealtimeResampler.h builds the host <-> model rate container on top of it.
 
 #if defined(_WIN32) && !defined(NOMINMAX)
     #define NOMINMAX
 #endif
+
+#include <iostream>
 
 namespace iplug
 {
 inline constexpr double PI = 3.14159265358979323846;
 }
 
-#ifndef DEFAULT_BLOCK_SIZE
-    #define DEFAULT_BLOCK_SIZE 1024 // iPlug2's default
-#endif
-
-#include "ResamplingContainer/ResamplingContainer.h"
+#include "ResamplingContainer/Dependencies/LanczosResampler.h"

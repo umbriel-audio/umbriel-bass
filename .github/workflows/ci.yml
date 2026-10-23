@@ -19,6 +19,19 @@ jobs:
         shell: pwsh
         run: ./build.ps1 -Gates
 
+      # Tracktion's plugin validator at its strictest level, against the Release VST3 built above.
+      - name: pluginval (strictness 10)
+        shell: pwsh
+        run: ./tools/pluginval.ps1
+
+      - name: Upload pluginval logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pluginval-logs
+          path: build/pluginval
+          if-no-files-found: ignore
+
       - name: Upload plugin builds
         uses: actions/upload-artifact@v4
         with:
@@ -26,3 +39,12 @@ jobs:
           path: |
             build/release/BassModel_artefacts/Release/VST3/Bass Model.vst3
             build/release/BassModel_artefacts/Release/Standalone/Bass Model.exe
+
+  # Every file has machine-readable copyright and licence info (SPDX headers or REUSE.toml).
+  reuse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: REUSE compliance
+        uses: fsfe/reuse-action@v5

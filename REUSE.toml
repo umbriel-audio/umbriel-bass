@@ -1,0 +1,11 @@
+# REUSE (https://reuse.software) licensing metadata, checked by the "reuse" CI job.
+# Source files carry their own SPDX headers; this covers everything else we own (docs, build scripts,
+# config). The NAM Core submodule is excluded by REUSE itself and keeps its own licences
+# (see THIRD_PARTY_NOTICES.md).
+version = 1
+
+[[annotations]]
+path = "**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 The Bass Model contributors"
+SPDX-License-Identifier = "AGPL-3.0-only"

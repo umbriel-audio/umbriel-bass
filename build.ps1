@@ -9,11 +9,15 @@
     ./build.ps1                  # Release build
     ./build.ps1 -Test            # Release build + tests
     ./build.ps1 -Gates           # Release build + tests, then Debug tests (full gate set from CLAUDE.md)
+    ./build.ps1 -Test -Category Realtime   # Release build + one test category (Model, Audio, Realtime, State, Shipped)
+    ./build.ps1 -Bench           # Release build + CPU benchmark (not a gate)
 #>
 param(
     [ValidateSet('Release', 'Debug')] [string] $Config = 'Release',
     [switch] $Test,
-    [switch] $Gates
+    [switch] $Gates,
+    [string] $Category = '',
+    [switch] $Bench
 )
 
 $ErrorActionPreference = 'Stop'
@@ -52,10 +56,10 @@ function Invoke-Build([string] $config, [string[]] $targets) {
     return $dir
 }
 
-function Invoke-Tests([string] $dir) {
+function Invoke-Tests([string] $dir, [string] $category = '') {
     $exe = Get-ChildItem $dir -Recurse -Filter 'BassModelTests.exe' | Select-Object -First 1
     if (-not $exe) { throw "BassModelTests.exe not found under $dir" }
-    & $exe.FullName
+    if ($category) { & $exe.FullName $category } else { & $exe.FullName }
     if ($LASTEXITCODE) { throw "Tests failed: $($exe.FullName)" }
 }
 
@@ -69,4 +73,9 @@ if ($Gates) {
 }
 
 $dir = Invoke-Build $Config @()
-if ($Test) { Invoke-Tests $dir }
+if ($Test) { Invoke-Tests $dir $Category }
+if ($Bench) {
+    $bench = Get-ChildItem $dir -Recurse -Filter 'BassModelBench.exe' | Select-Object -First 1
+    if (-not $bench) { throw "BassModelBench.exe not found under $dir" }
+    & $bench.FullName
+}
