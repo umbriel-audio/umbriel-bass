@@ -1,0 +1,72 @@
+<#
+.SYNOPSIS
+    Builds Bass Model and optionally runs the test gates.
+.DESCRIPTION
+    Loads the MSVC x64 environment (like the Developer Command Prompt), then configures and builds
+    with CMake + Ninja into build/<config>. Uses Visual Studio's bundled CMake/Ninja when they're not on PATH.
+    Works even when the VS install is flagged "reboot required".
+.EXAMPLE
+    ./build.ps1                  # Release build
+    ./build.ps1 -Test            # Release build + tests
+    ./build.ps1 -Gates           # Release build + tests, then Debug tests (full gate set from CLAUDE.md)
+#>
+param(
+    [ValidateSet('Release', 'Debug')] [string] $Config = 'Release',
+    [switch] $Test,
+    [switch] $Gates
+)
+
+$ErrorActionPreference = 'Stop'
+$root = $PSScriptRoot
+
+function Initialize-MsvcEnvironment {
+    if ($env:VSCMD_ARG_TGT_ARCH -eq 'x64') { return }
+
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (-not (Test-Path $vswhere)) { throw 'vswhere.exe not found; is Visual Studio installed?' }
+    # -all includes installs flagged incomplete (e.g. waiting on a reboot).
+    $vs = & $vswhere -all -prerelease -latest -products * `
+        -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    if (-not $vs) { throw 'No Visual Studio with the C++ x64 tools found.' }
+
+    # vcvars64.bat calls vswhere itself and expects it on PATH.
+    $env:PATH = "$(Split-Path $vswhere);$env:PATH"
+    $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+    cmd /c "`"$vcvars`" >nul && set" | ForEach-Object {
+        if ($_ -match '^([^=]+)=(.*)$') { Set-Item "env:$($Matches[1])" $Matches[2] }
+    }
+
+    $bundled = Join-Path $vs 'Common7\IDE\CommonExtensions\Microsoft\CMake'
+    $env:PATH = "$env:PATH;$bundled\CMake\bin;$bundled\Ninja"
+}
+
+function Invoke-Build([string] $config, [string[]] $targets) {
+    $dir = Join-Path $root "build\$($config.ToLower())"
+    if (-not (Test-Path (Join-Path $dir 'CMakeCache.txt'))) {
+        cmake -S $root -B $dir -G Ninja "-DCMAKE_BUILD_TYPE=$config" | Out-Host
+        if ($LASTEXITCODE) { throw "CMake configure failed ($config)" }
+    }
+    $targetArgs = @(); foreach ($t in $targets) { $targetArgs += @('--target', $t) }
+    cmake --build $dir @targetArgs | Out-Host
+    if ($LASTEXITCODE) { throw "Build failed ($config)" }
+    return $dir
+}
+
+function Invoke-Tests([string] $dir) {
+    $exe = Get-ChildItem $dir -Recurse -Filter 'BassModelTests.exe' | Select-Object -First 1
+    if (-not $exe) { throw "BassModelTests.exe not found under $dir" }
+    & $exe.FullName
+    if ($LASTEXITCODE) { throw "Tests failed: $($exe.FullName)" }
+}
+
+Initialize-MsvcEnvironment
+
+if ($Gates) {
+    Invoke-Tests (Invoke-Build 'Release' @())
+    Invoke-Tests (Invoke-Build 'Debug' @('BassModelTests'))
+    Write-Host 'ALL GATES PASSED' -ForegroundColor Green
+    return
+}
+
+$dir = Invoke-Build $Config @()
+if ($Test) { Invoke-Tests $dir }

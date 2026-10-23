@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # Release build + Release tests + Debug tests (Debug adds malloc coverage to the real-time test).
+      - name: Build and run gates
+        shell: pwsh
+        run: ./build.ps1 -Gates
+
+      - name: Upload plugin builds
+        uses: actions/upload-artifact@v4
+        with:
+          name: bass-model-windows
+          path: |
+            build/release/BassModel_artefacts/Release/VST3/Bass Model.vst3
+            build/release/BassModel_artefacts/Release/Standalone/Bass Model.exe

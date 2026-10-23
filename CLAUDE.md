@@ -1,0 +1,70 @@
+# Bass Model — guidance for AI coding agents (Claude Code etc.)
+
+Bass amp-modeling plugin (VST3 + Standalone) built with JUCE 8 on NeuralAmpModelerCore (NAM), including
+A2 models with Full/Lite sizes. Open source (AGPLv3). Human contributors: see `CONTRIBUTING.md`.
+
+**Start here:** if a local `BUILD-STATE.md` exists (untracked working notes), read it for current state and next action.
+
+## Layout
+
+- `Source/NamModel.*` — wraps one `nam::DSP` (.nam model or .wav IR): loading, resampling to the model rate, Full/Lite.
+- `Source/IPlugResampler.h` — include shim so AudioDSPTools' iPlug2-derived resampler builds under JUCE.
+- `Source/PluginProcessor.*` — signal chain, parameters, model hot-swap, state.
+- `Source/PluginEditor.*` — UI.
+- `Tests/` — headless JUCE `UnitTest` suite driving the real processor; `AllocationTracker` for real-time safety.
+- `third_party/NeuralAmpModelerCore` — submodule pinned at v0.6.0. Don't edit it; its `example_models/` feed the tests.
+
+## Gates (all green before any commit)
+
+```powershell
+./build.ps1 -Gates     # Release build (plugin, standalone, tests) + Release tests + Debug tests
+./build.ps1            # Release build only;  ./build.ps1 -Test  adds the Release tests
+```
+
+`build.ps1` loads the MSVC x64 environment via `vswhere` + `vcvars64.bat` and builds with CMake + Ninja into
+`build/release` and `build/debug`, using Visual Studio's bundled CMake/Ninja. Debug tests matter: only they catch
+`malloc` (e.g. Eigen) in the real-time allocation test.
+Don't use the Visual Studio generator directly: while VS is flagged "reboot required", CMake can't find the
+instance, and JUCE's `juceaide` sub-build can't be pointed at it.
+Don't skip, weaken or delete tests to get green. A gate failing for an unrelated reason → stop and ask the maintainer.
+
+## Real-time invariants (audio thread = `processBlock`)
+
+| Invariant | Enforced by | Proven by |
+|---|---|---|
+| No heap allocation or free on the audio thread | Models fully prepared off-thread; swaps only move pointers; old models destroyed by the message thread | "Audio thread does not allocate" test (Debug catches malloc too); tracker self-test proves it can fail |
+| Audio thread never blocks | Only `SpinLock::ScopedTryLockType`; on contention the block is cleared, not waited on | Code review |
+| No `Reset`/`prepare`/`SetSlimmableSize` on the audio thread | Quality changes go through `syncQualityToModel()` on a timer; loads run on the message thread | Code review + allocation test |
+| Arbitrary host block sizes are safe | `processBlock` chunks to the prepared block size | "irregular and oversized host blocks" + bit-identical chunking tests |
+| The shipped binary behaves like the tested code | Format targets link NAM objects directly | "Shipped VST3" test hosts `Bass Model.vst3`, restores a session, compares audio |
+| Host rate ≠ model rate still sounds right | `NamModel` resamples to the model rate and reports latency | "Resamples at 44.1 kHz" test |
+
+Anything touching `processBlock`, `NamModel::process`, or model swapping is high risk: add or extend a test for it.
+Tests must fail when their precondition is missing (e.g. a model didn't load); a test that passes with nothing
+loaded proves nothing.
+
+**NAM linkage:** NAM registers architectures via static initialisers, which the linker drops from static
+libraries. So `nam_core` is an OBJECT library linked into each *final* binary (`BassModel_VST3`,
+`BassModel_Standalone`, `BassModelTests`), while JUCE's static `BassModel` SharedCode target gets only
+`nam_headers`. Linking `nam_core` into `BassModel` silently breaks model loading in the shipped plugin while unit
+tests still pass. The "Shipped VST3" test hosts the real binary to catch this (mutation-checked).
+Upstream hazard: NAM's `SlimmableWavenet` frees the old network inside `process()` (audio thread) when switching
+sizes, and races with `SetSlimmableSize`. So `NamModel::getSlimmable()` only exposes `ContainerModel` (the A2 file
+format); other slimmable models play at full size. Guarded by the "Non-A2 slimmable models" test, which was
+mutation-checked (216 audio-thread heap operations without the guard).
+
+## Process
+
+Scale process to risk; keep these gates regardless of change size: confirm intent → check NAM/JUCE source before
+claiming behavior → implement → tests for every changed invariant → gates → an independent review for anything that
+touches the audio thread.
+
+- Commit or push only when the maintainer explicitly says so.
+- Work spanning sessions: keep a local `BUILD-STATE.md` current (rewritten in place, ≤ 20 KB; it is git-ignored).
+- Audio-specific risk escalators: real-time thread safety, latency reporting, sample-rate handling, host compatibility.
+- Acceptance includes listening: passing tests don't prove a bass sounds right. Ask the maintainer to A/B by ear for tone changes.
+
+## Code style
+
+Match the existing JUCE style: 4-space indent, braces on their own line, `camelCase` members without prefixes,
+`juce::` qualified names, short comments only where the reason isn't obvious.

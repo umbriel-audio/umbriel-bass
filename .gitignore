@@ -1,0 +1,9 @@
+build/
+out/
+.vs/
+.vscode/
+*.user
+.claude/scheduled_tasks.lock
+BUILD-STATE.md
+research/
+mockups/
