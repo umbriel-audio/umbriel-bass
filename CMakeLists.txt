@@ -5,6 +5,22 @@ project(UmbrielBass VERSION 0.1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# ---- Sanitizer builds (Linux CI, clang) ---------------------------------------
+# UMBRIEL_SANITIZE=asan-ubsan: AddressSanitizer + UndefinedBehaviorSanitizer, halting on the first error.
+# UMBRIEL_SANITIZE=rtsan: RealtimeSanitizer; UMBRIEL_RTSAN makes the tests' alloc_tracker sections real-time contexts.
+# Set before JUCE so every target gets it, including JUCE's VST3 helper, which loads the instrumented plugin at build time.
+set(UMBRIEL_SANITIZE "" CACHE STRING "Sanitizer build (clang): empty, asan-ubsan or rtsan")
+if(UMBRIEL_SANITIZE STREQUAL "asan-ubsan")
+    add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address,undefined)
+elseif(UMBRIEL_SANITIZE STREQUAL "rtsan")
+    add_compile_options(-fsanitize=realtime -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=realtime)
+    add_compile_definitions(UMBRIEL_RTSAN=1)
+elseif(NOT UMBRIEL_SANITIZE STREQUAL "")
+    message(FATAL_ERROR "Unknown UMBRIEL_SANITIZE '${UMBRIEL_SANITIZE}' (expected asan-ubsan or rtsan)")
+endif()
+
 include(FetchContent)
 FetchContent_Declare(JUCE
     GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
@@ -38,10 +54,14 @@ target_compile_definitions(nam_headers INTERFACE NAM_SAMPLE_FLOAT NAM_ENABLE_A2_
 # Eigen's alignment and allocator choice depend on the SIMD level, so every file that includes Eigen must agree.
 if(MSVC)
     target_compile_options(nam_headers INTERFACE /arch:AVX2)
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
+    target_compile_options(nam_headers INTERFACE -mavx2 -mfma)
 endif()
 
 add_library(nam_core OBJECT ${NAM_SOURCES})
 target_link_libraries(nam_core PUBLIC nam_headers)
+# Its objects also go into the VST3, a shared library on Linux/macOS, so they must be position-independent.
+set_target_properties(nam_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(WIN32)
     target_compile_definitions(nam_core PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
@@ -100,6 +120,14 @@ target_link_libraries(UmbrielBass
 foreach(format_target UmbrielBass_VST3 UmbrielBass_Standalone)
     target_link_libraries(${format_target} PRIVATE nam_core)
 endforeach()
+
+# Sanitizer builds: the sanitizer runtime is linked into the host executable, so the VST3 has to leave its symbols
+# undefined (-z undefs overrides the -Wl,--no-undefined that juce_add_plugin adds on Linux). RTSan also links the test
+# host with --export-dynamic, which would bind the plugin's (default-visibility) NAM symbols to the host's own NAM copy;
+# -Bsymbolic keeps the plugin bound to its own definitions.
+if(UMBRIEL_SANITIZE AND NOT MSVC)
+    target_link_options(UmbrielBass_VST3 PRIVATE -Wl,-z,undefs -Wl,-Bsymbolic)
+endif()
 
 # ---- Headless tests ----------------------------------------------------------
 juce_add_console_app(UmbrielBassTests PRODUCT_NAME "UmbrielBassTests")

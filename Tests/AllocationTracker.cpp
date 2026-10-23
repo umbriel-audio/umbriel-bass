@@ -7,9 +7,19 @@
 #include <cstdlib>
 #include <new>
 
+#if UMBRIEL_RTSAN
+    #if !defined(__has_feature) || !__has_feature(realtime_sanitizer)
+        #error "UMBRIEL_RTSAN needs clang's -fsanitize=realtime"
+    #endif
+// The runtime's entry points for a real-time context (what [[clang::nonblocking]] functions call); not in the public header.
+extern "C" void __rtsan_realtime_enter();
+extern "C" void __rtsan_realtime_exit();
+#endif
+
 namespace
 {
 thread_local bool tracking = false;
+thread_local bool inRealtimeContext = false;
 std::atomic<int> count { 0 };
 
 inline void record()
@@ -117,14 +127,24 @@ bool alloc_tracker::coversMalloc() { return false; }
 
 #endif
 
-void alloc_tracker::begin()
+void alloc_tracker::begin(bool realtime)
 {
     count.store(0);
     tracking = true;
+    inRealtimeContext = realtime;
+#if UMBRIEL_RTSAN
+    if (realtime)
+        __rtsan_realtime_enter();
+#endif
 }
 
 int alloc_tracker::end()
 {
+#if UMBRIEL_RTSAN
+    if (inRealtimeContext)
+        __rtsan_realtime_exit();
+#endif
+    inRealtimeContext = false;
     tracking = false;
     return count.load();
 }

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'wip/**'] # wip/** so work-in-progress branches get CI before a PR
   pull_request:
 
 jobs:
@@ -48,3 +48,67 @@ jobs:
       - uses: actions/checkout@v4
       - name: REUSE compliance
         uses: fsfe/reuse-action@v5
+
+  # Linux + clang: the full test suite under sanitizers. asan-ubsan catches memory errors and undefined behaviour;
+  # rtsan (RealtimeSanitizer) makes every alloc_tracker section in the tests a real-time context, so malloc/free or a
+  # blocking call (mutex, sleep, I/O) on the audio path aborts with a stack trace, including malloc the Windows Release
+  # tracker can't see. ASIO tests are WIN32-only in CMake, so they don't build here.
+  linux-sanitizers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [asan-ubsan, rtsan]
+    env:
+      CC: clang-21 # RTSan needs clang >= 20; apt.llvm.org packages
+      CXX: clang++-21
+      LLVM_BIN: /usr/lib/llvm-21/bin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install clang and JUCE's Linux dependencies
+        run: |
+          wget -q https://apt.llvm.org/llvm.sh
+          sudo bash llvm.sh 21
+          # JUCE 9 docs/Linux Dependencies.md, minus curl and webkit (JUCE_USE_CURL=0, JUCE_WEB_BROWSER=0).
+          sudo apt-get install -y --no-install-recommends ninja-build xvfb xauth libclang-rt-21-dev llvm-21 \
+            libasound2-dev libjack-jackd2-dev ladspa-sdk libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev \
+            libxi-dev libglu1-mesa-dev mesa-common-dev libegl-dev
+          $CXX --version
+
+      - name: Build tests (${{ matrix.sanitizer }})
+        env:
+          ASAN_OPTIONS: detect_leaks=0 # JUCE's VST3 helper loads the plugin during the build
+        run: |
+          cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DUMBRIEL_SANITIZE=${{ matrix.sanitizer }}
+          cmake --build build/linux --target UmbrielBassTests
+          echo "TESTS_EXE=$(find build/linux -type f -name UmbrielBassTests -perm -u+x | head -n 1)" >> "$GITHUB_ENV"
+
+      # Proves the real-time contexts aren't vacuous: an allocation inside alloc_tracker::begin()/end() must abort.
+      - name: RTSan self-test (deliberate violation must be caught)
+        if: matrix.sanitizer == 'rtsan'
+        run: |
+          export PATH="$LLVM_BIN:$PATH"
+          set +e
+          xvfb-run -a "$TESTS_EXE" --realtime-violation > selftest.log 2>&1
+          code=$?
+          set -e
+          cat selftest.log
+          if [ "$code" -eq 0 ] || ! grep -q "RealtimeSanitizer" selftest.log || ! grep -q "malloc" selftest.log; then
+            echo "::error::RTSan did not catch a malloc inside alloc_tracker::begin()/end() (exit $code)"
+            exit 1
+          fi
+          echo "RTSan caught the deliberate violation (exit $code)"
+
+      - name: Run tests (${{ matrix.sanitizer }})
+        env:
+          ASAN_OPTIONS: halt_on_error=1:detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          RTSAN_OPTIONS: halt_on_error=1
+        run: |
+          export PATH="$LLVM_BIN:$PATH"
+          xvfb-run -a "$TESTS_EXE"

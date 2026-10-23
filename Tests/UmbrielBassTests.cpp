@@ -362,14 +362,14 @@ public:
 
         beginTest("Allocation tracker detects allocations (guards against a vacuous pass)");
         {
-            alloc_tracker::begin();
+            alloc_tracker::begin(false); // allocates on purpose: not an RTSan real-time context
             auto* volatile cppAllocation = new std::vector<float>(1024);
             delete cppAllocation;
             expectGreaterOrEqual(alloc_tracker::end(), 2, "new/delete");
 
             if (alloc_tracker::coversMalloc())
             {
-                alloc_tracker::begin();
+                alloc_tracker::begin(false);
                 void* volatile cAllocation = std::malloc(256);
                 std::free(cAllocation);
                 expectGreaterOrEqual(alloc_tracker::end(), 2, "malloc/free");
@@ -551,6 +551,18 @@ class ConsoleTestRunner : public juce::UnitTestRunner
 int main(int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI juce;
+
+    // RTSan self-test (Linux CI): allocates inside a tracked section, which an RTSan build must abort with a report.
+    // Exiting 0 here means the tests' real-time contexts are vacuous.
+    if (argc > 1 && juce::String(argv[1]) == "--realtime-violation")
+    {
+        alloc_tracker::begin();
+        void* volatile allocation = std::malloc(256);
+        std::free(allocation);
+        const int allocations = alloc_tracker::end();
+        std::cout << "REALTIME VIOLATION NOT CAUGHT (" << allocations << " tracked allocations)" << std::endl;
+        return 0;
+    }
 
     const auto categories = juce::UnitTest::getAllCategories();
     juce::String category = argc > 1 ? juce::String(argv[1]) : juce::String();
