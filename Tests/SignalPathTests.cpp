@@ -224,7 +224,7 @@ public:
             expectEquals(parameterValue(*processor, ids::outputMute), 0.0f);
             expectEquals(parameterValue(*processor, ids::tunerReference), 440.0f, "A4 = 440 Hz");
             for (const auto* id : { ids::eqBass, ids::eqLowMid, ids::eqHighMid, ids::eqTreble })
-                expectEquals(parameterValue(*processor, id), 0.0f, juce::String(id) + " flat");
+                expectWithinAbsoluteError(parameterValue(*processor, id), 0.0f, 1.0e-5f, juce::String(id) + " flat"); // skewed-range rounding differs by compiler
             // Comp's own defaults: 15 4.4 (Low Guard 80 Hz, Mix 100 %, Style Smooth) and 13's Smooth macro.
             expectEquals(parameterValue(*processor, ids::compLowGuardHz), 80.0f);
             expectEquals(parameterValue(*processor, ids::compMix), 100.0f);
@@ -341,7 +341,7 @@ public:
             const auto out = render(*processor, input, { 37, 512, 1 }).output;
             const float ceiling = (float) std::pow(10.0, -1.0 / 20.0);
             logMessage("S5: burst peak out " + juce::String(toDb(peak(out)), 3) + " dBFS");
-            expectLessOrEqual(peak(out), ceiling, "over the -1 dBFS ceiling");
+            expectLessOrEqual(peak(out), ceiling + 1.0e-6f, "over the -1 dBFS ceiling"); // float rounding at the ceiling differs by compiler
             expectGreaterThan(peak(out), 0.8f, "precondition: the burst reaches the limiter");
             expect(allFinite(out));
         }
@@ -435,7 +435,7 @@ public:
             setParameter(*processor, ids::input, 12.0f);
             const auto loud = test_signals::sine(48000.0, 110.0, 24000, 1.0f);
             const auto limited = render(*processor, loud).output;
-            expectLessOrEqual(peak(limited), (float) std::pow(10.0, -1.0 / 20.0), "limiter still on");
+            expectLessOrEqual(peak(limited), (float) std::pow(10.0, -1.0 / 20.0) + 1.0e-6f, "limiter still on");
 
             setParameter(*processor, ids::input, 0.0f);
             setParameter(*processor, ids::compOn, 0.0f);

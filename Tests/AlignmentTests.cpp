@@ -21,6 +21,16 @@
 #include "analysis/Alignment.h"
 #include "dsp/Alignment.h"
 
+// Sanitizers slow everything several-fold, so timing budgets only apply to plain Release builds.
+#if defined(__has_feature)
+    #if __has_feature(address_sanitizer) || __has_feature(realtime_sanitizer)
+        #define UMBRIEL_SANITIZED_BUILD 1
+    #endif
+#endif
+#ifndef UMBRIEL_SANITIZED_BUILD
+    #define UMBRIEL_SANITIZED_BUILD 0
+#endif
+
 namespace
 {
 namespace udsp = umbriel::dsp;
@@ -646,10 +656,10 @@ public:
             // where that search stopped at its edge.
             expect(r.blendFit.correction.allpass == AllpassType::secondOrder && r.blendFit.correction.allpassQ > 1.9,
                    "Blend: " + describe(r.blendFit));
-#if defined(NDEBUG)
+#if defined(NDEBUG) && !defined(__SANITIZE_ADDRESS__) && !UMBRIEL_SANITIZED_BUILD
             expect(r.seconds < 1.5, "took " + juce::String(r.seconds, 3) + " s");
 #else
-            logMessage("  (Debug build: the 1.5 s budget is checked in Release only)");
+            logMessage("  (Debug or sanitizer build: the 1.5 s budget is checked in plain Release only)");
 #endif
         }
     }
