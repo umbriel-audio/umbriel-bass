@@ -2,7 +2,7 @@
 id: standalone
 name: Standalone practice rig
 status: shipped
-since: 2026-10-29 (uncommitted)
+since: 2026-10-29
 last-verified: 2026-10-29
 ---
 
@@ -79,4 +79,4 @@ n/a (non-tonal feature)
 ## Changelog
 
 - 2026-10-29 — Device memory with a missing-device notice, autosave with crash recovery, Safe DI and Tuner Mute in
-  the title bar; the running marker is cleared only after the exit teardown and settings save (uncommitted).
+  the title bar; the running marker is cleared only after the exit teardown and settings save (96601fb).

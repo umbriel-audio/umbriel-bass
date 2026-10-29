@@ -2,7 +2,7 @@
 id: editor
 name: Editor (designed main panel + Dev panel)
 status: building
-since: 2026-10-29 (uncommitted)
+since: 2026-10-29
 last-verified: 2026-10-29
 ---
 
@@ -102,4 +102,4 @@ n/a (no change to the sound; every control drives the same parameters as before)
 ## Changelog
 
 - 2026-10-29 — Designed main panel (spec layout, Advanced drawers, placeholders for upcoming parameters), generated
-  Dev panel, light/dark theme tokens, UiModel facade, software renderer (uncommitted).
+  Dev panel, light/dark theme tokens, UiModel facade, software renderer (96601fb).

@@ -123,7 +123,7 @@ n/a
   load with the new parameters at their defaults; Tuner Mute always reopens off (`c396a23`).
 - 2026-10-29 — local model store (content-addressed, crash-safe, verified); restore order path, store, changed,
   missing; Locate / Reconnect in the processor API for the editor; opt-in embedding of your own files (16 MB cap,
-  never TONE3000) (uncommitted).
+  never TONE3000) (96601fb).
 - 2026-10-29 — review fixes: a Full/Lite switch re-checks the file before keeping the reference; references are
   installed with their model (no save sees one without the other); TONE3000 marker files; unknown sources kept;
-  non-ASCII store paths on Linux/macOS (uncommitted).
+  non-ASCII store paths on Linux/macOS (96601fb).

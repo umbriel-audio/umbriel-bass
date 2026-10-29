@@ -2,7 +2,7 @@
 id: split-amp
 name: Split amp
 status: building
-since: 2026-10-29 (uncommitted)
+since: 2026-10-29
 last-verified: 2026-10-29
 ---
 
@@ -130,7 +130,7 @@ pending: Split 150 Hz, Low Glue 30 % and the Fizz Auto corner by ear at the v0.3
 ## Changelog
 
 - 2026-10-29 — Split topology in the engine (crossover, Low Glue, matched clean-band delay, Grunt/Attack, Drive,
-  cab placement, Fizz, band levels) and its parameters (uncommitted).
+  cab placement, Fizz, band levels) and its parameters (96601fb).
 - 2026-10-29 — Review fixes: the clean band follows a High-band cab's own delay; no NaN left in the split while
   Safe DI or True DI hides it; shipped-path swap, latency, matched-delay-fade and True DI timing tests; the DI <->
-  split dip at Split measured and recorded as a known limit (uncommitted).
+  split dip at Split measured and recorded as a known limit (96601fb).

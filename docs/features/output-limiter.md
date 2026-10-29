@@ -104,9 +104,9 @@ pending
 
 - 2026-10-23 — Output limiter, NaN guard with model reset, Sub HPF, DC block and Safe DI wired into the plugin
   (`c396a23`).
-- 2026-10-29 — True DI (uncommitted).
+- 2026-10-29 — True DI (96601fb).
 - 2026-10-29 — No NaN left in the bypassed chain under Safe DI or True DI; True DI quarantines a broken capture or
-  cab without muting; True DI timing tested with self-resampling models (uncommitted).
+  cab without muting; True DI timing tested with self-resampling models (96601fb).
 - 2026-10-29 — True DI no longer clicks when a self-resampling cab or capture is loaded, cleared, bypassed or
   quarantined (its dry delay follows the loaded models and crossfades), and stays on the reported latency with the
-  cab bypassed; the NaN flag counts only resets that quarantined a model (uncommitted).
+  cab bypassed; the NaN flag counts only resets that quarantined a model (96601fb).

@@ -102,4 +102,4 @@ pending
 - 2026-10-23 — robust loading: every file checked and test-rendered before it can play; readable errors;
   per-channel PReLU slopes checked; ConvNet captures refused (`c396a23`).
 - 2026-10-29 — loaded files are kept in the local model store; missing files leave a placeholder slot and the
-  chain plays in DI (uncommitted).
+  chain plays in DI (96601fb).
