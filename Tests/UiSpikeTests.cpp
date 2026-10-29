@@ -255,23 +255,44 @@ public:
         if (!runtime)
             return;
 
+        // GitHub-hosted Windows runners have no interactive desktop, so WebView2 never renders a page there. Probe once:
+        // on CI, a page that never becomes ready skips the web-panel tests (each would wait out its timeouts and blow the
+        // job limit); anywhere else it is a failure. The native-panel tests always run.
+        beginTest("A web editor page becomes ready (precondition for the web-panel tests)");
+        const bool web = webPageBecomesReady();
+        if (!web && juce::SystemStats::getEnvironmentVariable("GITHUB_ACTIONS", {}) == "true")
+            logMessage("  SKIPPED on CI: no web editor page became ready (headless runner, no WebView2 rendering)");
+        else
+            expect(web, "no web editor page became ready within 15 s");
+
         if (measureMode)
         {
-            if (wanted("web cpu")) cpu(EditorKind::web);
+            if (web && wanted("web cpu")) cpu(EditorKind::web);
             if (wanted("native cpu")) cpu(EditorKind::native);
-            if (wanted("web memory")) memory(EditorKind::web);
+            if (web && wanted("web memory")) memory(EditorKind::web);
             if (wanted("native memory")) memory(EditorKind::native);
         }
-        if (wanted("web cycles")) webOpenClose(measureMode ? 500 : 60);
+        if (web && wanted("web cycles")) webOpenClose(measureMode ? 500 : 60);
         if (wanted("native cycles")) nativeOpenClose(500);
-        if (wanted("web sonar")) sonarEndToEnd(EditorKind::web);
+        if (web && wanted("web sonar")) sonarEndToEnd(EditorKind::web);
         if (wanted("native sonar")) sonarEndToEnd(EditorKind::native);
         if (wanted("fallback")) missingRuntimeFallback();
-        if (wanted("scaling")) scaling();
-        if (wanted("state")) stateKeepsEditorChoice();
+        if (web && wanted("scaling")) scaling();
+        if (web && wanted("state")) stateKeepsEditorChoice();
     }
 
 private:
+    bool webPageBecomesReady()
+    {
+        SpikeProcessor processor;
+        processor.setEditorKind(EditorKind::web);
+        OpenEditor open(processor);
+        auto* panel = open.editor->getWebPanel();
+        const bool ready = panel != nullptr && pumpUntil([&] { return panel->isPageReady(); }, 15000);
+        open.close();
+        return ready;
+    }
+
     void webOpenClose(int cycles)
     {
         beginTest("Web editor: " + juce::String(cycles) + "x open -> page ready -> close, no crash or leak");
@@ -306,13 +327,6 @@ private:
         pump(1000);
         const auto end = sampleTree();
         logMessage("  web cycles: WebView2 processes back to baseline after " + fmt(settleMs / 1000.0) + " s");
-        // GitHub-hosted Windows runners have no interactive desktop, so WebView2 never renders a page there. Only that
-        // all-or-nothing case is skipped on CI; any partial failure, or any failure on a real desktop, still fails.
-        if (notReady == cycles && juce::SystemStats::getEnvironmentVariable("GITHUB_ACTIONS", {}) == "true")
-        {
-            logMessage("  SKIPPED on CI: no web editor page became ready (headless runner, no WebView2 rendering)");
-            return;
-        }
         expectEquals(notReady, 0, "some web editors never reported their page ready");
         expectEquals(juce::Desktop::getInstance().getNumComponents(), 0, "an editor window outlived its editor");
         const double growthMb = end.privateMb - afterWarmup.privateMb;
