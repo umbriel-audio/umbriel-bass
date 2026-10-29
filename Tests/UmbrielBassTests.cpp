@@ -326,8 +326,10 @@ public:
 
             const auto signal = bassSignal(48000.0, 1.0);
             auto normalized = makeProcessor(48000.0, 512);
+            normalized->setCaptureFullRangeForTesting(true); // normalisation is the capture's gain alone (N11)
             expectEquals(normalized->loadFile(Slot::model, a2Model()), juce::String());
             auto raw = makeProcessor(48000.0, 512);
+            raw->setCaptureFullRangeForTesting(true);
             setParameter(*raw, "normalize", 0.0f);
             // The limiter is non-linear, so with it on the outputs wouldn't differ by just the gain.
             setParameter(*normalized, "limiterOn", 0.0f);

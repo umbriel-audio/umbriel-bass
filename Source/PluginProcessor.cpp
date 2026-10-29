@@ -162,6 +162,23 @@ engine::Engine::Parameters UmbrielProcessor::currentParameters() const
     p.tunerReferenceHz = value(at(ids::tunerReference));
     p.safeDi = flag(at(ids::safeDi));
     p.bypassInputFilters = inputFiltersBypassed.load();
+
+    // N11: split amp and True DI.
+    auto& s = p.split;
+    s.splitHz = value(at(ids::splitFreq));
+    s.lr4 = juce::roundToInt(value(at(ids::splitSlope))) == 1;
+    s.overlapOct = value(at(ids::splitOverlap));
+    s.cleanGain = ids::bandLevelGain(value(at(ids::cleanLevel)));
+    s.ampGain = ids::bandLevelGain(value(at(ids::ampLevel)));
+    s.lowGluePercent = value(at(ids::lowGlue));
+    s.driveDb = value(at(ids::drive));
+    s.gruntDb = value(at(ids::grunt));
+    s.attackDb = value(at(ids::attack));
+    s.cabWholeRig = juce::roundToInt(value(at(ids::cabPlacement))) == 1;
+    s.fizzAuto = flag(at(ids::fizzAuto));
+    s.fizzHz = value(at(ids::fizzFreq));
+    p.trueDi = flag(at(ids::trueDi));
+    p.captureFullRange = captureFullRange.load();
     return p;
 }
 
@@ -199,7 +216,32 @@ void UmbrielProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
     }
 }
 
-juce::String UmbrielProcessor::loadFile(Slot slot, const juce::File& file)
+static_assert(umbriel::state::ModelStore::maxFileBytes == NamModel::Limits::maxFileBytes,
+              "the model store and the loader must agree on the largest model file");
+
+juce::String UmbrielProcessor::loadFile(Slot slot, const juce::File& file, const juce::String& source)
+{
+    namespace state = umbriel::state;
+    // The reference is complete (hash and source) before the model is installed, and installed with it.
+    const auto sha = state::ModelStore::hashFile(file);
+    state::ModelReference reference { file.getFullPathName(), sha, file.getFileName() };
+    reference.source = source.isNotEmpty() ? source : juce::String(state::sources::local);
+    // A file the store knows by another source (TONE3000) stays that, whatever this load says: never embedded.
+    if (const auto recorded = state::ModelStore::isValidSha256(sha) ? modelStore.info(sha).source : juce::String();
+        recorded.isNotEmpty() && recorded != state::sources::local)
+        reference.source = recorded;
+
+    const PendingReference pending { { reference, state::SlotStatus::loaded, state::ModelOrigin::path, {} }, sha };
+    if (const auto error = installFile(slot, file, &pending); error.isNotEmpty())
+        return error;
+
+    // Copied into the store once it plays, so the session finds it after the original moves. A store that can't be
+    // written doesn't stop the model playing; the reference already carries the file's own hash.
+    modelStore.importFile(file, reference.source);
+    return {};
+}
+
+juce::String UmbrielProcessor::installFile(Slot slot, const juce::File& file, const PendingReference* pending)
 {
     std::unique_ptr<NamModel> loaded;
     try
@@ -210,10 +252,15 @@ juce::String UmbrielProcessor::loadFile(Slot slot, const juce::File& file)
     {
         return file.getFileName() + ": " + e.what();
     }
-    return loadModel(slot, std::move(loaded));
+    return installModel(slot, std::move(loaded), pending);
 }
 
 juce::String UmbrielProcessor::loadModel(Slot slot, std::unique_ptr<NamModel> loaded)
+{
+    return installModel(slot, std::move(loaded), nullptr);
+}
+
+juce::String UmbrielProcessor::installModel(Slot slot, std::unique_ptr<NamModel> loaded, const PendingReference* pending)
 {
     if (loaded == nullptr)
         return "No model";
@@ -232,7 +279,7 @@ juce::String UmbrielProcessor::loadModel(Slot slot, std::unique_ptr<NamModel> lo
         return loaded->getFile().getFileName() + ": " + e.what();
     }
 
-    publish(slot, std::move(loaded));
+    publish(slot, std::move(loaded), pending);
     return {};
 }
 
@@ -245,6 +292,18 @@ void UmbrielProcessor::clear(Slot slot)
 
 void UmbrielProcessor::publish(Slot slot, std::unique_ptr<NamModel> newModel)
 {
+    publish(slot, std::move(newModel), nullptr);
+}
+
+void UmbrielProcessor::publish(Slot slot, std::unique_ptr<NamModel> newModel, const PendingReference* pending)
+{
+    // A fresh instance of the file already playing (a Quality switch) keeps the slot's reference if the file still
+    // holds the same bytes; a load records its own (pending); anything else drops it.
+    const auto* previous = slotRef(slot);
+    const auto newFile = newModel != nullptr ? newModel->getFile() : juce::File();
+    const bool sameFile = pending == nullptr && previous != nullptr && newFile != juce::File() && previous->getFile() == newFile;
+    const auto newFileSha = sameFile ? umbriel::state::ModelStore::hashFile(newFile) : juce::String();
+
     // The audio thread crossfades to it at its next block; the outgoing instance comes back through the retire queue.
     auto instance = std::make_unique<engine::SlotInstance>();
     if (slot == Slot::model && newModel != nullptr && newModel->hasLoudness())
@@ -252,10 +311,18 @@ void UmbrielProcessor::publish(Slot slot, std::unique_ptr<NamModel> newModel)
     instance->model = std::move(newModel);
 
     slotRef(slot) = instance->model.get();
+    const void* installed = slotRef(slot);
     engine.post(slot == Slot::model ? engine::Engine::SlotId::amp : engine::Engine::SlotId::cab, std::move(instance));
     updateLatency();
-    // The session reference follows the slot: a restored missing reference is dropped once the user loads or clears.
-    slotReferences.forget(slot == Slot::model ? umbriel::state::ampSlot : umbriel::state::cabSlot);
+    // The session reference follows the slot, under loadMutex like the slot itself (getSlotReference() reads both
+    // under it): a restored missing reference is dropped once the user loads or clears, and an overwritten file
+    // reloaded by a Quality switch gets a reference derived from what now plays.
+    if (pending != nullptr)
+        slotReferences.remember(slotIndex(slot), pending->reference, installed, newFile, pending->installedSha256);
+    else if (sameFile)
+        slotReferences.carryOver(slotIndex(slot), previous, installed, newFile, newFileSha);
+    else
+        slotReferences.forget(slotIndex(slot));
 }
 
 void UmbrielProcessor::updateLatency()
@@ -393,7 +460,12 @@ juce::String UmbrielProcessor::getDescription(Slot slot)
     const auto* target = slotRef(slot);
     if (target == nullptr)
         return {};
-    return target->getFile().getFileName() + "\n" + target->describe();
+    // A store copy is named by its hash; show the name the player knows (N16).
+    auto name = target->getFile().getFileName();
+    if (const auto remembered = slotReferences.peek(slotIndex(slot));
+        remembered.origin == umbriel::state::ModelOrigin::store && remembered.reference.fileHint.isNotEmpty())
+        name = remembered.reference.fileHint;
+    return name + "\n" + target->describe();
 }
 
 bool UmbrielProcessor::isModelSlimmable()
@@ -404,18 +476,12 @@ bool UmbrielProcessor::isModelSlimmable()
 
 umbriel::state::SlotReference UmbrielProcessor::getSlotReference(Slot slot)
 {
-    const void* installed = nullptr;
-    juce::File installedFile;
-    {
-        std::lock_guard<std::mutex> guard(loadMutex);
-        if (const auto& target = slotRef(slot))
-        {
-            installed = target;
-            installedFile = target->getFile();
-        }
-    }
-    return slotReferences.resolve(slot == Slot::model ? umbriel::state::ampSlot : umbriel::state::cabSlot, installed,
-                                  installedFile);
+    // Under loadMutex throughout: a load publishes the model and records its reference under it in one step, so a
+    // host saving on its own thread sees either the old model with its reference or the new one with its own,
+    // never a new model without one (which would be derived from the file as "local").
+    std::lock_guard<std::mutex> guard(loadMutex);
+    const auto* target = slotRef(slot);
+    return slotReferences.resolve(slotIndex(slot), target, target != nullptr ? target->getFile() : juce::File());
 }
 
 void UmbrielProcessor::getStateInformation(juce::MemoryBlock& destData)
@@ -428,7 +494,27 @@ void UmbrielProcessor::getStateInformation(juce::MemoryBlock& destData)
 
     const std::array<state::SlotReference, state::numSlots> slots { getSlotReference(Slot::model),
                                                                      getSlotReference(Slot::ir) };
-    state::writeBlob(state::writeSession(values, slots), destData);
+
+    // Embedding (opt-in): the bytes of what plays, read from the store (verified) or the referenced file;
+    // writeSession() embeds them only if they hash to the reference, the source is local and they fit the cap.
+    state::EmbeddedModels embedding;
+    embedding.enabled = embedModels.load();
+    for (int index = 0; embedding.enabled && index < state::numSlots; ++index)
+    {
+        const auto& entry = slots[(size_t) index];
+        if (entry.status != state::SlotStatus::loaded || entry.reference.source != state::sources::local)
+            continue;
+        // Defence in depth: whatever the reference says, a hash the store records as non-local is never embedded.
+        if (const auto recorded = modelStore.info(entry.reference.sha256).source;
+            recorded.isNotEmpty() && recorded != state::sources::local)
+            continue;
+        auto file = modelStore.find(entry.reference.sha256);
+        if (file == juce::File() && juce::File::isAbsolutePath(entry.reference.path))
+            file = juce::File(entry.reference.path);
+        if (file.existsAsFile() && file.getSize() <= (juce::int64) embedding.capBytes)
+            file.loadFileAsData(embedding.bytes[(size_t) index]);
+    }
+    state::writeBlob(state::writeSession(values, slots, embedding), destData);
 }
 
 void UmbrielProcessor::setStateInformation(const void* data, int sizeInBytes)
@@ -451,37 +537,135 @@ void UmbrielProcessor::setStateInformation(const void* data, int sizeInBytes)
     }
     parameters.replaceState(paramTree);
 
+    setEmbedModelsInSession(session.embedModels);
     for (const auto slot : { Slot::model, Slot::ir })
     {
-        const int index = slot == Slot::model ? state::ampSlot : state::cabSlot;
-        const auto& reference = session.slots[(size_t) index];
-        state::SlotReference restored { reference, state::SlotStatus::empty };
+        const auto index = (size_t) slotIndex(slot);
+        const auto& reference = session.slots[index];
+        // Embedded bytes (already checked against the reference's hash) go into the store, where the resolution
+        // below finds them if the path doesn't hold the file.
+        if (!session.embedded[index].isEmpty())
+            modelStore.importBytes(session.embedded[index], session.embeddedExtension[index], reference.fileHint,
+                                   state::sources::local, reference.sha256);
+        loadReference(slot, reference);
+    }
+}
 
-        const bool exists = juce::File::isAbsolutePath(reference.path) && juce::File(reference.path).existsAsFile();
-        if (reference.isEmpty())
-            clear(slot);
-        else if (!exists)
-            restored.status = state::SlotStatus::missing;
-        else if (loadFile(slot, juce::File(reference.path)).isNotEmpty())
-            restored.status = state::SlotStatus::failed;
+// ---- N16 ----------------------------------------------------------------------------------------------------------
+
+umbriel::state::SlotStatus UmbrielProcessor::loadReference(Slot slot, const umbriel::state::ModelReference& saved)
+{
+    namespace state = umbriel::state;
+    using state::SlotStatus;
+    using state::ModelOrigin;
+    state::SlotReference result { saved, SlotStatus::empty, ModelOrigin::none, {} };
+
+    if (!saved.isEmpty())
+    {
+        const bool hashKnown = state::ModelStore::isValidSha256(saved.sha256); // schema 0 saved no hash
+        const juce::File atPath = juce::File::isAbsolutePath(saved.path) ? juce::File(saved.path) : juce::File();
+        const bool pathExists = atPath != juce::File() && atPath.existsAsFile();
+        const auto pathHash = pathExists ? state::ModelStore::hashFile(atPath) : juce::String();
+
+        juce::File chosen;
+        if (pathExists && (!hashKnown || pathHash == saved.sha256))
+        {
+            chosen = atPath;
+            result.status = SlotStatus::loaded;
+            result.origin = ModelOrigin::path;
+            if (!hashKnown && pathHash.isNotEmpty())
+                result.reference.sha256 = pathHash;
+        }
+        else if (const auto stored = hashKnown ? modelStore.find(saved.sha256) : juce::File(); stored != juce::File())
+        {
+            chosen = stored; // the path is missing or holds a different file: the original's bytes win
+            result.status = SlotStatus::loaded;
+            result.origin = ModelOrigin::store;
+        }
+        else if (pathExists)
+        {
+            chosen = atPath; // a different file at the path and no copy of the original: play it, flagged
+            result.status = SlotStatus::changed;
+            result.origin = ModelOrigin::path;
+        }
         else
         {
-            restored.status = state::SlotStatus::loaded;
-            if (const auto hashed = state::ModelReference::fromFile(juce::File(reference.path)); !hashed.isEmpty())
-                restored.reference.sha256 = hashed.sha256;
+            result.status = SlotStatus::missing;
         }
 
-        // A reference that didn't load leaves the slot empty rather than playing the previous session's model.
-        if (restored.status == state::SlotStatus::missing || restored.status == state::SlotStatus::failed)
-            clear(slot);
+        // A hash the store knows by another source (TONE3000) stays that, whatever the session says: never embedded.
+        if (const auto recorded = modelStore.info(result.reference.sha256).source;
+            recorded.isNotEmpty() && recorded != state::sources::local)
+            result.reference.source = recorded;
 
-        const void* installed = nullptr;
+        if (chosen != juce::File())
         {
-            std::lock_guard<std::mutex> guard(loadMutex);
-            installed = slotRef(slot);
+            // Installed together with its reference (see PendingReference).
+            const PendingReference pending { result, result.origin == ModelOrigin::store ? saved.sha256 : pathHash };
+            if (const auto error = installFile(slot, chosen, &pending); error.isNotEmpty())
+            {
+                const auto name = saved.fileHint.isNotEmpty() ? saved.fileHint : state::fileNameOfSavedPath(saved.path);
+                result.status = SlotStatus::failed;
+                result.origin = ModelOrigin::none;
+                result.error = error.replace(chosen.getFileName(), name);
+            }
+            else
+            {
+                // Keeps the store complete for sessions saved before it existed or on another machine.
+                if (result.status == SlotStatus::loaded && result.origin == ModelOrigin::path)
+                    modelStore.importFile(atPath, result.reference.source);
+                return result.status;
+            }
         }
-        slotReferences.remember(index, restored, installed);
     }
+
+    // A reference that didn't load leaves the slot empty rather than playing the previous session's model; the chain
+    // keeps playing without it. Its reference is kept (and saved again unchanged), recorded as the slot empties.
+    {
+        std::lock_guard<std::mutex> guard(loadMutex);
+        engine.reapRetired();
+        const PendingReference pending { result, {} };
+        publish(slot, nullptr, &pending);
+    }
+    return result.status;
+}
+
+umbriel::state::SlotStatus UmbrielProcessor::reconnect(Slot slot)
+{
+    return loadReference(slot, getSlotReference(slot).reference);
+}
+
+UmbrielProcessor::RelinkResult UmbrielProcessor::relink(Slot slot, const juce::File& file)
+{
+    namespace state = umbriel::state;
+    const auto before = getSlotReference(slot).reference;
+    const auto chosenHash = state::ModelStore::hashFile(file);
+    const bool matches = state::ModelStore::isValidSha256(before.sha256) && chosenHash == before.sha256;
+
+    // The same bytes as a TONE3000 reference are still a TONE3000 model.
+    const bool tone3000 = matches && before.source == state::sources::tone3000;
+    RelinkResult result;
+    result.error = loadFile(slot, file, tone3000 ? state::sources::tone3000 : state::sources::local);
+    result.matchedReference = result.error.isEmpty() && matches;
+    return result;
+}
+
+UmbrielProcessor::SlotStatusInfo UmbrielProcessor::getSlotStatus(Slot slot)
+{
+    namespace state = umbriel::state;
+    const auto current = getSlotReference(slot);
+    SlotStatusInfo info;
+    info.status = current.status;
+    info.origin = current.origin;
+    info.sha256 = current.reference.sha256;
+    info.originalPath = current.reference.path;
+    info.source = current.reference.source;
+    info.error = current.error;
+    info.displayName = current.reference.fileHint.isNotEmpty() ? current.reference.fileHint
+                                                               : state::fileNameOfSavedPath(current.reference.path);
+    if (info.displayName.isEmpty() && state::ModelStore::isValidSha256(info.sha256))
+        info.displayName = modelStore.info(info.sha256).originalName;
+    return info;
 }
 
 juce::AudioProcessorEditor* UmbrielProcessor::createEditor()

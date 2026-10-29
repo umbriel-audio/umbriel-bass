@@ -41,6 +41,9 @@ const juce::File& scratchDirectory()
 std::unique_ptr<UmbrielProcessor> makeProcessor()
 {
     auto processor = std::make_unique<UmbrielProcessor>();
+    // Each processor gets an empty model store, so "missing" here means missing everywhere (the store's own
+    // fallbacks are tested in Tests/ModelStoreTests.cpp).
+    processor->getModelStore().setRoot(scratchDirectory().getChildFile("store-" + juce::Uuid().toDashedString()));
     processor->setRateAndBufferSizeDetails(48000.0, 512);
     processor->prepareToPlay(48000.0, 512);
     return processor;

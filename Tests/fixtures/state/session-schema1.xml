@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<UmbrielBass schemaVersion="1" modelPath="U:\UmbrielFixtures\A2.nam" irPath="U:\UmbrielFixtures\cab-ir-512.wav">
+  <PARAM id="input" value="6.0"/>
+  <PARAM id="output" value="-3.5"/>
+  <PARAM id="normalize" value="0.0"/>
+  <PARAM id="quality" value="1.0"/>
+  <PARAM id="irEnabled" value="1.0"/>
+  <PARAM id="subHpf" value="1.0"/>
+  <PARAM id="compOn" value="1.0"/>
+  <PARAM id="compAmount" value="6.0"/>
+  <PARAM id="compStyle" value="0.0"/>
+  <PARAM id="compMix" value="100.0"/>
+  <PARAM id="compLowGuard" value="1.0"/>
+  <PARAM id="compLowGuardHz" value="80.0"/>
+  <PARAM id="compRatio" value="3.0"/>
+  <PARAM id="compKnee" value="12.0"/>
+  <PARAM id="compAttack" value="10.0"/>
+  <PARAM id="compRelease" value="99.99999237060547"/>
+  <PARAM id="compAutoRelease" value="1.0"/>
+  <PARAM id="compScListen" value="0.0"/>
+  <PARAM id="compAutoGain" value="1.0"/>
+  <PARAM id="compOutput" value="0.0"/>
+  <PARAM id="eqOn" value="1.0"/>
+  <PARAM id="eqBass" value="3.0"/>
+  <PARAM id="eqBassFreq" value="1.0"/>
+  <PARAM id="eqLowMid" value="0.0"/>
+  <PARAM id="eqLowMidFreq" value="400.0"/>
+  <PARAM id="eqLowMidQ" value="0.699999988079071"/>
+  <PARAM id="eqHighMid" value="0.0"/>
+  <PARAM id="eqHighMidFreq" value="1500.000122070312"/>
+  <PARAM id="eqHighMidQ" value="0.699999988079071"/>
+  <PARAM id="eqTreble" value="0.0"/>
+  <PARAM id="gateOn" value="0.0"/>
+  <PARAM id="gateThreshold" value="-60.0"/>
+  <PARAM id="gateHysteresis" value="6.0"/>
+  <PARAM id="gateRelease" value="250.0"/>
+  <PARAM id="gateRange" value="-80.0"/>
+  <PARAM id="limiterOn" value="1.0"/>
+  <PARAM id="outputMute" value="0.0"/>
+  <PARAM id="tunerMute" value="0.0"/>
+  <PARAM id="tunerReference" value="440.0"/>
+  <PARAM id="safeDi" value="0.0"/>
+  <Slot name="amp" path="U:\UmbrielFixtures\A2.nam" sha256="27852034f4d6fb2923f4b9cc40a1bf79f7c0c5f6745156f25886f06edcd808e9"
+        fileHint="A2.nam" mirroredPath="U:\UmbrielFixtures\A2.nam"/>
+  <Slot name="cab" path="U:\UmbrielFixtures\cab-ir-512.wav" sha256="b3307219eac08777a0be720484d4463ff68ae743f0d13747610db59f8981e07b"
+        fileHint="cab-ir-512.wav" mirroredPath="U:\UmbrielFixtures\cab-ir-512.wav"/>
+</UmbrielBass>

@@ -17,6 +17,7 @@
 #include "Block.h"
 #include "GainBlock.h"
 #include "ModelSlot.h"
+#include "SplitPath.h"
 
 namespace engine
 {
@@ -26,16 +27,29 @@ namespace engine
 // was trained at another rate and so resamples itself (NamModel's inner resampler). IRs run at the engine rate.
 // Every chain block below is zero-latency, so no parameter changes the latency either.
 //
-// The default signal path (15 §2, without the split, which comes later):
+// The signal path (15 §2; modes come with N11b):
 //   host in -> [boundary down/up] -> input trim -> calibration gain -> Sub HPF -> DC block
 //           -> taps (tuner FIFO, gate detector; both pre-compression)
-//           -> Comp (Pre) -> amp slot (capture; passthrough when empty, so no capture = the clean DI path)
-//           -> cab slot -> gate gain -> Bass EQ -> limiter (-1 dBFS) -> NaN guard -> output gain -> mute
-//           -> [boundary back] -> out
-// Safe DI crossfades the capture out and bypasses Comp, keeping everything else (limiter and NaN guard included).
+//           -> Comp (Pre) -> DI path (no capture)  or  SPLIT (a capture in the amp slot; SplitPath.h):
+//                 CLEAN: LR low-pass -> Low Glue -> Align (matched to the capture's delay) -> Clean level
+//                 AMP:   LR high-pass -> Grunt/Attack -> Drive -> amp slot (capture) -> [cab: High band]
+//                        -> Fizz LPF -> Drive compensation -> Amp level
+//           -> sum -> [cab slot: DI path, or Whole rig] -> gate gain -> Bass EQ -> limiter (-1 dBFS) -> NaN guard
+//           -> output gain -> mute -> [boundary back] -> out
+// Loading or clearing a capture crossfades DI <-> split (20 ms; the slot crossfades the capture itself over 30 ms).
+// With no capture the split path runs (warm) but isn't heard: the output is exactly the DI path.
+// Safe DI crossfades to the DI path (no capture) and bypasses Comp, keeping everything else.
+// True DI crossfades (20 ms) to the signal right after the DC block, bypassing Comp, split, capture, cab, gate and
+// EQ; the limiter, NaN guard, output gain and mute stay. It wins over Safe DI. Its dry path is delayed by the
+// delay of the slots' installed instances (what the reported latency counts: a bypassed cab or a quarantined model
+// doesn't change it), crossfaded over the slots' 30 ms whenever a load or clear changes it, so it lines up with the
+// reported latency and never jumps.
 // The NaN guard mutes the block, resets every filter state and quarantines the slots' models: the audio thread
 // stops running them (without freeing anything) and hands them to the message thread (ModelSlot::takePoisoned()),
 // which resets and re-posts them; meanwhile the slot passes the signal through.
+// Fully in True DI the guard can't see the processed path: a non-finite processed path is quarantined and reset there
+// the same way, without muting the (dry) output. While the split isn't heard (Safe DI) a broken capture keeps
+// running, but the split's filters after it are cleared, so no NaN is waiting when the split is heard again.
 //
 // Threading: prepare(), post() and reapRetired() run on the message thread (prepare() only while audio is
 // stopped; the others from one thread at a time). process() is the audio thread and is real-time safe.
@@ -47,6 +61,7 @@ public:
     static constexpr double muteRampSeconds = 0.02;   // tuner mute / mute (15 §4.8: 20 ms unmute ramp)
     static constexpr double safeDiFadeSeconds = 0.02; // capture <-> DI crossfade
     static constexpr double gateFadeSeconds = 0.02;   // gate on/off
+    static constexpr double trueDiFadeSeconds = 0.02; // True DI on/off (15 §4.10)
     static constexpr int maxGateDelaySamples = 8192;  // detector -> applier delay (a model's inner resampler)
     static constexpr float meterFloorDb = -120.0f;
 
@@ -88,8 +103,14 @@ public:
         bool tunerMute = false;
         float tunerReferenceHz = 440.0f;
         bool safeDi = false;
+        bool trueDi = false; // wins over Safe DI
+        SplitParameters split;
         // Test seam only (no parameter): skips Sub HPF and DC block, so tests of the slot mechanics can probe with DC.
         bool bypassInputFilters = false;
+        // Test seam only (no parameter): the capture runs on the whole signal, as before the split (no clean band),
+        // so tests of the slot mechanics, normalisation and latency truth can probe the capture alone. The shipped
+        // split path has its own versions of those tests (Tests/SplitTests.cpp), which are the shipped-path proof.
+        bool captureFullRange = false;
     };
 
     // Readings for the editor, written by the audio thread once per engine-rate block.
@@ -99,6 +120,7 @@ public:
         std::atomic<float> outputPeakDb { meterFloorDb }; // after the output gain, before the mutes
         std::atomic<float> compGainReductionDb { 0.0f };
         std::atomic<float> limiterReductionDb { 0.0f };
+        std::atomic<float> lowGlueGainReductionDb { 0.0f }; // only while the split is heard
         std::atomic<bool> gateOpen { true };
     };
 
@@ -138,8 +160,9 @@ public:
     // analyse() from one consumer thread; reference and mute flags from any thread.
     umbriel::analysis::Tuner& getTuner() { return tuner; }
     const umbriel::analysis::Tuner& getTuner() const { return tuner; }
-    // NaN/Inf guard trips since construction (any thread).
-    int getNanTripCount() const { return nanGuard.getTripCount(); }
+    // NaN/Inf guard trips since construction, plus the hidden-path resets (True DI fully on) that quarantined a model
+    // (any thread). The editor flags any increase.
+    int getNanTripCount() const { return nanGuard.getTripCount() + hiddenQuarantines.load(std::memory_order_relaxed); }
 
 private:
     // What the NaN guard resets on a trip (it calls reset() on what it is given).
@@ -151,6 +174,9 @@ private:
 
     void applyParameters(const Parameters& p);
     void processAtEngineRate(float* io, int numSamples);
+    void processSplit(float* io, int numSamples);
+    void resetProcessedPath() noexcept;
+    void processTrueDiDelay(int numSamples) noexcept;
 
     RetireQueueType retireQueue; // declared first: the slots refer to it
     GainBlock inputGain, calibrationGain, outputGain, muteGain;
@@ -166,9 +192,17 @@ private:
     umbriel::dsp::NanGuard nanGuard;
     ChainReset chainReset { *this };
 
-    juce::SmoothedValue<float> captureAmount { 1.0f }, gateAmount { 0.0f };
-    bool limiterEnabled = true, bypassInputFilters = false, compActive = false;
-    std::vector<float> dry, gateGains;
+    SplitPath split;
+    umbriel::dsp::MatchedDelay trueDiDelay; // True DI's dry path follows the slots' installed delay (reported latency)
+    umbriel::dsp::MatchedDelay::Fade trueDiFade; // its delay: settled, or fading from one installed delay to the next
+    umbriel::dsp::MatchedDelay cleanBypassDelay; // the clean band's cab bypass follows the cab's own delay
+    std::atomic<int> hiddenQuarantines { 0 };   // hidden-path resets (True DI fully on) that quarantined a model
+
+    // splitAmount: DI path (0) <-> split (1); wholeRigAmount: cab on the amp band (0) or after the sum (1).
+    juce::SmoothedValue<float> splitAmount { 0.0f }, wholeRigAmount { 0.0f }, trueDiAmount { 0.0f }, gateAmount { 0.0f };
+    bool limiterEnabled = true, bypassInputFilters = false, compActive = false, safeDi = false,
+         captureFullRange = false;
+    std::vector<float> dry, trueDry, cleanBypass, gateGains;
     Meters meters;
 
     RealtimeResampler boundary;

@@ -349,6 +349,7 @@ public:
         beginTest("S5: NaN from the model mutes, resets the model, raises the flag and recovers");
         {
             auto processor = makeProcessor(48000.0, 256);
+            processor->setCaptureFullRangeForTesting(true); // the model's level is checked on the whole signal (N11)
             auto dsp = std::make_unique<PoisonableGain>(48000.0, 0.5f);
             auto* fake = dsp.get();
             expectEquals(processor->loadModel(Slot::model, NamModel::fromDsp(std::move(dsp), "poisonable")), juce::String());
@@ -390,6 +391,7 @@ public:
         beginTest("S5: a second NaN before the first reset is handled: the newer model is reset once there's room");
         {
             auto processor = makeProcessor(48000.0, 256);
+            processor->setCaptureFullRangeForTesting(true); // the model's level is checked on the whole signal (N11)
             const auto tone = test_signals::sine(48000.0, 110.0, 9600, 0.25f);
             auto first = std::make_unique<PoisonableGain>(48000.0, 0.5f);
             auto* a = first.get();
@@ -424,6 +426,7 @@ public:
         beginTest("Safe DI bypasses Comp and the capture, keeps the limiter");
         {
             auto processor = makeProcessor(48000.0, 512);
+            processor->setCaptureFullRangeForTesting(true); // the capture's level is checked on the whole signal (N11)
             expectEquals(processor->loadModel(Slot::model, test_dsp::gain(48000.0, 0.25f)), juce::String());
             setParameter(*processor, ids::compOn, 1.0f);
             setParameter(*processor, ids::compAmount, 20.0f);
@@ -634,8 +637,10 @@ public:
                         {
                             const auto out = render(*processor, impulse).output;
                             // Muted settings have no onset; the gate opening after silence ramps over 1 ms (zero latency,
-                            // but it shapes an impulse), so it is covered by the reported latency only.
-                            if (peak(out) > 1.0e-3f && juce::String(spec.id) != ids::gateOn)
+                            // but it shapes an impulse), so it is covered by the reported latency only. So is Amp level at -inf, which
+                            // leaves only the split's low-passed clean band (its impulse rises over several samples; N11).
+                            const bool ampMuted = juce::String(spec.id) == ids::ampLevel && value <= ids::bandLevelMinusInfinity;
+                            if (peak(out) > 1.0e-3f && juce::String(spec.id) != ids::gateOn && !ampMuted)
                                 expectEquals(onset(out), baseline, "onset moved: " + label);
                         }
                     }

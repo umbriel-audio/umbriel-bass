@@ -32,6 +32,9 @@ constexpr double engineRate = 48000.0;
 std::unique_ptr<UmbrielProcessor> makeProcessor(double sampleRate, int blockSize)
 {
     auto processor = std::make_unique<UmbrielProcessor>();
+    // These tests probe the capture alone (slot swaps, latency), so it runs full range, as before the split (N11);
+    // SplitTests has the shipped split-path versions of the swap and latency-truth tests.
+    processor->setCaptureFullRangeForTesting(true);
     processor->setRateAndBufferSizeDetails(sampleRate, blockSize);
     processor->prepareToPlay(sampleRate, blockSize);
     return processor;

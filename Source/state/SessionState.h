@@ -8,6 +8,7 @@
 
 #include <juce_data_structures/juce_data_structures.h>
 
+#include "ModelStore.h"
 #include "ParamIds.h"
 
 // Session state (what a host saves in a project). Message thread / host state thread only: everything here
@@ -19,6 +20,10 @@
 //      are still written (the paths of the models actually loaded) so that older builds can open newer sessions.
 //      An older build keeps the whole tree but re-saves only modelPath/irPath, so each Slot records the value
 //      written beside it (mirroredPath); when they differ, an older build changed the slot and its path wins.
+//      Optional additions (N16), which earlier schema-1 builds ignore, so the version stays 1: Slot `source`
+//      ("local" | "tone3000"; absent = local), root `embedModels` (0/1) and, when embedding is on, a Slot child
+//      <Embedded sha256 ext data/> holding a user-local model's bytes (base64). Embedded bytes are only used if
+//      they hash to the slot's sha256, so a slot an older build changed never picks up stale bytes.
 // Each schema change adds a migrate_vN_to_vN+1() and a fixture in Tests/fixtures/state/.
 namespace umbriel::state
 {
@@ -31,13 +36,15 @@ inline const juce::Identifier irPathId { "irPath" };
 inline const juce::Identifier paramType { "PARAM" };
 inline const juce::Identifier slotType { "Slot" };
 
-// A reference to a model or IR file: the absolute path it was loaded from, the SHA-256 of its contents and its
-// file name, so a future UI can offer to relocate a moved file.
+// A reference to a model or IR file: the absolute path it was loaded from, the SHA-256 of its contents, its file
+// name and where it came from. The hash finds the file in the model store (state/ModelStore.h) when the path no
+// longer holds it. A rig's reference has a hash and no path.
 struct ModelReference
 {
     juce::String path, sha256, fileHint;
+    juce::String source = sources::local; // sources::local or sources::tone3000 (unknown values are kept)
 
-    bool isEmpty() const { return path.isEmpty(); }
+    bool isEmpty() const { return path.isEmpty() && sha256.isEmpty(); }
     bool operator==(const ModelReference&) const = default;
 
     // Hashes the file; an empty reference if it can't be read.
@@ -54,14 +61,29 @@ enum class SlotStatus
 {
     empty,   // nothing referenced
     loaded,  // referenced and playing
-    missing, // referenced file not found: the reference is kept and re-saved, the chain plays without it
-    failed   // file found but didn't load: handled like missing
+    missing, // referenced file not found (at its path or in the store): the reference is kept and re-saved, the
+             // chain plays without it (DI)
+    failed,  // file found but didn't load: handled like missing
+    changed  // the file at the path no longer matches the saved hash and the store has no copy of the original:
+             // the file at the path plays, and the saved reference (with the original hash) is re-saved unchanged
+             // until the player relinks, so a mismatch is never silently accepted as a match
+};
+
+// Where the bytes that play came from.
+enum class ModelOrigin
+{
+    none,  // nothing plays
+    path,  // the referenced path (or the file the player just loaded)
+    store  // the model store's copy (the path is missing or holds a different file), possibly extracted from
+           // bytes embedded in the session
 };
 
 struct SlotReference
 {
     ModelReference reference;
     SlotStatus status = SlotStatus::empty;
+    ModelOrigin origin = ModelOrigin::none;
+    juce::String error; // why a failed slot didn't load
 
     bool operator==(const SlotReference&) const = default;
 };
@@ -79,13 +101,34 @@ using ParamValues = std::array<float, params::registry.size()>; // physical unit
 
 ParamValues defaultParamValues();
 
+// Embedding (opt-in, per session): the most model bytes one session carries, all slots together. Any single file
+// the loader accepts fits; a slot that would exceed what's left is saved as a reference only.
+inline constexpr size_t maxEmbeddedBytes = (size_t) ModelStore::maxFileBytes;
+
 // A session at the current schema, ready to apply.
 struct Session
 {
     int loadedSchemaVersion = 0; // as found in the blob, before migration
     ParamValues params = defaultParamValues();
     std::array<ModelReference, numSlots> slots;
+    bool embedModels = false;
+    // Embedded bytes that passed every check (user-local source, within the cap, hash matches the slot's sha256);
+    // empty otherwise.
+    std::array<juce::MemoryBlock, numSlots> embedded;
+    std::array<juce::String, numSlots> embeddedExtension;
 };
+
+// What writeSession() may embed.
+struct EmbeddedModels
+{
+    bool enabled = false; // the session's flag; saved either way
+    std::array<juce::MemoryBlock, numSlots> bytes; // candidate bytes for each slot (empty: none)
+    size_t capBytes = maxEmbeddedBytes;
+};
+
+// The slots writeSession() embeds: embedding on, slot loaded or changed, source "local", bytes that hash to the
+// reference's sha256, and a running total (amp first) within the cap. Never a TONE3000 model.
+std::array<bool, numSlots> slotsToEmbed(const std::array<SlotReference, numSlots>& slots, const EmbeddedModels& embedding);
 
 // ---- Migrations ----------------------------------------------------------------------------------
 int schemaVersionOf(const juce::ValueTree& tree);
@@ -95,10 +138,12 @@ juce::ValueTree migrate_v0_to_v1(juce::ValueTree tree);
 juce::ValueTree migrateToCurrent(juce::ValueTree tree);
 
 // ---- Tree <-> Session ----------------------------------------------------------------------------
-// Never fails: missing or malformed values take their defaults, out-of-range values are clamped.
-Session readSession(const juce::ValueTree& currentSchemaTree);
-// Loaded slots are also mirrored into modelPath/irPath, which is all older builds read.
-juce::ValueTree writeSession(const ParamValues& params, const std::array<SlotReference, numSlots>& slots);
+// Never fails: missing or malformed values take their defaults, out-of-range values are clamped. Embedded bytes
+// are kept only within `embedCapBytes` (all slots together) and when they pass slotsToEmbed()'s checks.
+Session readSession(const juce::ValueTree& currentSchemaTree, size_t embedCapBytes = maxEmbeddedBytes);
+// Loaded (and changed) slots are also mirrored into modelPath/irPath, which is all older builds read.
+juce::ValueTree writeSession(const ParamValues& params, const std::array<SlotReference, numSlots>& slots,
+                             const EmbeddedModels& embedding = {});
 
 // ---- Blob ----------------------------------------------------------------------------------------
 // Returns an invalid tree for anything that isn't an Umbriel Bass state blob (corrupt, truncated, foreign).
@@ -113,20 +158,33 @@ bool readBlob(const void* data, int sizeInBytes, Session& result);
 class SlotReferences
 {
 public:
-    // After a restore: `installed` is what the slot holds now (nullptr unless it loaded).
-    void remember(int slot, const SlotReference& reference, const void* installed);
+    // After a load or restore: `installed` is what the slot holds now (nullptr unless it loaded) and
+    // `installedFile` the file it was loaded from (the store copy when it came from the store), and
+    // `installedSha256` the hash of the bytes loaded from it (for a "changed" slot, not the reference's hash).
+    void remember(int slot, const SlotReference& reference, const void* installed,
+                  const juce::File& installedFile = {}, const juce::String& installedSha256 = {});
     // The slot's reference given what it holds now. If the slot changed since the last call, a new reference is
     // derived from the installed model's file (hashing it), or an empty one when nothing is installed.
     SlotReference resolve(int slot, const void* installed, const juce::File& installedFile);
     // The slot's contents were replaced or cleared: drops what it referenced, so a missing reference from a
     // restore doesn't come back once the user has loaded or cleared the slot.
     void forget(int slot);
+    // A fresh instance of the same file replaced `previous` (a Quality switch): the reference, status and origin
+    // carry over to it only if the entry described `previous` and the file still hashes to `installedSha256`, the
+    // hash remembered for it. Otherwise (the file was overwritten since) the entry is forgotten, so the reference is
+    // derived again from what now plays, and false is returned.
+    bool carryOver(int slot, const void* previous, const void* installed, const juce::File& installedFile,
+                   const juce::String& installedSha256);
+    // The remembered reference without deriving one (no hashing); for display.
+    SlotReference peek(int slot);
 
 private:
     struct Entry
     {
         SlotReference reference;
         const void* installed = nullptr;
+        juce::String installedPath; // the installed model's file: the path, or the store copy it was loaded from
+        juce::String installedSha256; // the hash of the bytes loaded from it (empty: unknown)
     };
     std::mutex mutex;
     std::array<Entry, numSlots> entries;

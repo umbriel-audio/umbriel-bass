@@ -1,0 +1,149 @@
+// SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#pragma once
+
+// Small token-styled building blocks shared by the main panel and the Dev panel. Every widget repaints only when
+// what it shows changes, so an idle editor draws nothing.
+
+#include <memory>
+#include <vector>
+
+#include "ThemeLookAndFeel.h"
+#include "UiModel.h"
+
+namespace umbriel::ui
+{
+// IDs of parameters other nodes add (the frozen contract): controls bind to them by ID and stay placeholders until
+// they exist. mode and blend are reserved for the next batch.
+namespace ids
+{
+inline constexpr const char* splitFreq = "splitFreq";
+inline constexpr const char* splitSlope = "splitSlope";
+inline constexpr const char* splitOverlap = "splitOverlap";
+inline constexpr const char* cleanLevel = "cleanLevel";
+inline constexpr const char* ampLevel = "ampLevel";
+inline constexpr const char* lowGlue = "lowGlue";
+inline constexpr const char* drive = "drive";
+inline constexpr const char* grunt = "grunt";
+inline constexpr const char* attack = "attack";
+inline constexpr const char* cabPlacement = "cabPlacement";
+inline constexpr const char* fizzAuto = "fizzAuto";
+inline constexpr const char* fizzFreq = "fizzFreq";
+inline constexpr const char* trueDi = "trueDi";
+inline constexpr const char* mode = "mode";
+inline constexpr const char* blend = "blend";
+} // namespace ids
+
+namespace layout
+{
+inline constexpr int cellWidth = 78, cellHeight = 92, titleHeight = 24, padding = 8, gap = 10;
+}
+
+// A level bar: vertical (meters) or horizontal (gain reduction). Level is 0..1.
+class MeterBar : public juce::Component
+{
+public:
+    explicit MeterBar(bool vertical = true, Token fill = Token::meterLow);
+    void setLevel(float normalised);
+    float getLevel() const noexcept { return level; }
+    void paint(juce::Graphics&) override;
+
+    static float fromDb(float db, float floorDb = -60.0f);
+
+private:
+    bool vertical;
+    Token fill;
+    float level = 0.0f;
+};
+
+// An on/off indicator with a caption (limiter, gate, NaN guard).
+class Lamp : public juce::Component
+{
+public:
+    Lamp(const juce::String& caption, Token onColour);
+    void setOn(bool on);
+    bool isOn() const noexcept { return lit; }
+    void setCaption(const juce::String& caption);
+    void paint(juce::Graphics&) override;
+
+private:
+    juce::String caption;
+    Token onColour;
+    bool lit = false;
+};
+
+// A titled, raised module panel that lays its cells out in a grid. Header buttons sit at the right of the title.
+class ModulePanel : public juce::Component
+{
+public:
+    explicit ModulePanel(const juce::String& title, int columns = 3);
+    void addCell(juce::Component& cell, int columnSpan = 1);
+    void addHeaderButton(juce::TextButton& button);
+    void setColumns(int newColumns) { columns = newColumns; }
+    const juce::String& getTitleText() const noexcept { return title; }
+    int preferredWidth() const;
+    int preferredHeight() const;
+
+    void paint(juce::Graphics&) override;
+    void resized() override;
+
+private:
+    struct Cell
+    {
+        juce::Component* component;
+        int span;
+    };
+    juce::String title;
+    int columns;
+    std::vector<Cell> cells;
+    std::vector<juce::TextButton*> headerButtons;
+};
+
+// A capture or cab slot: file name, status line, Load... (Locate... when the session's file is missing), Clear.
+class SlotView : public juce::Component
+{
+public:
+    explicit SlotView(const juce::String& caption);
+    void update(const UiModel::SlotInfo& info);
+    juce::TextButton& getLoadButton() noexcept { return load; }
+    juce::TextButton& getClearButton() noexcept { return clear; }
+    juce::Label& getNameLabel() noexcept { return name; }
+    void paint(juce::Graphics&) override;
+    void resized() override;
+
+private:
+    juce::String caption;
+    juce::Label name, detail;
+    juce::TextButton load { "Load..." }, clear { "Clear" };
+    UiModel::SlotState state = UiModel::SlotState::empty;
+};
+
+// Opens a file chooser for a slot and loads the choice; reports errors in an alert. Owns the chooser while open.
+class SlotLoader
+{
+public:
+    explicit SlotLoader(UiModel& model) : model(model) {}
+    void choose(UiModel::Slot slot, std::function<void()> onDone);
+
+private:
+    UiModel& model;
+    std::unique_ptr<juce::FileChooser> chooser;
+};
+
+// A grid cell that lays out its own children with a callback (meter + lamps, a centred button, ...).
+class Cell : public juce::Component
+{
+public:
+    std::function<void(juce::Rectangle<int>)> layout;
+    void resized() override
+    {
+        if (layout)
+            layout(getLocalBounds());
+    }
+};
+
+// Returns the label for a header/drawer button, with a dot when any of `ids` is away from its default (spec §8:
+// "the Advanced drawer never hides state").
+juce::String drawerButtonText(const UiModel& model, const juce::String& text, const juce::StringArray& ids);
+} // namespace umbriel::ui

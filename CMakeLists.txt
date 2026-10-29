@@ -359,3 +359,29 @@ target_compile_definitions(UmbrielBassTests PRIVATE
     UMBRIEL_MODEL_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/Tests/fixtures/models")
 # ---- Default signal path (N10): the chain wired into the engine, parameters, Safe DI, tuner mute -----
 target_sources(UmbrielBassTests PRIVATE Tests/SignalPathTests.cpp)
+# ---- Standalone practice rig (N29): device memory, autosave + crash recovery, Safe DI / Tuner Mute switches -----
+# The Standalone gets its own JUCEApplication (Source/standalone/StandaloneApp.cpp) through JUCE's
+# JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP. JUCE compiles its Standalone wrapper in the Standalone target only, so the
+# definition and the app never reach the VST3 or CLAP. The autosave, recovery and device logic are plain classes,
+# which the tests drive headlessly.
+set(UMBRIEL_STANDALONE_SOURCES Source/standalone/SessionAutosave.cpp Source/standalone/DeviceMemory.cpp)
+target_sources(UmbrielBass_Standalone PRIVATE ${UMBRIEL_STANDALONE_SOURCES} Source/standalone/StandaloneApp.cpp)
+target_include_directories(UmbrielBass_Standalone PRIVATE Source)
+target_compile_definitions(UmbrielBass_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
+target_sources(UmbrielBassTests PRIVATE ${UMBRIEL_STANDALONE_SOURCES} Tests/StandaloneTests.cpp)
+# ---- Native UI foundation (N18): UiModel facade, theme tokens, designed main panel, generated Dev panel -----
+set(UMBRIEL_UI_SOURCES
+    Source/ui/ThemeLookAndFeel.cpp
+    Source/ui/UiModel.cpp
+    Source/ui/BoundControl.cpp
+    Source/ui/Widgets.cpp
+    Source/ui/HeaderBar.cpp
+    Source/ui/MainPanel.cpp
+    Source/ui/DevPanel.cpp)
+target_sources(UmbrielBass PRIVATE ${UMBRIEL_UI_SOURCES})
+target_sources(UmbrielBassTests PRIVATE ${UMBRIEL_UI_SOURCES} Tests/UiTests.cpp)
+# ---- Local model store + missing-model placeholders (N16) ---------------------------------------------
+target_sources(UmbrielBass PRIVATE Source/state/ModelStore.cpp)
+target_sources(UmbrielBassTests PRIVATE Source/state/ModelStore.cpp Tests/ModelStoreTests.cpp)
+# ---- Split amp and True DI (N11): two-band topology in the engine, True DI ------------------------------------
+target_sources(UmbrielBassTests PRIVATE Tests/SplitTests.cpp)

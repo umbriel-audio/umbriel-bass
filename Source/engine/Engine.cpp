@@ -29,6 +29,15 @@ float peakDb(const float* io, int numSamples) noexcept
     return peak > 1.0e-6f ? 20.0f * std::log10(peak) : Engine::meterFloorDb;
 }
 
+// What the NaN guard lets through: finite and below its runaway limit.
+bool isSane(const float* io, int numSamples) noexcept
+{
+    bool sane = true;
+    for (int i = 0; i < numSamples; ++i)
+        sane &= umbriel::dsp::NanGuard::isSane(io[i]);
+    return sane;
+}
+
 umbriel::dsp::comp::Character styleCharacter(int style) noexcept
 {
     using umbriel::dsp::comp::Character;
@@ -95,11 +104,22 @@ bool Engine::prepare(double hostSampleRate, int maxHostBlockSize, const Paramete
     nanGuard.prepare(rate, block);
     gateDetector.reset(); // settings jump to the initial ones
 
-    captureAmount.reset(rate, safeDiFadeSeconds);
-    captureAmount.setCurrentAndTargetValue(initial.safeDi ? 0.0f : 1.0f);
+    split.prepare(rate, block, maxGateDelaySamples, initial.split, cab.isEnabled() && cab.hasActiveModel());
+    trueDiDelay.prepare(2 * maxGateDelaySamples);
+    const double installedDelay = amp.getInstalledDelay() + cab.getInstalledDelay();
+    trueDiFade = { installedDelay, installedDelay, false, 0, amp.getFadeLength() };
+    cleanBypassDelay.prepare(maxGateDelaySamples);
+    splitAmount.reset(rate, safeDiFadeSeconds);
+    splitAmount.setCurrentAndTargetValue((initial.captureFullRange || amp.hasActiveModel()) && !initial.safeDi ? 1.0f : 0.0f);
+    wholeRigAmount.reset(rate, SplitPath::fadeSeconds);
+    wholeRigAmount.setCurrentAndTargetValue(initial.split.cabWholeRig ? 1.0f : 0.0f);
+    trueDiAmount.reset(rate, trueDiFadeSeconds);
+    trueDiAmount.setCurrentAndTargetValue(initial.trueDi ? 1.0f : 0.0f);
     gateAmount.reset(rate, gateFadeSeconds);
     gateAmount.setCurrentAndTargetValue(initial.gate.enabled ? 1.0f : 0.0f);
     dry.assign((size_t) block, 0.0f);
+    trueDry.assign((size_t) block, 0.0f);
+    cleanBypass.assign((size_t) block, 0.0f);
     gateGains.assign((size_t) block, 1.0f);
 
     reapRetired();
@@ -169,9 +189,13 @@ void Engine::applyParameters(const Parameters& p)
     comp.setAmountDb(c.amountDb);
 
     eq.setSettings(p.eq);
-    captureAmount.setTargetValue(p.safeDi ? 0.0f : 1.0f);
+    safeDi = p.safeDi;
+    split.setParameters(p.split);
+    wholeRigAmount.setTargetValue(p.split.cabWholeRig ? 1.0f : 0.0f);
+    trueDiAmount.setTargetValue(p.trueDi ? 1.0f : 0.0f);
     limiterEnabled = p.limiterEnabled;
     bypassInputFilters = p.bypassInputFilters;
+    captureFullRange = p.captureFullRange;
 }
 
 void Engine::process(float* io, int numHostSamples, const Parameters& parameters)
@@ -212,6 +236,12 @@ void Engine::processAtEngineRate(float* io, int numSamples)
     }
     raise(meters.inputPeakDb, peakDb(io, numSamples));
 
+    // True DI's dry path starts here: after the input filters, before every tonal stage.
+    std::copy(io, io + numSamples, trueDry.begin());
+    const bool trueDiHeard = trueDiAmount.isSmoothing() || trueDiAmount.getTargetValue() > 0.0f;
+    // Decided once per block, at its start (accepted: a True DI fade ending mid-block counts from the next block).
+    const bool trueDiOnly = !trueDiAmount.isSmoothing() && trueDiAmount.getTargetValue() >= 1.0f;
+
     // Taps, before compression.
     tuner.pushSamples(io, numSamples);
     const auto detected = gateDetector.process(io, numSamples);
@@ -219,20 +249,32 @@ void Engine::processAtEngineRate(float* io, int numSamples)
 
     comp.process(io, numSamples);
     // The detector also runs while Comp is off (so engaging never grabs); show only reduction that is applied.
-    if (compActive)
+    if (compActive && !trueDiOnly)
         raise(meters.compGainReductionDb, comp.getBlockMaxGainReductionDb());
 
-    // The capture keeps running under Safe DI, so switching back crossfades into a warm model.
     std::copy(io, io + numSamples, dry.begin());
-    amp.process(io, numSamples);
-    if (captureAmount.isSmoothing() || captureAmount.getTargetValue() < 1.0f)
-        for (int i = 0; i < numSamples; ++i)
-        {
-            // Fully out means the DI alone: 0 * NaN is NaN, so a capture that blew up must not reach the mix.
-            const float amount = captureAmount.getNextValue();
-            io[i] = amount > 0.0f ? dry[(size_t) i] + amount * (io[i] - dry[(size_t) i]) : dry[(size_t) i];
-        }
+    if (captureFullRange)
+    {
+        // Test seam: the capture on the whole signal, as before the split (tests of the slot mechanics use it).
+        amp.process(io, numSamples);
+        std::fill(cleanBypass.begin(), cleanBypass.begin() + numSamples, 0.0f);
+        splitAmount.setTargetValue(safeDi ? 0.0f : 1.0f);
+        if (splitAmount.isSmoothing() || splitAmount.getTargetValue() < 1.0f)
+            for (int i = 0; i < numSamples; ++i)
+            {
+                const float s = splitAmount.getNextValue();
+                io[i] = s > 0.0f ? dry[(size_t) i] + s * (io[i] - dry[(size_t) i]) : dry[(size_t) i];
+            }
+    }
+    else
+    {
+        processSplit(io, numSamples);
+    }
     cab.process(io, numSamples);
+    // The clean band's cab bypass (High band placement) is delayed by the cab's own delay (a cab model trained at
+    // another rate), as the amp band is. It is zero while the split isn't heard, so its tail still comes out.
+    cleanBypassDelay.process(cleanBypass.data(), numSamples, cab.getBlockFade());
+    juce::FloatVectorOperations::add(io, cleanBypass.data(), numSamples);
 
     // Gate: the gains line up with the audio through the slots' (inner resampler) latency.
     const int count = std::min(numSamples, detected.count);
@@ -242,6 +284,22 @@ void Engine::processAtEngineRate(float* io, int numSamples)
     gateApplier.process(io, numSamples, { gateGains.data(), count });
 
     eq.process(io, numSamples);
+
+    // Fully in True DI the processed path isn't heard, so the NaN guard can't see it. A capture (or cab) that broke
+    // meanwhile is quarantined here as the guard would, and the processed path's states are cleared, so nothing
+    // non-finite is left to come back when True DI is released. The output (the dry path) isn't muted.
+    if (trueDiOnly && !isSane(io, numSamples))
+        resetProcessedPath();
+
+    // True DI: the dry path, delayed as the reported latency says, crossfaded in.
+    processTrueDiDelay(numSamples);
+    if (trueDiHeard)
+        for (int i = 0; i < numSamples; ++i)
+        {
+            // Fully in means the dry path alone (a NaN in the processed path must not reach it).
+            const float t = trueDiAmount.getNextValue();
+            io[i] = t >= 1.0f ? trueDry[(size_t) i] : io[i] + t * (trueDry[(size_t) i] - io[i]);
+        }
 
     if (limiterEnabled)
     {
@@ -257,6 +315,93 @@ void Engine::processAtEngineRate(float* io, int numSamples)
     muteGain.process(io, numSamples);
 }
 
+// Runs the split around the amp slot and mixes it into io (the DI path) for the cab, and leaves the clean band's
+// cab bypass in cleanBypass (zero while the split isn't heard) for after the cab.
+void Engine::processSplit(float* io, int numSamples)
+{
+    // The split always runs, with the capture, so loading one or leaving Safe DI crossfades into a warm path. io
+    // itself stays the DI path until the split is mixed in.
+    cab.beginBlock(); // Fizz Auto follows this block's cab
+    split.setCabInPath(cab.isEnabled() && cab.hasActiveModel());
+    split.processPre(io, numSamples);
+    amp.process(split.ampBand(), numSamples);
+    split.processPost(numSamples, amp.getBlockFade());
+    splitAmount.setTargetValue(amp.hasActiveModel() && !safeDi ? 1.0f : 0.0f);
+
+    // Mix. The cab is linear, so with s = split amount and w = Whole rig amount:
+    //   cab((1 - s) DI + s (amp + w clean)) + s (1 - w) clean
+    // is the DI path through the cab at s = 0, the cab on the amp band at w = 0 and after the sum at w = 1, and every
+    // crossfade between them on one cab instance.
+    const bool splitHeard = splitAmount.isSmoothing() || splitAmount.getTargetValue() > 0.0f;
+    if (splitHeard)
+    {
+        const float* clean = split.cleanBand();
+        const float* ampOut = split.ampOut();
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const auto n = (size_t) i;
+            const float s = splitAmount.getNextValue();
+            const float w = wholeRigAmount.getNextValue();
+            // Fully out means the DI alone: 0 * NaN is NaN, so a capture that blew up must not reach the mix.
+            if (s > 0.0f)
+            {
+                io[i] = dry[n] + s * (ampOut[n] + w * clean[n] - dry[n]);
+                cleanBypass[n] = s * (1.0f - w) * clean[n];
+            }
+            else
+            {
+                io[i] = dry[n];
+                cleanBypass[n] = 0.0f;
+            }
+        }
+        raise(meters.lowGlueGainReductionDb, split.getGlueGainReductionDb());
+    }
+    else
+    {
+        wholeRigAmount.skip(numSamples);
+        std::fill(cleanBypass.begin(), cleanBypass.begin() + numSamples, 0.0f);
+        // Not heard (Safe DI, or no capture): a capture that went non-finite (or ran away) must not leave it in the amp
+        // band's filters, to trip the guard (and quarantine a healthy capture) when the split is heard again. The
+        // capture itself stays: if it is still broken when the split returns, the NaN guard quarantines it then.
+        if (!split.isPostCaptureSane(numSamples))
+            split.resetPostCapture();
+    }
+}
+
+// Fully in True DI: what the NaN guard's chain reset does to the processed path (Comp, split, slots, EQ), leaving
+// the dry path, the limiter and the input filters alone.
+void Engine::resetProcessedPath() noexcept
+{
+    comp.reset();
+    const bool ampQuarantined = amp.quarantine();
+    const bool cabQuarantined = cab.quarantine();
+    split.reset();
+    cleanBypassDelay.reset();
+    eq.reset();
+    // Flagged once per broken model, not per block: a runaway outside the slots is reset here every block it lasts.
+    if (ampQuarantined || cabQuarantined)
+        hiddenQuarantines.fetch_add(1, std::memory_order_relaxed);
+}
+
+// True DI's dry path is delayed by the slots' installed instances (ModelSlot::getInstalledDelay(): what
+// getLatencySamples() counts), not by what they play this block, so a bypassed cab or a quarantined model doesn't
+// move it. A change (a load or clear in either slot, or both) crossfades the two taps over the slots' fade, starting
+// in the block the slot takes the new instance (so on an amp swap it matches the slot's own weights); a change that
+// arrives during a fade starts when that fade ends.
+void Engine::processTrueDiDelay(int numSamples) noexcept
+{
+    const double target = amp.getInstalledDelay() + cab.getInstalledDelay();
+    if (!trueDiFade.fading && target != trueDiFade.to)
+        trueDiFade = { trueDiFade.to, target, true, 0, amp.getFadeLength() };
+    trueDiDelay.process(trueDry.data(), numSamples, trueDiFade);
+    if (trueDiFade.fading)
+    {
+        trueDiFade.position += numSamples;
+        if (trueDiFade.position >= trueDiFade.length)
+            trueDiFade = { trueDiFade.to, trueDiFade.to, false, 0, trueDiFade.length };
+    }
+}
+
 void Engine::ChainReset::reset() noexcept
 {
     auto& e = engine;
@@ -265,6 +410,9 @@ void Engine::ChainReset::reset() noexcept
     e.comp.reset();
     e.amp.quarantine();
     e.cab.quarantine();
+    e.split.reset();
+    e.cleanBypassDelay.reset();
+    e.trueDiDelay.reset();
     e.eq.reset();
     e.limiter.reset();
 }

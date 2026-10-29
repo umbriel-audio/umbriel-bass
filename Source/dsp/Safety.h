@@ -83,6 +83,9 @@ public:
     static constexpr double holdSeconds = 0.05, fadeSeconds = 0.01;
     static constexpr float runawayLimit = 1.0e4f; // +80 dBFS: no legitimate signal gets here
 
+    // What the guard lets through: finite and within the runaway limit.
+    static bool isSane(float x) noexcept { return std::abs(x) <= runawayLimit; } // false for NaN too
+
     void prepare(double sampleRate, int /*maxBlockSize*/)
     {
         holdSamples = std::max(1, (int) std::lround(holdSeconds * sampleRate));
@@ -102,7 +105,7 @@ public:
     {
         bool bad = false;
         for (int i = 0; i < numSamples; ++i)
-            bad |= !(std::abs(io[i]) <= runawayLimit); // false for NaN too
+            bad |= !isSane(io[i]);
 
         if (bad)
         {

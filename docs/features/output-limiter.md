@@ -3,7 +3,7 @@ id: output-limiter
 name: Output limiter and safety
 status: shipped
 since: 2026-10-23
-last-verified: 2026-10-23
+last-verified: 2026-10-29
 ---
 
 # Output limiter and safety
@@ -14,7 +14,8 @@ Protects your ears and your speakers. A zero-latency limiter keeps the output at
 by default. If anything in the chain ever produces a broken signal (NaN or infinity, usually a misbehaving
 capture), the output mutes instantly, the capture is reset and comes back by itself, and the panel shows that
 the guard tripped. Sub-bass rumble and DC offset are filtered out before anything else sees them. **Safe DI**
-drops back to your clean DI if a capture or compressor setting sounds wrong.
+drops back to your clean DI if a capture or compressor setting sounds wrong; **True DI** goes further and
+plays your bass with nothing but the input trim, the sub filter and the output safety.
 
 ## Why it's built this way
 
@@ -33,9 +34,20 @@ drops back to your clean DI if a capture or compressor setting sounds wrong.
   limiter, so turning Output above 0 dB raises the ceiling with it.
 - **NaN guard**: always on, mutes for 50 ms, then fades back over 10 ms. "NaN GUARD TRIPPED" shows for 3 s.
 - **Sub HPF**: 20 / 24 / 30 / 35 Hz (default 24). DC block: always on.
-- **Safe DI** (default off): crossfades the capture out over 20 ms and bypasses Comp. The cab, gate, EQ, limiter
+- **Safe DI** (default off): crossfades the capture out over 20 ms and bypasses Comp. With the split amp it
+  crossfades to the full-range DI path. The cab, gate, EQ, limiter
   and NaN guard stay in. Once the capture is fully out it can't reach the output at all, so a capture that breaks
-  while you're in Safe DI doesn't trip the guard.
+  while you're in Safe DI doesn't trip the guard. The split's filters after the capture are cleared meanwhile, so
+  if a healthy capture replaces the broken one, leaving Safe DI plays it without a trip; if the capture is still
+  broken when you leave Safe DI, the guard catches and resets it as usual.
+- **True DI** (default off; Peter, 2026-10-29: "yep, perfect, this is the plan"): crossfades over 20 ms to the
+  signal right after the input trim, calibration, Sub HPF and DC block, bypassing Comp, the split, the capture, the
+  cab, the gate and the EQ. The limiter, NaN guard, Output level and Mute stay. It wins when Safe DI is on too. With
+  a capture or cab that resamples itself loaded, the dry signal is delayed by the same amount (also while the cab is
+  bypassed), so timing stays where the reported latency says; loading, clearing or bypassing them never makes that
+  delay jump (it crossfades over 30 ms). If the capture (or cab) breaks while True DI is fully on, nothing you hear is muted:
+  the bypassed chain is cleared and the capture and cab are quarantined and reset as the guard would do, and the
+  flag shows.
 - A host that sends NaN in the input is cleaned before the engine (non-finite samples become silence).
 
 ## Proof
@@ -67,6 +79,23 @@ drops back to your clean DI if a capture or compressor setting sounds wrong.
 - "No parameter changes the latency (reported, and the measured onset at 48 kHz)": every new control at both
   range ends; a one-sample delay slipped in when the limiter is off is caught (mutation check).
 
+- "True DI = trim, Sub HPF, DC block and limiter only, with Comp, split, capture, cab, gate and EQ strongly
+  colouring": identical to a plain input path (max difference 0.0) while the coloured chain differs by 0.91; same
+  with Safe DI on too. "True DI toggles crossfade without a click or a silent block".
+- "True DI lines up with the reported latency when the capture or the cab resamples itself (44.1 kHz models)":
+  48 and 44.1 kHz hosts, a 44.1 kHz capture, cab, or both: measured = reported within 0.3 samples with True DI on and
+  off (e.g. 66 reported, 66.09 measured with both at 48 kHz). Without the dry-path delay True DI comes out 30-66
+  samples early (mutation check).
+- "NaN while Safe DI hides the split: no NaN left in its filters; a healthy capture plays on release, a broken one
+  is quarantined": no trip, no quarantine and no silent block when a healthy capture replaced the broken one (it
+  plays at its -6.02 dB); the guard trips once and the capture comes back when it was still broken. Without
+  clearing the split's filters the release trips the guard, mutes and quarantines the healthy capture (mutation
+  check).
+- "NaN while True DI hides the processed path: quarantined without a mute, nothing left to come back on release":
+  the dry output keeps playing, the flag counts once, the capture and cab are quarantined and reset, and releasing
+  True DI plays them again (-12.03 dB) with no trip or silent block. Without the hidden-path reset nothing is
+  quarantined and the release trips the guard with a 50 ms mute (mutation check).
+
 ## Listening sign-off
 
 pending
@@ -75,3 +104,9 @@ pending
 
 - 2026-10-23 — Output limiter, NaN guard with model reset, Sub HPF, DC block and Safe DI wired into the plugin
   (`c396a23`).
+- 2026-10-29 — True DI (uncommitted).
+- 2026-10-29 — No NaN left in the bypassed chain under Safe DI or True DI; True DI quarantines a broken capture or
+  cab without muting; True DI timing tested with self-resampling models (uncommitted).
+- 2026-10-29 — True DI no longer clicks when a self-resampling cab or capture is loaded, cleared, bypassed or
+  quarantined (its dry delay follows the loaded models and crossfades), and stays on the reported latency with the
+  cab bypassed; the NaN flag counts only resets that quarantined a model (uncommitted).

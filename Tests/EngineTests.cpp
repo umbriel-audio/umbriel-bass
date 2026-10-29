@@ -30,6 +30,9 @@ constexpr double hostRates[] = { 44100.0, 48000.0, 88200.0, 96000.0, 192000.0 };
 std::unique_ptr<UmbrielProcessor> makeProcessor(double sampleRate, int blockSize)
 {
     auto processor = std::make_unique<UmbrielProcessor>();
+    // These tests probe the capture alone (slot swaps, latency), so it runs full range, as before the split (N11);
+    // SplitTests has the shipped split-path versions of the swap and latency-truth tests.
+    processor->setCaptureFullRangeForTesting(true);
     processor->setRateAndBufferSizeDetails(sampleRate, blockSize);
     processor->prepareToPlay(sampleRate, blockSize);
     return processor;
@@ -337,6 +340,7 @@ public:
             engine::Engine::Parameters transparent;
             transparent.bypassInputFilters = true;
             transparent.limiterEnabled = false;
+            transparent.captureFullRange = true; // the slot alone on the whole signal (N11)
             engine::Engine eng;
             expect(eng.prepare(48000.0, 64, transparent));
             auto& slot = eng.getSlot(SlotId::amp);

@@ -58,6 +58,9 @@ playing keeps playing.
   samples.
 - If the capture file disappears before a Full/Lite switch, the current size keeps playing, the panel says so
   ("Still playing Full: couldn't reload …"), and it retries when the file is back.
+- Every file that loads is also copied into the local model store, so a project finds it after the original moves.
+  A capture or IR a project can't find anywhere leaves its slot missing: the chain keeps playing in DI, and the
+  slot keeps the file's name for a "Locate / Reconnect" placeholder (see [Session recall](session-recall.md)).
 
 ## Proof
 
@@ -98,3 +101,5 @@ pending
   on a failed reload.
 - 2026-10-23 — robust loading: every file checked and test-rendered before it can play; readable errors;
   per-channel PReLU slopes checked; ConvNet captures refused (`c396a23`).
+- 2026-10-29 — loaded files are kept in the local model store; missing files leave a placeholder slot and the
+  chain plays in DI (uncommitted).

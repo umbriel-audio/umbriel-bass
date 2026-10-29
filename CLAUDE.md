@@ -13,9 +13,15 @@ NeuralAmpModelerCore (NAM), including A2 models with Full/Lite sizes. Open sourc
   validates everything in `prepare()`, measures its own latency there, never throws/prints/allocates in `process()`.
 - `Source/IPlugResampler.h` — include shim so the iPlug2-derived Lanczos header builds under JUCE.
 - `Source/engine/` — `Engine` (fixed 48 kHz internal rate behind one boundary resampler pair), `ModelSlot` (atomic mailbox,
-  crossfade, retire queue), the `Block` contract, `AntiAliasFilter`.
+  crossfade, retire queue), the `Block` contract, `AntiAliasFilter`, `SplitPath` (clean/amp bands, True DI).
+- `Source/dsp/`, `Source/analysis/` — DSP blocks (crossover, filters, comp, EQ, gate, limiter) and analysis (tuner,
+  alignment, calibration).
+- `Source/state/` — parameter registry (`ParamIds.h`, snapshot-tested), sessions + migrations, rigs, bass profiles,
+  `ModelStore` (content-addressed local copies of loaded models).
 - `Source/PluginProcessor.*` — host glue (mono sum, parameters → engine), model loading, state.
-- `Source/PluginEditor.*` — UI.
+- `Source/PluginEditor.*`, `Source/ui/` — native JUCE editor: `UiModel` façade, theme tokens, designed main panel,
+  registry-generated Dev panel.
+- `Source/standalone/` — custom Standalone app (device memory, autosave + crash recovery); Standalone target only.
 - `Tests/` — headless JUCE `UnitTest` suite driving the real processor, one class per category (Model, Audio,
   Realtime, State, Shipped; `UmbrielBassTests <category>` runs one); `AllocationTracker` for real-time safety;
   `UmbrielBassBench` (CPU benchmark, not a gate: `./build.ps1 -Bench`).
@@ -42,13 +48,13 @@ Don't skip, weaken or delete tests to get green. A gate failing for an unrelated
 | Invariant | Enforced by | Proven by |
 |---|---|---|
 | No heap allocation or free on the audio thread | Models fully prepared off-thread; swaps only move pointers (per-slot `std::atomic` mailbox); old instances go to a fixed-capacity lock-free retire queue that the message thread reaps; queue full → the slot holds the pointer and retries | "Audio thread does not allocate" + Engine swap tests, "Retire queue full" (Debug catches malloc too); tracker self-test proves it can fail |
-| Audio thread never blocks or drops audio on a swap | Swaps are lock-free and crossfaded (30 ms, both instances running); the only try-lock guards `prepareToPlay` against a misbehaving host | "Swaps crossfade: no click, no silent block", "Swaps from another thread never silence the output" + code review |
+| Audio thread never blocks or drops audio on a swap | Swaps are lock-free and crossfaded (30 ms, both instances running); the only try-lock guards `prepareToPlay` against a misbehaving host | "Swaps crossfade: no click, no silent block", "Swaps from another thread never silence the output" (capture full-range via a test seam) and their shipped split-path twins "Split path: capture swaps crossfade…", "Split path: swaps from another thread…" + code review |
 | No `Reset`/`prepare`/`SetSlimmableSize` on the audio thread | Quality changes go through `syncQualityToModel()` on a timer, which builds a fresh instance at the other size and crossfades to it (the live instance is never touched); loads run on the message thread | Code review + allocation test |
 | Arbitrary host block sizes are safe | `processBlock` chunks to the prepared block size | "irregular and oversized host blocks" + bit-identical chunking tests |
 | The shipped binary behaves like the tested code | Format targets link NAM objects directly | "Shipped VST3" test hosts `Umbriel Bass.vst3`, restores a session, compares audio |
 | Host rate ≠ model rate still sounds right | `Engine` runs at 48 kHz behind one boundary resampler pair (bypassed at 48 kHz) with an anti-alias FIR wherever decimation could fold into the 0–20 kHz band; only a non-48 kHz model resamples itself (`NamModel`) | "Resamples at 44.1 kHz" test + "Boundary downsampling doesn't alias" |
 | Reported latency is constant per host rate (PDC) | Depends only on (host rate, engine rate), set in `prepareToPlay`; only a model trained at another rate adds its own resampler delay | "Latency is known at prepareToPlay and doesn't change…" + "Latency truth" tests |
-| Reported latency is the real delay | `RealtimeResampler` measures its delay in `prepare()`; the processor reports it | "Latency truth" tests: 5 host rates × 5 block sizes, ±1 sample, mutation-checked |
+| Reported latency is the real delay | `RealtimeResampler` measures its delay in `prepare()`; the processor reports it | "Latency truth" tests: 5 host rates × 5 block sizes, ±1 sample, mutation-checked; on the split path "Latency: unchanged by every split parameter…" and "True DI lines up with the reported latency…" |
 
 Anything touching `processBlock`, `Engine`/`ModelSlot`, `NamModel::process`, or model swapping is high risk: add or extend a test for it.
 Tests must fail when their precondition is missing (e.g. a model didn't load); a test that passes with nothing

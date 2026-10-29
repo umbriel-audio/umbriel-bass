@@ -42,3 +42,17 @@ outputMute v2 bool "Mute" range=[0.000, 1.000] step=1.000 default=0.000 unit=""
 tunerMute v2 bool "Tuner Mute" range=[0.000, 1.000] step=1.000 default=0.000 unit=""
 tunerReference v2 float "Tuner Reference A4" range=[400.000, 480.000] step=0.100 default=440.000 unit="Hz"
 safeDi v2 bool "Safe DI" range=[0.000, 1.000] step=1.000 default=0.000 unit=""
+# N11 (split amp, True DI): appended with version hint 3. Clean/Amp level <= -36.95 dB is -inf; manual Fizz at 20 kHz is off.
+splitFreq v3 float "Split" range=[50.000, 1000.000] step=1.000 default=150.000 unit="Hz" skew=0.408
+splitSlope v3 choice "Split Slope" range=[0.000, 1.000] step=1.000 default=1.000 unit="" choices="LR2|LR4"
+splitOverlap v3 float "Split Overlap" range=[-1.000, 1.000] step=0.010 default=0.000 unit="oct"
+cleanLevel v3 float "Clean Level" range=[-37.000, 12.000] step=0.100 default=0.000 unit="dB"
+ampLevel v3 float "Amp Level" range=[-37.000, 12.000] step=0.100 default=0.000 unit="dB"
+lowGlue v3 float "Low Glue" range=[0.000, 100.000] step=1.000 default=30.000 unit="%"
+drive v3 float "Drive" range=[-24.000, 24.000] step=0.100 default=0.000 unit="dB"
+grunt v3 float "Grunt" range=[-6.000, 9.000] step=0.100 default=0.000 unit="dB"
+attack v3 float "Attack" range=[-6.000, 9.000] step=0.100 default=0.000 unit="dB"
+cabPlacement v3 choice "Cab Placement" range=[0.000, 1.000] step=1.000 default=0.000 unit="" choices="High band|Whole rig"
+fizzAuto v3 bool "Fizz Auto" range=[0.000, 1.000] step=1.000 default=1.000 unit=""
+fizzFreq v3 float "Fizz" range=[2000.000, 20000.000] step=1.000 default=5500.000 unit="Hz" skew=0.486
+trueDi v3 bool "True DI" range=[0.000, 1.000] step=1.000 default=0.000 unit=""

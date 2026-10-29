@@ -1,0 +1,319 @@
+// SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "MainPanel.h"
+
+namespace umbriel::ui
+{
+namespace
+{
+using Shape = BoundControl::Shape;
+namespace pid = umbriel::params;
+constexpr int margin = 12, drawerHeight = layout::titleHeight + layout::cellHeight + layout::padding;
+} // namespace
+
+// ---- HeroDisplay ---------------------------------------------------------------------------------------------
+HeroDisplay::HeroDisplay()
+{
+    setTitle("Hero display");
+    setDescription("Tuner readout; the sonar low-end display arrives in a later build");
+    setInterceptsMouseClicks(false, false);
+}
+
+void HeroDisplay::setTuner(const umbriel::analysis::TunerReading& reading)
+{
+    juce::String text = "--";
+    if (reading.hasNote)
+        text = juce::String(reading.noteName) + juce::String(reading.octave) + "   "
+               + (reading.cents >= 0.0 ? "+" : "") + juce::String(reading.cents, 1) + " c   "
+               + juce::String(reading.hz, 2) + " Hz";
+    if (text == tunerText)
+        return;
+    tunerText = text;
+    repaint();
+}
+
+void HeroDisplay::paint(juce::Graphics& g)
+{
+    const auto area = getLocalBounds().toFloat().reduced(0.5f);
+    g.setColour(tokenColour(*this, Token::surfaceSunken));
+    g.fillRoundedRectangle(area, cornerRadius);
+    g.setColour(tokenColour(*this, Token::outline));
+    g.drawRoundedRectangle(area, cornerRadius, 1.0f);
+
+    auto inner = getLocalBounds().reduced(16);
+    g.setColour(tokenColour(*this, Token::inkMuted));
+    g.setFont(juce::FontOptions(13.0f));
+    g.drawText("Sonar display: coming in a later build", inner.removeFromBottom(20), juce::Justification::centred);
+    g.drawText("TUNER", inner.removeFromTop(18), juce::Justification::centredLeft);
+    g.setColour(tokenColour(*this, Token::ink));
+    g.setFont(juce::FontOptions(30.0f).withStyle("Bold"));
+    g.drawText(tunerText, inner, juce::Justification::centred);
+}
+
+// ---- MainPanel -----------------------------------------------------------------------------------------------
+MainPanel::MainPanel(UiModel& m) : model(m), loader(m)
+{
+    // Input: trim + meter, Calibrate (placeholder until calibration is wired in).
+    inputModule.setColumns(2);
+    add(inputModule, pid::input, "Trim");
+    inputMeterCell.addAndMakeVisible(inputMeter);
+    inputMeterCell.layout = [this](juce::Rectangle<int> r) { inputMeter.setBounds(r.withSizeKeepingCentre(14, r.getHeight() - 12)); };
+    inputModule.addCell(inputMeterCell);
+    calibrateButton.setEnabled(false);
+    calibrateButton.setTooltip("Calibrate: coming in a later build");
+    calibrateCell.addAndMakeVisible(calibrateButton);
+    calibrateCell.layout = [this](juce::Rectangle<int> r) { calibrateButton.setBounds(r.withSizeKeepingCentre(r.getWidth() - 12, 28)); };
+    inputModule.addCell(calibrateCell, 2);
+
+    // Output: level + meter with limiter / gate / NaN lamps, gate on, mute, Safe DI, True DI.
+    add(outputModule, pid::output, "Output");
+    outputMeterCell.addAndMakeVisible(outputMeter);
+    outputMeterCell.addAndMakeVisible(limiterLamp);
+    outputMeterCell.addAndMakeVisible(gateLamp);
+    outputMeterCell.addAndMakeVisible(nanLamp);
+    outputMeterCell.layout = [this](juce::Rectangle<int> r)
+    {
+        r = r.reduced(4);
+        outputMeter.setBounds(r.removeFromLeft(12));
+        r.removeFromLeft(6);
+        const int third = r.getHeight() / 3;
+        for (auto* lamp : { &limiterLamp, &gateLamp, &nanLamp })
+            lamp->setBounds(r.removeFromTop(third).withSizeKeepingCentre(r.getWidth(), 18));
+    };
+    outputModule.addCell(outputMeterCell);
+    add(outputModule, pid::gateOn, "Gate");
+    add(outputModule, pid::outputMute, "Mute");
+    add(outputModule, pid::safeDi, "Safe DI");
+    add(outputModule, ids::trueDi, "True DI", Shape::toggle);
+
+    // Comp: On, Amount, Style, Mix, Low Guard, GR meter.
+    add(compModule, pid::compOn, "Comp");
+    add(compModule, pid::compAmount, "Amount");
+    add(compModule, pid::compStyle, "Style");
+    add(compModule, pid::compMix, "Mix");
+    add(compModule, pid::compLowGuard, "Low Guard");
+    grLabel.setJustificationType(juce::Justification::centred);
+    grLabel.setFont(juce::FontOptions(12.0f));
+    grLabel.setText("GR 0.0 dB", juce::dontSendNotification);
+    compGrCell.addAndMakeVisible(grLabel);
+    compGrCell.addAndMakeVisible(grMeter);
+    compGrCell.layout = [this](juce::Rectangle<int> r)
+    {
+        r = r.reduced(4);
+        grLabel.setBounds(r.removeFromTop(18));
+        grMeter.setBounds(r.withSizeKeepingCentre(r.getWidth(), 10));
+    };
+    compModule.addCell(compGrCell);
+
+    // Split: Mode and Blend are the next batch's parameters; the Phase chip arrives with alignment.
+    add(splitModule, ids::mode, "Mode", Shape::choice);
+    add(splitModule, ids::splitFreq, "Split");
+    add(splitModule, ids::blend, "Blend");
+    add(splitModule, ids::drive, "Drive");
+    add(splitModule, ids::lowGlue, "Low Glue");
+    phaseChip.setEnabled(false);
+    phaseChip.setTooltip("Phase alignment status: coming with the split amp");
+    phaseCell.addAndMakeVisible(phaseChip);
+    phaseCell.layout = [this](juce::Rectangle<int> r) { phaseChip.setBounds(r.withSizeKeepingCentre(r.getWidth() - 12, 28)); };
+    splitModule.addCell(phaseCell);
+
+    // Amp: capture slot, cab slot + IR on/off.
+    ampModule.addCell(captureSlot, 4);
+    ampModule.addCell(cabSlot, 3);
+    add(ampModule, pid::irEnabled, "Cab IR");
+    for (auto slot : { UiModel::Slot::model, UiModel::Slot::ir })
+    {
+        auto& view = getSlotView(slot);
+        view.getLoadButton().onClick = [this, slot] { loader.choose(slot, [this] { refresh(true); }); };
+        view.getClearButton().onClick = [this, slot]
+        {
+            model.clear(slot);
+            refresh(true);
+        };
+    }
+
+    // EQ: Bass, Low-mid + freq, High-mid + freq, Treble (and on/off).
+    add(eqModule, pid::eqOn, "EQ");
+    add(eqModule, pid::eqBass, "Bass");
+    add(eqModule, pid::eqLowMid, "Low-mid");
+    add(eqModule, pid::eqLowMidFreq, "LM freq");
+    add(eqModule, pid::eqTreble, "Treble");
+    add(eqModule, pid::eqHighMid, "High-mid");
+    add(eqModule, pid::eqHighMidFreq, "HM freq");
+
+    // Advanced drawers, one open at a time.
+    addDrawer(inputModule, "Advanced", "Input advanced", { { pid::subHpf, "Sub HPF", Shape::choice } });
+    addDrawer(compModule, "Advanced", "Comp advanced",
+              { { pid::compLowGuardHz, "Guard freq", Shape::knob },
+                { pid::compRatio, "Ratio", Shape::knob },
+                { pid::compKnee, "Knee", Shape::knob },
+                { pid::compAttack, "Attack", Shape::knob },
+                { pid::compRelease, "Release", Shape::knob },
+                { pid::compAutoRelease, "Auto release", Shape::toggle },
+                { pid::compScListen, "SC listen", Shape::toggle },
+                { pid::compAutoGain, "Auto gain", Shape::toggle },
+                { pid::compOutput, "Output", Shape::knob } });
+    addDrawer(splitModule, "Advanced", "Split advanced",
+              { { ids::splitSlope, "Slope", Shape::choice },
+                { ids::splitOverlap, "Overlap", Shape::knob },
+                { ids::cleanLevel, "Clean level", Shape::knob },
+                { ids::ampLevel, "Amp level", Shape::knob },
+                { ids::grunt, "Grunt", Shape::knob },
+                { ids::attack, "Attack", Shape::knob },
+                { ids::cabPlacement, "Cab on", Shape::choice },
+                { ids::fizzAuto, "Fizz auto", Shape::toggle },
+                { ids::fizzFreq, "Fizz", Shape::knob } });
+    addDrawer(ampModule, "Advanced", "Amp advanced", { { pid::normalize, "Level match", Shape::toggle } });
+    addDrawer(eqModule, "Advanced", "EQ advanced",
+              { { pid::eqBassFreq, "Bass freq", Shape::choice },
+                { pid::eqLowMidQ, "LM Q", Shape::knob },
+                { pid::eqHighMidQ, "HM Q", Shape::knob } });
+    addDrawer(outputModule, "Gate", "Gate advanced",
+              { { pid::gateThreshold, "Threshold", Shape::knob },
+                { pid::gateHysteresis, "Hysteresis", Shape::knob },
+                { pid::gateRelease, "Release", Shape::knob },
+                { pid::gateRange, "Range", Shape::knob } });
+    addDrawer(outputModule, "Advanced", "Output advanced",
+              { { pid::limiterOn, "Limiter", Shape::toggle },
+                { pid::tunerMute, "Tuner mute", Shape::toggle },
+                { pid::tunerReference, "Tuner A4", Shape::knob } });
+
+    // Style only picks the detector law; this writes the style's settings into the advanced Comp controls.
+    styleDefaults.setTooltip("Set ratio, knee, attack and release to the selected Style's defaults");
+    styleDefaults.onClick = [this] { model.applyCompStyleDefaults(); };
+    for (auto& drawer : drawers)
+        if (drawer->panel->getTitleText() == "Comp advanced")
+            drawer->panel->addHeaderButton(styleDefaults);
+
+    for (auto* module : { &inputModule, &outputModule, &compModule, &splitModule, &ampModule, &eqModule })
+        addAndMakeVisible(*module);
+    addAndMakeVisible(hero);
+
+    setSize(preferredWidth, preferredHeight);
+    refresh(true);
+}
+
+MainPanel::~MainPanel() = default;
+
+BoundControl& MainPanel::add(ModulePanel& module, const char* id, const juce::String& label, Shape placeholderShape)
+{
+    controls.push_back(std::make_unique<BoundControl>(model, id, label, placeholderShape));
+    module.addCell(*controls.back());
+    return *controls.back();
+}
+
+MainPanel::Drawer& MainPanel::addDrawer(ModulePanel& owner, const juce::String& buttonText, const juce::String& title,
+                                        std::initializer_list<std::tuple<const char*, const char*, Shape>> items)
+{
+    auto drawer = std::make_unique<Drawer>();
+    drawer->buttonText = buttonText;
+    drawer->panel = std::make_unique<ModulePanel>(title, (int) items.size());
+    for (const auto& [id, label, shape] : items)
+    {
+        drawer->ids.add(id);
+        add(*drawer->panel, id, label, shape);
+    }
+    drawer->button = std::make_unique<juce::TextButton>(buttonText);
+    drawer->button->setClickingTogglesState(false);
+    drawer->button->setTooltip(title);
+    const int index = (int) drawers.size();
+    drawer->button->onClick = [this, index] { toggleDrawer(index); };
+    owner.addHeaderButton(*drawer->button);
+    addChildComponent(*drawer->panel);
+    drawers.push_back(std::move(drawer));
+    return *drawers.back();
+}
+
+void MainPanel::toggleDrawer(int index)
+{
+    openDrawer = openDrawer == index ? -1 : index;
+    for (int i = 0; i < (int) drawers.size(); ++i)
+    {
+        drawers[(size_t) i]->panel->setVisible(i == openDrawer);
+        drawers[(size_t) i]->button->setToggleState(i == openDrawer, juce::dontSendNotification);
+    }
+    repaint();
+}
+
+juce::String MainPanel::getDrawerTitle(int index) const
+{
+    return juce::isPositiveAndBelow(index, (int) drawers.size()) ? drawers[(size_t) index]->panel->getTitleText()
+                                                                   : juce::String();
+}
+
+std::vector<BoundControl*> MainPanel::getControls() const
+{
+    std::vector<BoundControl*> result;
+    for (const auto& control : controls)
+        result.push_back(control.get());
+    return result;
+}
+
+BoundControl* MainPanel::findControl(const juce::String& id) const
+{
+    for (const auto& control : controls)
+        if (control->getParameterId() == id)
+            return control.get();
+    return nullptr;
+}
+
+void MainPanel::refresh(bool slow)
+{
+    const auto& r = model.getReadings();
+    inputMeter.setLevel(MeterBar::fromDb(r.inputDb));
+    outputMeter.setLevel(MeterBar::fromDb(r.outputDb));
+    grMeter.setLevel(std::abs(r.compGainReductionDb) / 20.0f);
+    grLabel.setText("GR " + juce::String(std::abs(r.compGainReductionDb), 1) + " dB", juce::dontSendNotification);
+    limiterLamp.setOn(std::abs(r.limiterReductionDb) > 0.05f);
+    gateLamp.setOn(r.gateOpen);
+    nanLamp.setOn(r.nanFlag);
+    nanLamp.setCaption(r.nanFlag ? "NaN: capture reset" : "NaN guard");
+    hero.setTuner(r.tuner);
+
+    if (!slow)
+        return;
+    captureSlot.update(model.getSlotInfo(UiModel::Slot::model));
+    cabSlot.update(model.getSlotInfo(UiModel::Slot::ir));
+    for (auto& drawer : drawers)
+        drawer->button->setButtonText(drawerButtonText(model, drawer->buttonText, drawer->ids));
+}
+
+void MainPanel::paint(juce::Graphics& g)
+{
+    if (openDrawer < 0)
+    {
+        g.setColour(tokenColour(*this, Token::inkMuted));
+        g.setFont(juce::FontOptions(13.0f));
+        g.drawText("Advanced: open a module's drawer from its title bar. A dot means a setting in it is changed.",
+                   getLocalBounds().reduced(margin).removeFromBottom(drawerHeight), juce::Justification::centred);
+    }
+}
+
+void MainPanel::resized()
+{
+    auto area = getLocalBounds().reduced(margin);
+    const int rowHeight = compModule.preferredHeight();
+
+    auto rowA = area.removeFromTop(rowHeight);
+    inputModule.setBounds(rowA.removeFromLeft(inputModule.preferredWidth()));
+    rowA.removeFromLeft(layout::gap);
+    outputModule.setBounds(rowA.removeFromRight(outputModule.preferredWidth()));
+    rowA.removeFromRight(layout::gap);
+    hero.setBounds(rowA);
+
+    area.removeFromTop(layout::gap);
+    auto rowB = area.removeFromTop(rowHeight);
+    for (auto* module : { &compModule, &splitModule, &ampModule, &eqModule })
+    {
+        module->setBounds(rowB.removeFromLeft(module->preferredWidth()));
+        rowB.removeFromLeft(layout::gap);
+    }
+
+    area.removeFromTop(layout::gap);
+    const auto drawerArea = area.removeFromTop(drawerHeight);
+    for (auto& drawer : drawers)
+        drawer->panel->setBounds(drawerArea.withWidth(juce::jmin(drawerArea.getWidth(),
+                                                                 drawer->panel->preferredWidth() + 120)));
+}
+} // namespace umbriel::ui

@@ -39,6 +39,7 @@ void ModelSlot::prepare(const EngineSpec& spec)
             delete quarantined;
     }
     activeSilenced = false;
+    blockBegun = false;
     fading = false;
     fadingFlag = false;
     holdingFlag = false;
@@ -66,12 +67,22 @@ void ModelSlot::prepare(const EngineSpec& spec)
             active = nullptr;
         }
     }
+    installedDelay = delayOf(active);
+    blockFade = { 0.0, installedDelay, false, 0, fadeLength };
 }
 
 void ModelSlot::reset()
 {
     if (fading)
         endFade();
+}
+
+double ModelSlot::delayOf(const SlotInstance* instance)
+{
+    if (instance == nullptr || instance->model == nullptr)
+        return 0.0;
+    const auto* resampler = instance->model->getResampler();
+    return resampler != nullptr ? resampler->getMeasuredDelay() : 0.0;
 }
 
 int ModelSlot::latencySamples() const
@@ -102,6 +113,7 @@ void ModelSlot::pickUp()
         activeSilenced = false;
     }
     active = next;
+    installedDelay = delayOf(next); // kept through bypass and quarantine, like the reported latency
     fading = true;
     fadePosition = 0;
     fadingFlag.store(true, std::memory_order_relaxed);
@@ -121,12 +133,12 @@ void ModelSlot::endFade()
     holdingFlag.store(held != nullptr, std::memory_order_relaxed);
 }
 
-void ModelSlot::quarantine() noexcept
+bool ModelSlot::quarantine() noexcept
 {
     if (fading)
         endFade(); // the outgoing instance retires as usual (it may be poisoned too; it was leaving anyway)
     if (active == nullptr || active->model == nullptr || activeSilenced)
-        return;
+        return false;
 
     SlotInstance* expected = nullptr;
     if (poisoned.compare_exchange_strong(expected, active, std::memory_order_acq_rel))
@@ -134,6 +146,7 @@ void ModelSlot::quarantine() noexcept
     else
         activeSilenced = true;
     quarantines.fetch_add(1, std::memory_order_relaxed);
+    return true;
 }
 
 void ModelSlot::render(const SlotInstance* instance, const float* input, float* output, int numSamples)
@@ -153,6 +166,21 @@ void ModelSlot::render(const SlotInstance* instance, const float* input, float* 
 
 void ModelSlot::process(float* io, int numSamples)
 {
+    beginBlock();
+    blockBegun = false;
+
+    for (int i = 0; i < numSamples; ++i)
+        amounts[(size_t) i] = gainAmount.getNextValue();
+
+    processBlock(io, numSamples);
+}
+
+void ModelSlot::beginBlock()
+{
+    if (blockBegun)
+        return;
+    blockBegun = true;
+
     // A model silenced while the poisoned mailbox was full goes there as soon as it's free, so it gets reset too.
     if (activeSilenced)
     {
@@ -170,25 +198,28 @@ void ModelSlot::process(float* io, int numSamples)
     }
     if (!fading && held == nullptr)
         pickUp();
+}
 
-    for (int i = 0; i < numSamples; ++i)
-        amounts[(size_t) i] = gainAmount.getNextValue();
-
+void ModelSlot::processBlock(float* io, int numSamples)
+{
     if (!enabled)
     {
         // Bypassed: nothing to fade between, so a swap completes at once.
         if (fading)
             endFade();
+        blockFade = { 0.0, 0.0, false, 0, fadeLength };
         return;
     }
 
     if (!fading)
     {
+        blockFade = { 0.0, activeSilenced ? 0.0 : delayOf(active), false, 0, fadeLength };
         if (!activeSilenced)
             render(active, io, io, numSamples);
         return;
     }
 
+    blockFade = { delayOf(outgoing), delayOf(active), true, fadePosition, fadeLength };
     // Both instances run on the same input; raised-cosine weights sum to one.
     std::copy(io, io + numSamples, dry.begin());
     render(active, dry.data(), io, numSamples);

@@ -79,14 +79,38 @@ inline constexpr const char* tunerMute = "tunerMute";
 inline constexpr const char* tunerReference = "tunerReference";
 inline constexpr const char* safeDi = "safeDi";
 
+// Split amp and True DI (N11, version hint 3; 15 §4.3, §4.4, §4.10). "mode" and "blend" are reserved for N11b.
+inline constexpr const char* splitFreq = "splitFreq";
+inline constexpr const char* splitSlope = "splitSlope";
+inline constexpr const char* splitOverlap = "splitOverlap";
+inline constexpr const char* cleanLevel = "cleanLevel";
+inline constexpr const char* ampLevel = "ampLevel";
+inline constexpr const char* lowGlue = "lowGlue";
+inline constexpr const char* drive = "drive";
+inline constexpr const char* grunt = "grunt";
+inline constexpr const char* attack = "attack";
+inline constexpr const char* cabPlacement = "cabPlacement";
+inline constexpr const char* fizzAuto = "fizzAuto";
+inline constexpr const char* fizzFreq = "fizzFreq";
+inline constexpr const char* trueDi = "trueDi";
+
 inline constexpr int qualityFull = 0;
 // Sub HPF choices, in Hz.
 inline constexpr std::array<float, 4> subHpfHz { 20.0f, 24.0f, 30.0f, 35.0f };
 // compRatio at or above this is infinity ("Limit"); the range ends at 21.
 inline constexpr float compRatioInfinity = 20.95f;
+// Clean / Amp level at or below this is -inf (silent); the range ends at -37 dB, so -36..+12 dB plus -inf.
+inline constexpr float bandLevelMinusInfinity = -36.95f;
+// Manual Fizz at or above this is off (the range ends at 20 kHz); Fizz Auto ignores fizzFreq.
+inline constexpr float fizzOffHz = 20000.0f;
+
+inline float bandLevelGain(float db)
+{
+    return db <= bandLevelMinusInfinity ? 0.0f : std::pow(10.0f, db / 20.0f);
+}
 
 // Append only.
-inline constexpr std::array<Spec, 40> registry { {
+inline constexpr std::array<Spec, 53> registry { {
     { input, 1, "Input", Kind::floating, -24.0f, 24.0f, 0.1f, 0.0f, "dB", "" },
     { output, 1, "Output", Kind::floating, -40.0f, 12.0f, 0.1f, 0.0f, "dB", "" },
     { normalize, 1, "Normalize", Kind::boolean, 0.0f, 1.0f, 1.0f, 1.0f, "", "" },
@@ -128,6 +152,20 @@ inline constexpr std::array<Spec, 40> registry { {
     { tunerMute, 2, "Tuner Mute", Kind::boolean, 0.0f, 1.0f, 1.0f, 0.0f, "", "" },
     { tunerReference, 2, "Tuner Reference A4", Kind::floating, 400.0f, 480.0f, 0.1f, 440.0f, "Hz", "" },
     { safeDi, 2, "Safe DI", Kind::boolean, 0.0f, 1.0f, 1.0f, 0.0f, "", "" },
+    // ---- N11: split amp and True DI (15 §4.3, §4.4, §4.10; defaults §6) ----
+    { splitFreq, 3, "Split", Kind::floating, 50.0f, 1000.0f, 1.0f, 150.0f, "Hz", "", 0.408f },
+    { splitSlope, 3, "Split Slope", Kind::choice, 0.0f, 1.0f, 1.0f, 1.0f, "", "LR2|LR4" },
+    { splitOverlap, 3, "Split Overlap", Kind::floating, -1.0f, 1.0f, 0.01f, 0.0f, "oct", "" },
+    { cleanLevel, 3, "Clean Level", Kind::floating, -37.0f, 12.0f, 0.1f, 0.0f, "dB", "" },
+    { ampLevel, 3, "Amp Level", Kind::floating, -37.0f, 12.0f, 0.1f, 0.0f, "dB", "" },
+    { lowGlue, 3, "Low Glue", Kind::floating, 0.0f, 100.0f, 1.0f, 30.0f, "%", "" },
+    { drive, 3, "Drive", Kind::floating, -24.0f, 24.0f, 0.1f, 0.0f, "dB", "" },
+    { grunt, 3, "Grunt", Kind::floating, -6.0f, 9.0f, 0.1f, 0.0f, "dB", "" },
+    { attack, 3, "Attack", Kind::floating, -6.0f, 9.0f, 0.1f, 0.0f, "dB", "" },
+    { cabPlacement, 3, "Cab Placement", Kind::choice, 0.0f, 1.0f, 1.0f, 0.0f, "", "High band|Whole rig" },
+    { fizzAuto, 3, "Fizz Auto", Kind::boolean, 0.0f, 1.0f, 1.0f, 1.0f, "", "" },
+    { fizzFreq, 3, "Fizz", Kind::floating, 2000.0f, 20000.0f, 1.0f, 5500.0f, "Hz", "", 0.486f },
+    { trueDi, 3, "True DI", Kind::boolean, 0.0f, 1.0f, 1.0f, 0.0f, "", "" },
 } };
 
 // Registry index of an ID, or -1. Constexpr, so lookups by ID compile to constants.

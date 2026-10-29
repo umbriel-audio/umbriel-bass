@@ -10,23 +10,23 @@ the plugin) · **planned** (1.0 scope, no file yet).
 ## Rig
 
 - [Amp and cab](amp-and-cab.md) — load a NAM capture and a cab IR; A2 Full/Lite; click-free swaps; level matching; damaged files rejected with a plain reason — shipped
-- Split amp — clean low band under any capture, 4 modes, auto phase-match, sum-health display — planned
+- [Split amp](split-amp.md) — clean low band under any capture: crossover, Low Glue, Grunt/Attack, Drive, cab placement, Fizz; modes, auto phase-match and the display still to come — building
 - Phase alignment — measures the capture and fits the correction so the clean and amp bands add without a notch; built and tested, not yet wired into the plugin — building
-- Cab placement — cab on the high band only or on the whole rig — planned
+- Cab placement — cab on the high band only or on the whole rig; part of the [split amp](split-amp.md) — building
 - Rigs — saved and curated starting points that reference captures, never bundle them — planned
 - TONE3000 browse — optional in-app capture browser — planned
 
 ## Dynamics
 
 - [Comp](comp.md) — a bass compressor before the amp (Smooth/Punch/Clean), off in a fresh instance — shipped
-- Low Glue — a glue compressor on the split's clean low band; built and tested, waits for the split amp — building
+- Low Glue — a glue compressor on the split's clean low band; in the [split amp](split-amp.md) — building
 - [Gate and tuner](gate-and-tuner.md) — noise gate that closes the whole sound together, without chatter on low notes; tuner down to drop A, with mute — shipped
-- [Output limiter and safety](output-limiter.md) — zero-latency limiter at -1 dBFS (on by default), NaN guard with capture reset, sub filter, Safe DI — shipped
+- [Output limiter and safety](output-limiter.md) — zero-latency limiter at -1 dBFS (on by default), NaN guard with capture reset, sub filter, Safe DI, True DI — shipped
 
 ## Tone
 
 - [Bass EQ](bass-eq.md) — post-amp, preamp-style 4-band EQ (Bass, Low-mid, High-mid, Treble) — shipped
-- Grunt / Attack — low and high shelves into the amp capture — planned
+- Grunt / Attack — low and high shelves into the amp capture; in the [split amp](split-amp.md) — building
 - Translate — harmonics that make the low end audible on small speakers, with a phone preview — planned
 - Envelope filter — 4 Sounds, before the split — planned
 
@@ -36,12 +36,14 @@ the plugin) · **planned** (1.0 scope, no file yet).
 
 ## Platform
 
+- [Editor](editor.md) — designed main panel (Input, hero display, Comp, Split, Amp, EQ, Output, Advanced drawers), light/dark themes, a Dev panel with every parameter one click away; hero display and split UI come later — building
 - [Formats, CPU and ASIO](formats-and-platform.md) — VST3, CLAP and standalone on Windows, ASIO, AVX2 requirement, CPU cost — shipped
+- [Standalone practice rig](standalone.md) — remembers your interface (with a notice if it's missing), autosave and crash recovery, one-click Safe DI and Tuner Mute — shipped
 - DSP block library — internal building blocks (crossover, filters, limiter) for the features above; not user-facing — building
 - UI technology spike — a separate, never-shipped test plugin comparing a WebView editor with a native one; not user-facing; results in [ui-spike-results.md](../ui-spike-results.md) — building
 
 ## Trust
 
 - [Latency and sample rates](latency-and-sample-rates.md) — truthful latency, fixed 48 kHz engine, no aliasing at high host rates — shipped
-- [Session recall](session-recall.md) — sessions reopen exactly; missing files keep their reference — shipped
+- [Session recall](session-recall.md) — sessions reopen exactly; a local model store finds moved files; missing files keep their reference and the editor offers Locate… (Reconnect is in the API, its button comes later); opt-in embedding of your own files — shipped
 - [Real-time safety](realtime-safety.md) — no dropouts from memory or locking on the audio thread, proven in CI — shipped

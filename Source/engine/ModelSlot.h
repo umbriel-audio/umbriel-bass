@@ -10,6 +10,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 
 #include "../NamModel.h"
+#include "../dsp/MatchedDelay.h"
 #include "Block.h"
 #include "RetireQueue.h"
 
@@ -45,6 +46,9 @@ public:
     void prepare(const EngineSpec& spec);
     void process(float* io, int numSamples);
     void reset(); // finishes any crossfade at once
+    // Audio thread, optional: does the start-of-block work of process() (retiring, taking a posted instance) early,
+    // so the engine can see this block's occupant (hasActiveModel()) before process() runs. process() then skips it.
+    void beginBlock();
     int latencySamples() const;
 
     // Message thread. Replaces a pending instance the audio thread hasn't picked up yet (deleting it here).
@@ -56,16 +60,29 @@ public:
     // one-deep "poisoned" mailbox for the message thread to reset and re-post (takePoisoned()), and the slot passes
     // audio through meanwhile. If that mailbox is still full, the model stays installed but silent (passthrough)
     // and moves there once it is free (a swap before then retires it rather than fading from it). A running fade
-    // finishes at once.
-    void quarantine() noexcept;
+    // finishes at once. Returns whether a playing model was quarantined (false: nothing was playing).
+    bool quarantine() noexcept;
     // Message thread: the instance quarantine() handed over, or null. The caller owns it.
     SlotInstance* takePoisoned() noexcept { return poisoned.exchange(nullptr, std::memory_order_acq_rel); }
     int getQuarantineCount() const { return quarantines.load(std::memory_order_relaxed); }
 
     // Audio thread, before process().
     void setEnabled(bool shouldBeEnabled) { enabled = shouldBeEnabled; }
+    bool isEnabled() const { return enabled; }
     void setGainAmount(float target) { gainAmount.setTargetValue(target); }
     void snapGainAmount(float value) { gainAmount.setCurrentAndTargetValue(value); }
+
+    // Audio thread, after process(): what this block did, so a parallel path (the split's clean band) can follow
+    // it. The delays are the instances' own delays in engine-rate samples (a model trained at another rate runs an
+    // inner resampler; fractional), 0 for passthrough; the fade uses the slot's raised-cosine law
+    // (dsp::MatchedDelay::weight). With the slot bypassed the delay is 0.
+    const umbriel::dsp::MatchedDelay::Fade& getBlockFade() const { return blockFade; }
+    // Audio thread: a model is installed and playing (not passthrough, not quarantined). Valid after process().
+    bool hasActiveModel() const { return active != nullptr && active->model != nullptr && !activeSilenced; }
+    // Audio thread: the delay (engine-rate samples) of the instance installed last, whether it plays, is bypassed
+    // or is quarantined; it changes only when the slot takes a new instance. What the reported latency counts.
+    double getInstalledDelay() const { return installedDelay; }
+    static double delayOf(const SlotInstance* instance);
 
     // Diagnostics for tests (any thread; approximate while audio runs).
     bool hasPending() const { return mailbox.load(std::memory_order_acquire) != nullptr; }
@@ -77,6 +94,7 @@ public:
 private:
     void pickUp();
     void endFade();
+    void processBlock(float* io, int numSamples);
     void render(const SlotInstance* instance, const float* input, float* output, int numSamples);
 
     RetireQueueType& retireQueue;
@@ -92,7 +110,10 @@ private:
     int fadeLength = 1;
     bool enabled = true;
     bool activeSilenced = false; // quarantined while the poisoned mailbox was full
+    bool blockBegun = false;     // beginBlock() ran for the coming process()
     juce::SmoothedValue<float> gainAmount { 1.0f };
+    umbriel::dsp::MatchedDelay::Fade blockFade;
+    double installedDelay = 0.0;
 
     std::vector<float> dry, faded, modelOut, amounts;
 

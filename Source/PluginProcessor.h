@@ -47,8 +47,10 @@ public:
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
-    // Message-thread API. loadFile() returns an error message, or an empty string on success.
-    juce::String loadFile(Slot slot, const juce::File& file);
+    // Message-thread API. loadFile() returns an error message, or an empty string on success. A file that loads is
+    // also copied into the model store (see the N16 block below), so the session can find it after it moves.
+    juce::String loadFile(Slot slot, const juce::File& file,
+                          const juce::String& source = umbriel::state::sources::local);
     // Prepares and installs an already-built model; loadFile() uses it, tests pass synthetic ones.
     juce::String loadModel(Slot slot, std::unique_ptr<NamModel> loaded);
     void clear(Slot slot);
@@ -57,6 +59,51 @@ public:
     // The file a slot refers to and whether it's playing. A session whose model file is missing keeps the
     // reference (status missing) and saves it again unchanged; the chain plays without it.
     umbriel::state::SlotReference getSlotReference(Slot slot);
+
+    // ---- N16: local model store, missing-model placeholders, embedding (message thread, never the audio thread) --
+    //
+    // On restore each slot resolves its saved reference: the file at the saved path if it hashes to the saved
+    // SHA-256 (or the session predates hashes), otherwise the store's copy of that hash, otherwise the file at the
+    // path is played as "changed", otherwise the slot is "missing". A missing or failed slot plays nothing (the
+    // chain keeps running in DI) and its reference is saved again unchanged.
+    //
+    // How the editor should present a slot (N18):
+    //   loaded  - the display name as usual; origin store may add a quiet "playing the saved copy" note.
+    //   missing - a placeholder card in the slot with the display name greyed and two actions:
+    //             "Locate..." opens a file chooser and calls relink(); "Reconnect" calls reconnect() (retry after a
+    //             drive is plugged back in). If relink() reports matchedReference == false, say the chosen file is
+    //             not the one the session was saved with (the tone may differ); it still plays.
+    //   failed  - the same card with getSlotStatus().error and "Locate...".
+    //   changed - the file plays, with a warning badge ("this file changed since the session was saved") and
+    //             "Use this file" (relink() to originalPath) or "Locate...".
+    struct SlotStatusInfo
+    {
+        umbriel::state::SlotStatus status = umbriel::state::SlotStatus::empty;
+        umbriel::state::ModelOrigin origin = umbriel::state::ModelOrigin::none;
+        juce::String displayName; // the original file name (also for store copies, which are named by hash)
+        juce::String sha256, originalPath, source;
+        juce::String error; // failed: why it didn't load
+    };
+    SlotStatusInfo getSlotStatus(Slot slot);
+    struct RelinkResult
+    {
+        juce::String error; // empty when the file loaded
+        bool matchedReference = false; // its SHA-256 equals the reference the slot had before
+    };
+    // Loads a player-chosen file into the slot (it becomes the slot's reference either way) and reports whether it
+    // is the file the session referenced. On error the slot is left as it was.
+    RelinkResult relink(Slot slot, const juce::File& file);
+    // Resolves the slot's current reference again (path, then store); returns the resulting status.
+    umbriel::state::SlotStatus reconnect(Slot slot);
+    // Resolves a reference into a slot as a restore does; also for rigs, whose references carry only a hash.
+    umbriel::state::SlotStatus loadReference(Slot slot, const umbriel::state::ModelReference& reference);
+    // Embed the player's own model files in saved sessions (off by default; saved with the session, not a host
+    // parameter). TONE3000 models are never embedded; files beyond state::maxEmbeddedBytes stay references.
+    void setEmbedModelsInSession(bool shouldEmbed) { embedModels.store(shouldEmbed); }
+    bool getEmbedModelsInSession() const { return embedModels.load(); }
+    umbriel::state::ModelStore& getModelStore() { return modelStore; }
+    // ---- end N16 ----
+
     // Applies the Quality parameter: for an A2 model, prepares an instance at the other size and crossfades to it.
     // Not real-time safe; runs on a timer (and reaps retired instances).
     void syncQualityToModel();
@@ -78,6 +125,10 @@ public:
     int resetPoisonedModels();
     // Test seam: skips the Sub HPF and DC block (see Engine::Parameters::bypassInputFilters). Any thread.
     void setInputFiltersBypassedForTesting(bool bypass) { inputFiltersBypassed.store(bypass); }
+    // N11 test seam: the capture runs on the whole signal, as before the split (Engine::Parameters::captureFullRange),
+    // for tests that probe the capture alone (slot mechanics, normalisation, latency truth); the split-path versions
+    // in Tests/SplitTests.cpp prove the same invariants on the shipped path. Any thread.
+    void setCaptureFullRangeForTesting(bool fullRange) { captureFullRange.store(fullRange); }
 
     juce::AudioProcessorValueTreeState parameters;
 
@@ -121,8 +172,27 @@ private:
     umbriel::analysis::TunerReading tunerReading;
     std::atomic<bool> inputFiltersBypassed { false };
 
+    // N11
+    std::atomic<bool> captureFullRange { false };
+
     // Session references per slot (state/SessionState.h); only get/setStateInformation and getSlotReference use it.
     umbriel::state::SlotReferences slotReferences;
+
+    // N16: the model store and the session's embedding flag; restore and loading helpers.
+    umbriel::state::ModelStore modelStore;
+    std::atomic<bool> embedModels { false };
+    static int slotIndex(Slot slot) { return slot == Slot::model ? umbriel::state::ampSlot : umbriel::state::cabSlot; }
+    // The reference a load records, handed to publish() so it is in place the moment the model is: a session saved
+    // on another thread never sees the slot without it (and so never re-derives a TONE3000 model as "local").
+    struct PendingReference
+    {
+        umbriel::state::SlotReference reference;
+        juce::String installedSha256; // the hash of the file being installed
+    };
+    // Loads and installs a file; with `pending`, records it as the slot's reference. Returns the error.
+    juce::String installFile(Slot slot, const juce::File& file, const PendingReference* pending = nullptr);
+    juce::String installModel(Slot slot, std::unique_ptr<NamModel> loaded, const PendingReference* pending);
+    void publish(Slot slot, std::unique_ptr<NamModel> newModel, const PendingReference* pending);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(UmbrielProcessor)
 };

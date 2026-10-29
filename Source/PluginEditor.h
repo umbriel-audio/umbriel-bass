@@ -6,9 +6,15 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "PluginProcessor.h"
+#include "ui/DevPanel.h"
+#include "ui/HeaderBar.h"
+#include "ui/MainPanel.h"
+#include "ui/ThemeLookAndFeel.h"
+#include "ui/UiModel.h"
 
-// Functional editor: every parameter of the default signal path as a plain JUCE control, grouped as Comp / EQ /
-// Gate / Output / Tuner, plus meters and the tuner readout. The designed UI comes later.
+// The editor: header + the designed main panel, with the Dev panel (every parameter as a plain control) one click
+// away. Everything reaches the processor through ui::UiModel. One timer (30 Hz) drives the readouts and runs only
+// while the editor is showing.
 class UmbrielEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -17,76 +23,54 @@ public:
 
     void paint(juce::Graphics&) override;
     void resized() override;
+    void visibilityChanged() override;
+    void parentHierarchyChanged() override;
+
+    void setDevPanelShown(bool shown);
+    bool isDevPanelShown() const noexcept { return devPanel != nullptr && devPanel->isVisible(); }
+    void setThemeVariant(umbriel::ui::ThemeVariant variant);
+    umbriel::ui::ThemeVariant getThemeVariant() const noexcept { return lookAndFeel.getVariant(); }
+
+    // ---- For tests -----------------------------------------------------------------------------------------------
+    umbriel::ui::HeaderBar& getHeader() noexcept { return header; }
+    umbriel::ui::MainPanel& getMainPanel() noexcept { return mainPanel; }
+    umbriel::ui::DevPanel* getDevPanel() noexcept { return devPanel.get(); }
+    bool isRefreshTimerRunning() const noexcept { return isTimerRunning(); }
+    void refreshNow() { tick(true); }
+
+    static constexpr int refreshHz = 30;
+    // JUCE's Direct2D renderer cost a full core on the development machine (docs/ui-spike-results.md); the editor
+    // uses the software renderer unless UMBRIEL_RENDERER=direct2d.
+    static juce::String preferredRenderer();
 
 private:
-    using Slot = UmbrielProcessor::Slot;
-    using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
-    using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
-    using ComboBoxAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
+    void timerCallback() override;
+    void tick(bool slow);
+    void updateTimer();
+    void applyPreferredRenderer();
+    bool isOnScreen() const;
 
-    struct FileRow
-    {
-        juce::TextButton load, clear { "Clear" };
-        juce::Label info;
-    };
-
-    // One registry parameter: a rotary slider, toggle or combo box (by its kind) with its label and attachment.
-    class ParamControl : public juce::Component
+    // Tells the editor when it, or any parent, is shown or hidden, or moves to another window.
+    class VisibilityWatcher : public juce::ComponentMovementWatcher
     {
     public:
-        ParamControl(juce::AudioProcessorValueTreeState& state, const umbriel::params::Spec& spec,
-                     const juce::String& shortName);
-        void resized() override;
+        explicit VisibilityWatcher(UmbrielEditor& e) : juce::ComponentMovementWatcher(&e), editor(e) {}
+        void componentMovedOrResized(bool, bool) override {}
+        void componentPeerChanged() override { editor.updateTimer(); }
+        void componentVisibilityChanged() override { editor.updateTimer(); }
 
     private:
-        juce::Label label;
-        juce::Slider slider;
-        juce::ToggleButton toggle;
-        juce::ComboBox combo;
-        std::unique_ptr<SliderAttachment> sliderAttachment;
-        std::unique_ptr<ButtonAttachment> buttonAttachment;
-        std::unique_ptr<ComboBoxAttachment> comboAttachment;
-        bool isToggle = false, isCombo = false;
+        UmbrielEditor& editor;
     };
 
-    struct Group
-    {
-        juce::String title;
-        int columns = 1;
-        std::vector<std::unique_ptr<ParamControl>> controls;
-        juce::Rectangle<int> bounds;
-    };
-
-    void timerCallback() override;
-    void setUpFileRow(FileRow& row, Slot slot, const juce::String& buttonText, const juce::String& patterns);
-    void chooseFile(Slot slot, const juce::String& patterns);
-    void setUpKnob(juce::Slider& slider, juce::Label& label, const juce::String& text);
-    Group& addGroup(const juce::String& title, int columns,
-                    std::initializer_list<std::pair<const char*, const char*>> idsAndShortNames);
-    void applyStyleDefaults();
-    void layOut(Group& group, juce::Rectangle<int> area);
-
-    UmbrielProcessor& processor;
-
-    FileRow modelRow, irRow;
-    juce::Slider inputSlider, outputSlider;
-    juce::Label inputLabel, outputLabel;
-    juce::ToggleButton normalizeToggle { "Normalize" }, irToggle { "Cab IR on" };
-    juce::ComboBox qualityBox;
-    juce::Label qualityLabel;
-
-    SliderAttachment inputAttachment, outputAttachment;
-    ButtonAttachment normalizeAttachment, irAttachment;
-    std::unique_ptr<ComboBoxAttachment> qualityAttachment;
-
-    std::vector<std::unique_ptr<Group>> groups;
-    Group* compGroup = nullptr;
-    juce::TextButton styleDefaultsButton { "Style defaults" };
-    juce::Label meterReadout, tunerReadout;
-    int lastNanTrips = 0;
-    double nanFlagUntil = 0.0;
-
-    std::unique_ptr<juce::FileChooser> chooser;
+    umbriel::ui::UiModel model;
+    umbriel::ui::ThemeLookAndFeel lookAndFeel;
+    umbriel::ui::HeaderBar header;
+    umbriel::ui::MainPanel mainPanel;
+    std::unique_ptr<umbriel::ui::DevPanel> devPanel; // built on first use
+    int ticks = 0;
+    juce::uint32 rendererAppliedToPeer = 0; // unique ID of the peer the renderer choice was applied to
+    VisibilityWatcher visibilityWatcher { *this };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(UmbrielEditor)
 };
