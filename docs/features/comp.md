@@ -66,4 +66,4 @@ pending
 ## Changelog
 
 - 2026-10-23 — Comp wired into the plugin before the amp, with simple and advanced controls (`c396a23`).
-- 2026-10-30 — Amount follows the selected bass profile's loudest note per Style (calibration wiring, uncommitted).
+- 2026-10-30 — Amount follows the selected bass profile's loudest note per Style (calibration wiring, 9070d28).

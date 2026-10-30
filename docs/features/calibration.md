@@ -82,6 +82,6 @@ pending: Comp Amount should feel the same on Peter's Alembic as on a passive bas
 
 ## Changelog
 
-- 2026-10-30 (uncommitted) — wired in: profile -> calibration gain, Comp LN per Style, Low Glue LN-low; Calibrate dialog;
+- 2026-10-30 `9070d28` — wired in: profile -> calibration gain, Comp LN per Style, Low Glue LN-low; Calibrate dialog;
   header profile picker; Calibrate hint.
 - 2026-10-23 `c396a23` — analysis, recorder and profile store built and tested, not yet wired into the plugin.
