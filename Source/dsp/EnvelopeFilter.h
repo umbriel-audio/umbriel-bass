@@ -12,8 +12,8 @@
 
 #include "DspCore.h"
 
-// Envelope filter (16, ruled by 15 §4.11): a pure DSP block, mono, in place, zero added latency. Not wired yet; the
-// engine will place it after the Comp and before the Split, with its detector fed from the pre-comp tap.
+// Envelope filter (16, ruled by 15 §4.11): a pure DSP block, mono, in place, zero added latency. The engine (N33W)
+// places it after the Comp and before the Split, with its detector fed from the pre-comp tap.
 //
 // Per sample: detector (optional low cut -> full-wave rectifier -> 40 ms sliding-max hold -> attack/release ->
 // optional 15 ms one-pole) and a TPT ladder fed through the Saturation pre-shaper: four TPT one-poles in a loop with
@@ -159,6 +159,55 @@ struct Calibration
 {
     static constexpr double uncalibratedDb = -12.0; // like the Comp, until "play your loudest note"
     double smoothDb = uncalibratedDb, fastDb = uncalibratedDb, audioDb = uncalibratedDb;
+};
+
+// The calibration for every Detector low cut: E_LN is the LN as the detector hears it, so with the low cut it has. The
+// snippet is measured once with the low cut Off and once per point of a fixed log-spaced grid (20 Hz .. 400 Hz, the
+// control's range, about 1/3 octave apart); at() interpolates in log frequency. audioDb doesn't depend on the low cut.
+// Measured at the comp input; the engine adds Comp's gain at LN where the filter hears the comp output (16 §4).
+struct CalibrationTable
+{
+    static constexpr int numLowCuts = 14;
+    static constexpr double minLowCutHz = 20.0, maxLowCutHz = 400.0;
+    static double lowCutHzAt(int k) noexcept
+    {
+        return minLowCutHz * std::pow(maxLowCutHz / minLowCutHz, (double) k / (double) (numLowCuts - 1));
+    }
+
+    Calibration off; // no low cut (and audioDb)
+    std::array<double, numLowCuts> smoothDb {}, fastDb {};
+
+    CalibrationTable() noexcept { setAll(Calibration::uncalibratedDb); }
+    // Every entry at db (uncalibrated, or a calibrated profile without a snippet: only its peak is known).
+    static CalibrationTable uniform(double db) noexcept
+    {
+        CalibrationTable t;
+        t.setAll(db);
+        return t;
+    }
+
+    // lowCutHz <= 0 (or NaN) is Off; otherwise clamped to the grid's range.
+    Calibration at(double lowCutHz) const noexcept
+    {
+        if (!(lowCutHz > 0.0))
+            return off;
+        const double x = std::log(std::clamp(lowCutHz, minLowCutHz, maxLowCutHz) / minLowCutHz)
+                         / std::log(maxLowCutHz / minLowCutHz) * (numLowCuts - 1);
+        const int k = std::clamp((int) std::floor(x), 0, numLowCuts - 2);
+        const double t = x - k;
+        Calibration c = off;
+        c.smoothDb = smoothDb[(size_t) k] + t * (smoothDb[(size_t) k + 1] - smoothDb[(size_t) k]);
+        c.fastDb = fastDb[(size_t) k] + t * (fastDb[(size_t) k + 1] - fastDb[(size_t) k]);
+        return c;
+    }
+
+private:
+    void setAll(double db) noexcept
+    {
+        off.smoothDb = off.fastDb = off.audioDb = db;
+        smoothDb.fill(db);
+        fastDb.fill(db);
+    }
 };
 
 // Envelope follower: optional low cut, full-wave rectifier, sliding-max hold (longer than one period of drop A, so a
@@ -388,8 +437,8 @@ public:
     }
 
     // Off-thread calibration: replays the LN snippet (as the detector hears it) through the follower once per
-    // envelope speed. audioDb is the snippet's peak, right when the Comp is off; the engine passes the Comp-output
-    // LN otherwise. Allocates (a follower); never call it on the audio thread.
+    // envelope speed. audioDb is the snippet's peak, right when the Comp is off; with Comp on the engine adds Comp's
+    // gain at LN (Engine::envelopeCalibrationFor). Allocates (a follower); never call it on the audio thread.
     static Calibration measureCalibration(const float* detector, int numSamples, double sampleRate,
                                           double detectorLowCutHz = 0.0)
     {
@@ -411,6 +460,20 @@ public:
             audioPeak = std::max(audioPeak, (double) std::abs(detector[i]));
         c.audioDb = audioPeak > 0.0 ? 20.0 * std::log10(audioPeak) : Calibration::uncalibratedDb;
         return c;
+    }
+
+    // measureCalibration() with the low cut Off and at every grid point of CalibrationTable. Off the audio thread.
+    static CalibrationTable measureCalibrationTable(const float* detector, int numSamples, double sampleRate)
+    {
+        CalibrationTable t;
+        t.off = measureCalibration(detector, numSamples, sampleRate, 0.0);
+        for (int k = 0; k < CalibrationTable::numLowCuts; ++k)
+        {
+            const auto c = measureCalibration(detector, numSamples, sampleRate, CalibrationTable::lowCutHzAt(k));
+            t.smoothDb[(size_t) k] = c.smoothDb;
+            t.fastDb[(size_t) k] = c.fastDb;
+        }
+        return t;
     }
 
     void prepare(double sampleRateToUse, int /*maxBlockSize*/)
@@ -472,6 +535,12 @@ public:
 
     // On/off with a 20 ms crossfade; the filter and detector keep running while off, so engaging never grabs.
     void setEnabled(bool on) noexcept { enableTarget = on; }
+    // Off and fully faded out (audio thread): the next process() call returns its input unchanged, so the owner may run
+    // it on a copy to keep it warm and leave the signal untouched (bit-identical to no filter).
+    bool isFullyOff() const noexcept
+    {
+        return !enableTarget && enableGain == 0.0 && cur[rEnable] == 0.0 && tgt[rEnable] == 0.0;
+    }
 
     // detector: the signal the follower listens to (the pre-comp tap); nullptr listens to io itself.
     void process(float* io, const float* detector, int numSamples) noexcept

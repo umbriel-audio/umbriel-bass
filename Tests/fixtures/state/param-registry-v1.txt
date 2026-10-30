@@ -66,3 +66,25 @@ alignRotateAuto v5 bool "Phase Rotate Auto" range=[0.000, 1.000] step=1.000 defa
 alignRotate v5 float "Phase Rotate" range=[0.000, 360.000] step=0.010 default=0.000 unit="deg"
 alignDelayAuto v5 bool "Fine Delay Auto" range=[0.000, 1.000] step=1.000 default=1.000 unit=""
 alignDelay v5 float "Fine Delay" range=[0.000, 2.000] step=0.001 default=0.000 unit="ms"
+envOn v6 bool "Env Filter" range=[0.000, 1.000] step=1.000 default=0.000 unit=""
+envSound v6 choice "Env Sound" range=[0.000, 3.000] step=1.000 default=0.000 unit="" choices="Funk|Growl|Tuba|Subtle"
+envSweep v6 float "Env Sweep" range=[0.000, 5.000] step=0.010 default=3.000 unit="oct"
+envCutoff v6 float "Env Cutoff" range=[30.000, 12000.000] step=1.000 default=300.000 unit="Hz" skew=0.230
+envResonance v6 float "Env Resonance" range=[0.000, 8.000] step=0.010 default=7.000 unit=""
+envMix v6 float "Env Mix" range=[0.000, 100.000] step=1.000 default=60.000 unit="%"
+envVoice v6 choice "Env Voicing" range=[0.000, 1.000] step=1.000 default=1.000 unit="" choices="Low-pass|Band-pass"
+envPoles v6 choice "Env Slope" range=[0.000, 1.000] step=1.000 default=1.000 unit="" choices="Deep|Bright"
+envResponse v6 choice "Env Envelope" range=[0.000, 2.000] step=1.000 default=1.000 unit="" choices="Smooth|Fast|Manual"
+envAttack v6 float "Env Attack" range=[0.300, 50.000] step=0.010 default=0.700 unit="ms" skew=0.300
+envRelease v6 float "Env Release" range=[20.000, 2000.000] step=1.000 default=60.000 unit="ms" skew=0.300
+envDirection v6 choice "Env Direction" range=[0.000, 1.000] step=1.000 default=0.000 unit="" choices="Up|Down"
+envSensitivity v6 float "Env Sensitivity" range=[-24.000, 12.000] step=0.100 default=0.000 unit="dB"
+envCurve v6 choice "Env Curve" range=[0.000, 1.000] step=1.000 default=0.000 unit="" choices="Classic|Even"
+envDetector v6 choice "Env Detector" range=[0.000, 1.000] step=1.000 default=0.000 unit="" choices="Your playing|After comp"
+envDetectorHpf v6 float "Env Detector Low Cut" range=[19.000, 400.000] step=1.000 default=19.000 unit="Hz" skew=0.400
+envSaturation v6 float "Env Saturation" range=[0.000, 100.000] step=1.000 default=10.000 unit="%"
+envBassKeep v6 float "Env Bass Keep" range=[0.000, 100.000] step=1.000 default=100.000 unit="%"
+envOutput v6 float "Env Output" range=[-12.000, 12.000] step=0.100 default=0.000 unit="dB"
+translateAmount v6 float "Translate" range=[0.000, 100.000] step=0.100 default=0.000 unit="%"
+translateRange v6 float "Translate Range" range=[600.000, 4000.000] step=1.000 default=1500.000 unit="Hz" skew=0.500
+translateCharacter v6 float "Translate Character" range=[0.000, 100.000] step=1.000 default=50.000 unit="%"

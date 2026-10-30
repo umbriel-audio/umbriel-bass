@@ -10,25 +10,25 @@ the plugin) · **planned** (1.0 scope, no file yet).
 ## Rig
 
 - [Amp and cab](amp-and-cab.md) — load a NAM capture and a cab IR; A2 Full/Lite; click-free swaps; level matching; damaged files rejected with a plain reason — shipped
-- [Split amp](split-amp.md) — clean low band under any capture: crossover, Low Glue, Grunt/Attack, Drive, cab placement, Fizz; Modes (Split / Blend / Amp / DI), Blend and Level lock, auto phase-match; the display still to come — building
+- [Split amp](split-amp.md) — clean low band under any capture: crossover, Low Glue, Grunt/Attack, Drive, cab placement, Fizz; Modes (Split / Blend / Amp / DI), Blend and Level lock, auto phase-match; the hero display (draggable Split line, band level handles, sum health, Solo Clean / Solo Amp / X-ray) — building
 - Phase alignment — measures the capture on load and lines up the clean and amp bands so they add without a notch; Phase chip, manual Polarity / Rotate / Fine delay; part of the [split amp](split-amp.md); wired in, listening sign-off pending — building
 - Cab placement — cab on the high band only or on the whole rig; part of the [split amp](split-amp.md) — building
 - Rigs — saved and curated starting points that reference captures, never bundle them — planned
-- TONE3000 browse — optional in-app capture browser — planned
+- TONE3000 browse — optional: pick a capture on TONE3000 and play it; the service underneath (sign-in, tone details, capped downloads into the local model store, never embedded in sessions) is built and tested, the browser UI and branding are still to come — building
 
 ## Dynamics
 
 - [Comp](comp.md) — a bass compressor before the amp (Smooth/Punch/Clean), off in a fresh instance — shipped
 - Low Glue — a glue compressor on the split's clean low band; in the [split amp](split-amp.md) — building
-- [Gate and tuner](gate-and-tuner.md) — noise gate that closes the whole sound together, without chatter on low notes; tuner down to drop A, with mute — shipped
+- [Gate and tuner](gate-and-tuner.md) — noise gate that closes the whole sound together (Translate included), without chatter on low notes; tuner down to drop A, with mute — shipped
 - [Output limiter and safety](output-limiter.md) — zero-latency limiter at -1 dBFS (on by default), NaN guard with capture reset, sub filter, Safe DI, True DI — shipped
 
 ## Tone
 
 - [Bass EQ](bass-eq.md) — post-amp, preamp-style 4-band EQ (Bass, Low-mid, High-mid, Treble) — shipped
 - Grunt / Attack — low and high shelves into the amp capture; in the [split amp](split-amp.md) — building
-- [Translate](translate.md) — harmonics that make the low end audible on small speakers, with a phone preview and an "audible on phone" reading; built and tested, not yet wired into the plugin — building
-- [Envelope filter](envelope-filter.md) — 4 Sounds (Funk, Growl, Tuba, Subtle), Sweep relative to your loudest note; built and tested, not yet wired into the plugin — building
+- [Translate](translate.md) — harmonics that make the low end audible on small speakers, with a never-saved phone preview and an "audible on phone" reading; wired in (Extras area), listening sign-off pending — building
+- [Envelope filter](envelope-filter.md) — 4 Sounds (Funk, Growl, Tuba, Subtle), Sweep relative to your loudest note; wired in after the Comp, before the split (Env filter module), listening sign-off pending — building
 
 ## Setup
 
@@ -36,7 +36,7 @@ the plugin) · **planned** (1.0 scope, no file yet).
 
 ## Platform
 
-- [Editor](editor.md) — designed main panel (Input, hero display, Comp, Split, Amp, EQ, Output, Advanced drawers), light/dark themes, a Dev panel with every parameter one click away; resizable and sharp at any scale, keyboard and screen-reader accessible, theme and size remembered, slot cards with Locate…, Reconnect and Use this file; hero display and split UI come later — building
+- [Editor](editor.md) — designed main panel (Input, hero display, Comp, Split, Amp, EQ, Output, Advanced drawers), light/dark themes, a Dev panel with every parameter one click away; resizable and sharp at any scale, keyboard and screen-reader accessible, theme and size remembered, slot cards with Locate…, Reconnect and Use this file; the hero display's sonar (30 fps cap, stops when hidden or idle) and tuner — building
 - [Formats, CPU and ASIO](formats-and-platform.md) — VST3, CLAP and standalone on Windows, ASIO, AVX2 requirement, CPU cost — shipped
 - [Standalone practice rig](standalone.md) — remembers your interface (with a notice if it's missing), an input picker with a "no signal" hint, autosave and crash recovery, one-click Safe DI, True DI and Tuner Mute — shipped
 - DSP block library — internal building blocks (crossover, filters, limiter) for the features above; not user-facing — building

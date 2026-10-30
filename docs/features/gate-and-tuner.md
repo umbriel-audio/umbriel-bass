@@ -3,7 +3,7 @@ id: gate-and-tuner
 name: Gate and tuner
 status: shipped
 since: 2026-10-23
-last-verified: 2026-10-23
+last-verified: 2026-10-30
 ---
 
 # Gate and tuner
@@ -20,6 +20,8 @@ to drop A on a five-string. **Tuner Mute** silences the output while you tune; e
   the sub filter and the DC block).
 - **The gate decides early and acts late**: it detects at the input and applies after the amp and cab, so the
   whole sound closes together. (With the split amp, this keeps the clean sub from ringing on after the amp band.)
+- **The gate closes Translate too** (ruled by the maintainer, 2026-10-30): Translate's harmonics, added after the
+  gate's point, get the same per-sample gains, so the clean low end never rings on after the gate closes.
 - **The gate is off by default**: a fresh instance never cuts a note.
 - **Tuner Mute keeps the meters and processing running**, so you can set levels silently, and comes back with a
   20 ms ramp, so unmuting never clicks.
@@ -43,6 +45,8 @@ to drop A on a five-string. **Tuner Mute** silences the output while you tune; e
   to full level within 20 ms. Ignoring Tuner Mute in the engine fails it (mutation check).
 - "A session saved while Tuner Mute was on reopens unmuted": restoring the saved value instead reopens the
   session silent (mutation check).
+- "Gate closes Translate: closed, its harmonics drop by the Range like the note; open or off, untouched" (category
+  Wiring; numbers in [Translate](translate.md)'s proof).
 - "No parameter changes the latency": gate and tuner controls at both range ends leave the reported latency
   unchanged.
 - Behaviour of the gate and tuner themselves: the "Gate (detector + gain applier)" and "Tuner" tests.
@@ -57,3 +61,5 @@ pending
   Tuner Mute, Reference A4 and a tuner readout (`c396a23`).
 - 2026-10-30 — Tuner Mute is saved with the session like Mute (maintainer ruling; hosts and CLAP state checks need
   exact recall) (076ba0b).
+- 2026-10-30 — The gate closes Translate too (maintainer ruling): Translate's harmonics get the gate's gains
+  (uncommitted).

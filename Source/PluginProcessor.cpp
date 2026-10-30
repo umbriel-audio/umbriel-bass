@@ -52,6 +52,8 @@ UmbrielProcessor::UmbrielProcessor()
     // N13: switching Phase rotate or Fine delay to Manual (on the message thread) seeds it from the auto value.
     parameters.addParameterListener(umbriel::params::alignRotateAuto, &alignAutoListener);
     parameters.addParameterListener(umbriel::params::alignDelayAuto, &alignAutoListener);
+    // N33W: a player's Sound pick (a gesture) loads that Sound's knobs.
+    parameters.getParameter(umbriel::params::envSound)->addListener(&envSoundGestureListener);
 
     // N13: auto-align fits on its own thread; a fit for a capture (or settings) since replaced is dropped.
     alignWorker = std::make_unique<engine::autoalign::Worker>(
@@ -76,6 +78,7 @@ UmbrielProcessor::~UmbrielProcessor()
     stopTimer();
     parameters.removeParameterListener(umbriel::params::alignRotateAuto, &alignAutoListener); // N13
     parameters.removeParameterListener(umbriel::params::alignDelayAuto, &alignAutoListener);
+    parameters.getParameter(umbriel::params::envSound)->removeListener(&envSoundGestureListener); // N33W
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout UmbrielProcessor::createParameterLayout()
@@ -237,6 +240,39 @@ engine::Engine::Parameters UmbrielProcessor::currentParameters() const
     a.rotateDeg = value(at(ids::alignRotate));
     a.delayAuto = flag(at(ids::alignDelayAuto));
     a.delayMs = value(at(ids::alignDelay));
+
+    // N33W: the envelope filter (16 §5) and Translate (15 §4.9).
+    {
+        namespace envf = umbriel::dsp::envf;
+        auto& e = p.env;
+        e.enabled = flag(at(ids::envOn));
+        e.detectorAfterComp = juce::roundToInt(value(at(ids::envDetector))) == 1;
+        auto& es = e.settings;
+        es.sound = static_cast<envf::Sound>(juce::jlimit(0, 3, juce::roundToInt(value(at(ids::envSound)))));
+        es.voicing = juce::roundToInt(value(at(ids::envVoice))) == 1 ? envf::Voicing::bandPass : envf::Voicing::lowPass;
+        es.slope = juce::roundToInt(value(at(ids::envPoles))) == 1 ? envf::Slope::bright : envf::Slope::deep;
+        es.response = static_cast<envf::Response>(juce::jlimit(0, 2, juce::roundToInt(value(at(ids::envResponse)))));
+        es.attackMs = value(at(ids::envAttack));
+        es.releaseMs = value(at(ids::envRelease));
+        es.direction = juce::roundToInt(value(at(ids::envDirection))) == 1 ? envf::Direction::down : envf::Direction::up;
+        es.sweepOct = value(at(ids::envSweep));
+        es.cutoffHz = value(at(ids::envCutoff));
+        es.resonance = value(at(ids::envResonance));
+        es.mix = 0.01 * value(at(ids::envMix));
+        es.saturation = 0.01 * value(at(ids::envSaturation));
+        es.bassKeep = 0.01 * value(at(ids::envBassKeep));
+        es.sensitivityDb = value(at(ids::envSensitivity));
+        es.curve = juce::roundToInt(value(at(ids::envCurve))) == 1 ? envf::Curve::even : envf::Curve::classic;
+        const float lowCut = value(at(ids::envDetectorHpf));
+        es.detectorLowCutHz = lowCut < ids::envDetectorHpfOffHz ? 0.0 : (double) lowCut;
+        es.outputDb = value(at(ids::envOutput));
+        e.calibration = getEnvelopeCalibration();
+
+        auto& t = p.translate;
+        t.amount = 0.01f * value(at(ids::translateAmount));
+        t.rangeHighHz = value(at(ids::translateRange));
+        t.character = 0.01f * value(at(ids::translateCharacter));
+    }
     return p;
 }
 
@@ -1300,6 +1336,10 @@ void UmbrielProcessor::setStateInformation(const void* data, int sizeInBytes)
     parameters.replaceState(paramTree);
     alignStateRestoring = false;
     engine.resyncAlignManual();
+    // N33W: the session's envelope-filter values play as saved (a restore sets envSound without a gesture, so the Sound
+    // macro doesn't fire), and the momentary monitoring states (Listen, Phone preview) go back to Off.
+    setListenMode(ListenMode::off);
+    setPhonePreview(false);
 
     setEmbedModelsInSession(session.embedModels);
     // N11b: a session that refers to a capture (even a missing one) keeps its mode when that capture loads; one
@@ -1480,6 +1520,27 @@ void UmbrielProcessor::applyBassProfile(const umbriel::state::BassProfile& profi
         if (!profileStore.loadSnippet(profile, snippet, rate) || std::abs(rate - calibrationSampleRate) > 0.5)
             snippet.clear(); // no re-measure without a snippet at the engine rate; LN-low stays as stored
     }
+    // N33W: the envelope filter's E_LN (16 §4): the snippet, at the level the detector hears it (after the calibration
+    // gain), replayed through the filter's own follower, once per Detector low cut grid point (the engine adds Comp's
+    // gain per block). Without a snippet, the calibrated peak stands in for every entry.
+    umbriel::dsp::envf::CalibrationTable envCalibration;
+    if (c.calibrated)
+    {
+        if (!snippet.empty())
+        {
+            std::vector<float> heard(snippet);
+            const float gain = juce::Decibels::decibelsToGain((float) c.gainDb);
+            for (auto& s : heard)
+                s *= gain;
+            envCalibration = umbriel::dsp::envf::EnvelopeFilter::measureCalibrationTable(heard.data(), (int) heard.size(),
+                                                                                        calibrationSampleRate);
+        }
+        else
+        {
+            envCalibration = umbriel::dsp::envf::CalibrationTable::uniform(c.loudestPeakDb);
+        }
+    }
+    setEnvelopeCalibration(envCalibration);
     {
         const std::lock_guard<std::mutex> lock(calibrationMutex);
         activeCalibration = c;
@@ -1667,6 +1728,110 @@ bool UmbrielProcessor::waitForCalibrationIdle(int timeoutMs)
     if (lowJob.valid())
         updateCalibration();
     return !lowJob.valid();
+}
+
+// ---- N33W: envelope filter, Translate, phone preview, listen modes, sonar tap ---------------------------------------
+
+void UmbrielProcessor::setListenMode(ListenMode mode)
+{
+    static_assert((int) ListenMode::soloClean == (int) engine::Listen::soloClean
+                  && (int) ListenMode::soloAmp == (int) engine::Listen::soloAmp
+                  && (int) ListenMode::xray == (int) engine::Listen::xray);
+    engine.setListen(static_cast<engine::Listen>(juce::jlimit(0, 3, (int) mode)));
+}
+
+UmbrielProcessor::ListenMode UmbrielProcessor::getListenMode() const
+{
+    return static_cast<ListenMode>(engine.getListen());
+}
+
+int UmbrielProcessor::readSonar(float* dest, int maxSamples)
+{
+    return engine.readSonar(dest, maxSamples);
+}
+
+void UmbrielProcessor::setPhonePreview(bool on)
+{
+    engine.setPhonePreview(on);
+}
+
+bool UmbrielProcessor::getPhonePreview() const
+{
+    return engine.getPhonePreview();
+}
+
+float UmbrielProcessor::getPhoneAudibility() const
+{
+    return engine.getPhoneAudibility();
+}
+
+// Layout: off (smooth, fast, audio), then smooth and fast per low cut grid point. Each value is its own atomic, so a
+// reader mid-update (a profile switch) sees a mix of two profiles' entries for one block at worst.
+void UmbrielProcessor::setEnvelopeCalibration(const umbriel::dsp::envf::CalibrationTable& table)
+{
+    constexpr size_t n = (size_t) umbriel::dsp::envf::CalibrationTable::numLowCuts;
+    envCalibration[0].store((float) table.off.smoothDb);
+    envCalibration[1].store((float) table.off.fastDb);
+    envCalibration[2].store((float) table.off.audioDb);
+    for (size_t k = 0; k < n; ++k)
+    {
+        envCalibration[3 + k].store((float) table.smoothDb[k]);
+        envCalibration[3 + n + k].store((float) table.fastDb[k]);
+    }
+}
+
+umbriel::dsp::envf::CalibrationTable UmbrielProcessor::getEnvelopeCalibration() const
+{
+    constexpr size_t n = (size_t) umbriel::dsp::envf::CalibrationTable::numLowCuts;
+    umbriel::dsp::envf::CalibrationTable t;
+    t.off.smoothDb = envCalibration[0].load(std::memory_order_relaxed);
+    t.off.fastDb = envCalibration[1].load(std::memory_order_relaxed);
+    t.off.audioDb = envCalibration[2].load(std::memory_order_relaxed);
+    for (size_t k = 0; k < n; ++k)
+    {
+        t.smoothDb[k] = envCalibration[3 + k].load(std::memory_order_relaxed);
+        t.fastDb[k] = envCalibration[3 + n + k].load(std::memory_order_relaxed);
+    }
+    return t;
+}
+
+void UmbrielProcessor::applyEnvelopeSound(int sound)
+{
+    namespace ids = umbriel::params;
+    using namespace umbriel::dsp::envf;
+    sound = juce::jlimit(0, 3, sound);
+    // Each write is its own complete gesture, as a player's edit would be (the host records it as one in touch/latch).
+    const auto write = [this](const char* id, float physical)
+    {
+        auto* parameter = parameters.getParameter(id);
+        const float target = parameter->convertFrom0to1(parameter->convertTo0to1(physical));
+        if (std::abs(target - parameter->convertFrom0to1(parameter->getValue()))
+            <= 0.5f * parameter->getNormalisableRange().interval)
+            return;
+        parameter->beginChangeGesture();
+        parameter->setValueNotifyingHost(parameter->convertTo0to1(physical));
+        parameter->endChangeGesture();
+    };
+    write(ids::envSound, (float) sound);
+    const auto s = soundDefaults(static_cast<Sound>(sound));
+    write(ids::envVoice, s.voicing == Voicing::bandPass ? 1.0f : 0.0f);
+    write(ids::envPoles, s.slope == Slope::bright ? 1.0f : 0.0f);
+    write(ids::envResponse, (float) static_cast<int>(s.response));
+    write(ids::envCutoff, (float) s.cutoffHz);
+    write(ids::envSweep, (float) s.sweepOct);
+    write(ids::envResonance, (float) s.resonance);
+    write(ids::envMix, (float) (100.0 * s.mix));
+    write(ids::envSaturation, (float) (100.0 * s.saturation));
+}
+
+// The end of a gesture on envSound is a player's pick in an editor: host automation and session restores set the value
+// without gestures, so they never fire the macro (and renders don't depend on when a timer runs).
+void UmbrielProcessor::EnvSoundGestureListener::parameterGestureChanged(int, bool gestureIsStarting)
+{
+    if (gestureIsStarting || applying)
+        return;
+    const juce::ScopedValueSetter<bool> guard(applying, true);
+    owner.applyEnvelopeSound(juce::roundToInt(owner.value(at(umbriel::params::envSound))));
 }
 
 juce::AudioProcessorEditor* UmbrielProcessor::createEditor()

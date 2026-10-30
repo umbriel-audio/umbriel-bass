@@ -104,8 +104,28 @@ public:
     void touchAlignControl(UmbrielProcessor::AlignControl control) { processor.touchAlignControl(control); }
     // The auto values (shown on the Rotate and Fine delay knobs while they are Auto).
     UmbrielProcessor::AlignAutoValues getAutoAlignValues() const { return processor.getAutoAlignValues(); }
+    // N19: the fitted table (the hero display's sum-health prediction: splitNotchDb per grid Split and slope).
+    engine::autoalign::Table getAlignTable() const { return processor.getAlignTable(); }
+
+    // ==== Listen modes and the sonar tap (the hero display's door to the processor) ============================
+    using ListenMode = UmbrielProcessor::ListenMode;
+    // Listen is momentary: never saved, and the display turns it off when it closes. Message thread.
+    void setListenMode(ListenMode mode);
+    ListenMode getListenMode() const;
+    // The pre-comp analysis tap, mono at the engine rate (single consumer: the hero display). Returns the samples read.
+    int readSonar(float* dest, int maxSamples);
+    static constexpr double sonarSampleRate = UmbrielProcessor::sonarSampleRate;
+    // Tests feed the sonar from here; when set it replaces the processor's tap.
+    using SonarSource = std::function<int(float* dest, int maxSamples)>;
+    void setSonarSourceForTesting(SonarSource source) { sonarSource = std::move(source); }
+    // ==== end listen modes and sonar ============================================================================
 
     static juce::String formatDb(float db);
+
+    // ---- Phone preview (N33W): a runtime toggle, never saved; it affects the output while on --------------------
+    void setPhonePreview(bool on) { processor.setPhonePreview(on); }
+    bool getPhonePreview() const { return processor.getPhonePreview(); }
+    float getPhoneAudibility() const { return processor.getPhoneAudibility(); } // 0..1
 
     // ---- Bass profiles and calibration (N14b) ------------------------------------------------------------------
     // Profiles are per machine (never in sessions or rigs). Errors come back as text, empty on success.
@@ -156,5 +176,7 @@ private:
     mutable std::array<RelinkNote, 2> relinkNotes;
     int lastNanTrips = 0;
     double nanFlagUntil = 0.0;
+    // The sonar test source (replaces the processor tap while set).
+    SonarSource sonarSource;
 };
 } // namespace umbriel::ui

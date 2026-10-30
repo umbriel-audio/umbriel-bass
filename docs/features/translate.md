@@ -12,9 +12,15 @@ last-verified: 2026-10-30
 
 Translate makes your low end audible on phones and laptop speakers. It adds harmonics of the notes you play, so your
 ear hears the low note even on a speaker that can't play it. One knob, Translate 0–100 %. Advanced: harmonic range and
-character. A Phone preview lets you hear what a phone does to your tone, with an "audible on phone" reading. It's for
-monitoring only and never ends up in what you render or save. The DSP blocks are built and tested but not wired into
-the plugin yet, so there's nothing to hear in a build so far.
+character. A Phone preview lets you hear what a phone does to your tone, with an "audible on phone" reading. Both
+are wired into the plugin: an "Extras" area on the main panel holds Translate, the Phone preview toggle and the
+reading, with Range and Character in its Advanced drawer.
+
+**Phone preview is a monitoring aid that is never saved.** A plugin can't tell whether the host is monitoring or
+rendering, so while the toggle is on it changes the output, recordings and bounces included. It's never stored in a
+session and it's off whenever the plugin opens or a session is restored. Turn it off before you render. The panel says
+so under the toggle ("Affects the output while on"), and while the preview is on that line reads "ON: changes the
+output and renders" in the warning colour. The plugin editor shows no tooltips, so the warning can't live only there.
 
 ## Why it's built this way
 
@@ -33,6 +39,21 @@ Translate gives clean tones the same reach.
 
 ## How it works
 
+- **Where it sits:** Translate taps the clean band after Low Glue (lined up with the amp band, before the phase
+  alignment) and adds its harmonics after the sum and the Bass EQ, before the limiter. The clean band always runs, so
+  Translate works in every mode, with or without a capture. Level lock leaves it out: it's added equally in every
+  mode, so it doesn't change one mode's level against another. Solo Amp mutes it with the clean band.
+- **The gate closes Translate too** (ruled by the maintainer, 2026-10-30): the noise gate closes on the summed signal
+  so the clean low end never rings on after the gate closes. Translate's harmonics are added after that point, so they
+  get the gate's own per-sample gains, lined up with the tap's delay (no added latency). Hum or a ringing string in a
+  pause leaves no harmonics behind: a closed gate takes them down by its Range, like everything else. With the gate
+  off nothing changes.
+- **Parameters** (version hint 6, appended; old sessions load at the defaults): `translateAmount` 0–100 % (default
+  0 %: nothing added, bit-identical), `translateRange` (the harmonic range's high corner, 600 Hz–4 kHz, default
+  1.5 kHz; the low corner stays at 120 Hz), `translateCharacter` 0–100 % (default 50 %).
+- **Phone preview in the plugin:** a runtime toggle (not a parameter) on the output after the output gain, with a
+  20 ms crossfade. The simulation always runs on a copy, so "audible on phone" reads (0–100 %, about ten times a
+  second) whether the preview is on or not.
 - **Controls (block settings):** Amount 0–100 % (gain = Amount², 0 % is exact silence). Character 0–1: 0 even
   harmonics only (octave-up, warm), 0.5 balanced, 1 odd only (hollow). Harmonic range: a band-pass with a low corner of
   60–400 Hz (default 120 Hz) and a high corner of 600 Hz–4 kHz (default 1.5 kHz). Changes glide over about 20 ms.
@@ -46,8 +67,7 @@ Translate gives clean tones the same reach.
   roll-off at 9 kHz), mono. "Audible on phone" is the share of the sound's power that survives the preview, in dB over
   300 ms, with a 0–1 meter mapping (−60 dB empty, 0 dB full). It's an atomic the editor can poll.
 - **Still to come:**
-  - Wiring (tap after Low Glue, harmonics added after the sum, preview on the monitored output only), parameters,
-    state and the UI (Translate knob, Advanced drawer, Phone preview toggle, audible-on-phone indicator).
+  - A control for the harmonic range's low corner (fixed at 120 Hz for now).
   - Choosing the default Amount and harmonic range by ear. Low E's harmonics 2–5 (82–206 Hz) sit mostly below a
     phone's band, so a higher default range low corner, or harmonics above the 5th, may translate better.
 
@@ -73,10 +93,42 @@ All in `Tests/TranslateTests.cpp` (category `Translate`), at 48 kHz:
 - *CPU*: Translate 0.14 %, phone preview 0.04 % of one core (budgets 0.5 % / 0.3 %, plain Release only).
 - The key tests were mutation-checked: each failed with its mechanism removed.
 
+In the plugin, `Tests/WiringTests.cpp` (category `Wiring`), at 48 kHz:
+
+- *Translate 0 is bit-identical*: with every other Translate and envelope-filter setting far from its default, the
+  output matches an instance at the defaults sample for sample (DI and with a capture; 0 of 96000 samples differ).
+- *Fundamental unchanged, harmonics added, Amount law*: a 55 Hz note keeps its fundamental within 0.2 dB at 100 %.
+  The 3rd harmonic is −8.3 dB re the fundamental at 100 %, −20.3 dB at 50 % (the −12 dB square law), −159.8 dB at 0 %.
+- *The tap is the clean band*: a 110 Hz note's 330 Hz harmonic is −19.3 dB with Split at 1 kHz and −45.9 dB with
+  Split at 50 Hz, where the note is out of the clean band (tapping the full-range signal instead fails: −26 dB).
+- *After the sum*: Amp mode with a silent capture still carries the harmonics.
+- *The gate closes Translate*: a 55 Hz note at −12 dBFS, then the same note at −52 dBFS (below a −40 dB threshold),
+  Range −30 dB, Release 100 ms, Translate 100 %. Once the gate has closed, the note is −30.00 dB against the gate off
+  and its 110 + 165 + 220 Hz harmonics −30.00 dB (bound: within 1 dB of the note's drop); while the gate is open the
+  harmonics change 0.000 dB (bound 0.05 dB). Gate off: the output is bit-identical whatever the gate's settings (0
+  samples differ). Mutation-checked: without the gate's gains on the harmonics, they drop −0.00 dB; harmonics gated by
+  the detector even with the gate off differ in 50560 samples.
+- *Phone preview*: on, 41 Hz drops −74.3 dB and 1 kHz rises +4.6 dB; it's absent from the saved state, Off in a new
+  instance and after a restore (mutation-checked: without the reset on restore the test fails). *Audible on phone*
+  for a low E: 0 % bare, 33 % with Translate 60 %. *Labelled on the panel*: the toggle reads "Phone preview" with
+  a visible "affects the output" line under it, which while on names the output and renders in the warning colour
+  (mutation-checked: with the line blank the test fails).
+- *Real-time*: automation of every new parameter each block, with listen and phone toggling: 0 allocations, no NaN.
+  Bit-identical across block patterns 512 vs 1/17/64/4096/333 in two runs: X-ray with the gate on, and phone preview
+  (mutation-checked: an X-ray that resets on short blocks differs in 93580 samples). Latency unchanged at 44.1, 48
+  and 96 kHz.
+
 ## Listening sign-off
 
 pending (Peter: the same riff on a phone, Translate off vs on; and the defaults on full-range speakers)
 
 ## Changelog
 
+- 2026-10-30 — Wired into the plugin: Translate taps the clean band after Low Glue and adds after the sum; phone
+  preview as a never-saved runtime toggle with the "audible on phone" reading; parameters and the Extras area
+  (uncommitted).
+- 2026-10-30 — Review fixes: the harmonics follow the gate; the Phone preview's "affects the output" warning is
+  visible on the panel; the chunking test covers X-ray (uncommitted).
+- 2026-10-30 — The gate closes Translate too (maintainer ruling): the gate-closed test now measures the harmonics
+  against the Range and checks gate off is untouched (uncommitted).
 - 2026-10-30 — Translate and phone preview DSP blocks with tests; not wired yet (9070d28).

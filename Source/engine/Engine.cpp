@@ -139,6 +139,23 @@ bool Engine::prepare(double hostSampleRate, int maxHostBlockSize, const Paramete
     cleanBypass.assign((size_t) block, 0.0f);
     gateGains.assign((size_t) block, 1.0f);
 
+    // N33W: the envelope filter (applyParameters() above set its settings, so prepare() starts at them without a glide),
+    // Translate, X-ray, phone preview, and the listen gains at the current requests.
+    envFilter.prepare(rate, block); // allocates the follower's hold buffer
+    translate.prepare(rate, block);
+    translateGate.prepare(maxGateDelaySamples);
+    phonePreview.prepare(rate, block);
+    xray.prepare(rate);
+    for (auto* buffer : { &envDetector, &envScratch, &translateTap, &translateOut, &phoneScratch })
+        buffer->assign((size_t) block, 0.0f);
+    const auto listen = getListen();
+    listenClean.snapTo(listen == Listen::soloAmp ? 0.0f : 1.0f);
+    listenTranslate.snapTo(listen == Listen::soloAmp ? 0.0f : 1.0f);
+    listenAmp.snapTo(listen == Listen::soloClean ? 0.0f : 1.0f);
+    listenXray.snapTo(listen == Listen::xray ? 1.0f : 0.0f);
+    phoneAmount.snapTo(getPhonePreview() ? 1.0f : 0.0f);
+    phonePublishCountdown = 0;
+
     reapRetired();
     return ready;
 }
@@ -230,6 +247,16 @@ void Engine::applyParameters(const Parameters& p)
     limiterEnabled = p.limiterEnabled;
     bypassInputFilters = p.bypassInputFilters;
     captureFullRange = p.captureFullRange;
+
+    // N33W: the setters only change targets (both blocks smooth per sample or on their own control grid).
+    envSettings = p.env;
+    envFilter.setEnabled(p.env.enabled);
+    envFilter.setSettings(p.env.settings);
+    envFilter.setCalibration(envelopeCalibrationFor(p));
+    translateSettings = p.translate;
+    translate.setAmount(p.translate.amount);
+    translate.setRange(p.translate.rangeLowHz, p.translate.rangeHighHz);
+    translate.setCharacter(p.translate.character);
 }
 
 void Engine::process(float* io, int numHostSamples, const Parameters& parameters)
@@ -277,15 +304,21 @@ void Engine::processAtEngineRate(float* io, int numSamples)
     // Decided once per block, at its start (accepted: a True DI fade ending mid-block counts from the next block).
     const bool trueDiOnly = !trueDiAmount.isSmoothing() && trueDiAmount.getTargetValue() >= 1.0f;
 
-    // Taps, before compression.
+    // Taps, before compression (N33W: the sonar tap and the envelope filter's detector below).
     tuner.pushSamples(io, numSamples);
     const auto detected = gateDetector.process(io, numSamples);
     meters.gateOpen.store(gateDetector.isOpen(), std::memory_order_relaxed);
+    // N33W: the sonar tap and the envelope filter's detector (15 §2: the analysis taps are pre-compression).
+    sonar.push(io, numSamples);
+    std::copy(io, io + numSamples, envDetector.begin());
+    updateListenTargets();
 
     comp.process(io, numSamples);
     // The detector also runs while Comp is off (so engaging never grabs); show only reduction that is applied.
     if (compActive && !trueDiOnly)
         raise(meters.compGainReductionDb, comp.getBlockMaxGainReductionDb());
+
+    processEnvelopeFilter(io, numSamples); // N33W: after Comp, before the split (full range)
 
     std::copy(io, io + numSamples, dry.begin());
     if (captureFullRange)
@@ -293,6 +326,9 @@ void Engine::processAtEngineRate(float* io, int numSamples)
         // Test seam: the capture on the whole signal, as before the split (tests of the slot mechanics use it).
         amp.process(io, numSamples);
         std::fill(cleanBypass.begin(), cleanBypass.begin() + numSamples, 0.0f);
+        std::fill(translateTap.begin(), translateTap.begin() + numSamples, 0.0f); // N33W: no clean band here
+        for (auto* gain : { &listenClean, &listenAmp })
+            gain->skip(numSamples);
         splitAmount.setTargetValue(safeDi ? 0.0f : 1.0f);
         if (splitAmount.isSmoothing() || splitAmount.getTargetValue() < 1.0f)
             for (int i = 0; i < numSamples; ++i)
@@ -320,6 +356,8 @@ void Engine::processAtEngineRate(float* io, int numSamples)
 
     eq.process(io, numSamples);
 
+    processTranslateAndListen(io, numSamples, count); // N33W: + Translate harmonics (gated), then X-ray
+
     // Fully in True DI the processed path isn't heard, so the NaN guard can't see it. A capture (or cab) that broke
     // meanwhile is quarantined here as the guard would, and the processed path's states are cleared, so nothing
     // non-finite is left to come back when True DI is released. The output (the dry path) isn't muted.
@@ -345,6 +383,7 @@ void Engine::processAtEngineRate(float* io, int numSamples)
     nanGuard.process(io, numSamples, chainReset);
 
     outputGain.process(io, numSamples);
+    processPhonePreview(io, numSamples); // N33W: monitoring aid, after everything (runtime toggle, never saved)
     // Metered before the mute: while tuning silently the meters keep running (15 §5).
     raise(meters.outputPeakDb, peakDb(io, numSamples));
     muteGain.process(io, numSamples);
@@ -377,6 +416,7 @@ void Engine::processSplit(float* io, int numSamples)
     split.processPre(io, numSamples);
     amp.process(split.ampBand(), numSamples);
     split.processPost(numSamples, amp.getBlockFade());
+    std::copy(split.translateTap(), split.translateTap() + numSamples, translateTap.begin()); // N33W
 
     // Mix. The cab is linear, so with w = Whole rig amount:
     //   cab(DI + amp + w clean) + (1 - w) clean
@@ -385,13 +425,27 @@ void Engine::processSplit(float* io, int numSamples)
     const float* di = split.diOut();
     const float* clean = split.cleanBand();
     const float* ampOut = split.ampOut();
-    for (int i = 0; i < numSamples; ++i)
-    {
-        const auto n = (size_t) i;
-        const float w = wholeRigAmount.getNextValue();
-        io[i] = di[n] + ampOut[n] + w * clean[n];
-        cleanBypass[n] = (1.0f - w) * clean[n];
-    }
+    if (listenIsOff())
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const auto n = (size_t) i;
+            const float w = wholeRigAmount.getNextValue();
+            io[i] = di[n] + ampOut[n] + w * clean[n];
+            cleanBypass[n] = (1.0f - w) * clean[n];
+        }
+    else
+        // N33W: Solo Clean / Solo Amp (each band's listen gain). The DI output follows the clean band's gain: it carries
+        // weight only in DI (no capture, DI mode, Safe DI), where it is the clean sound, so Solo Clean plays it and Solo
+        // Amp is silent (ruled 2026-10-30); in the other modes it is exactly 0. A muted band is exactly 0.
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const auto n = (size_t) i;
+            const float w = wholeRigAmount.getNextValue();
+            const float gc = listenClean.getNextValue(), ga = listenAmp.getNextValue();
+            const float c = gc > 0.0f ? gc * clean[n] : 0.0f;
+            io[i] = (gc > 0.0f ? gc * di[n] : 0.0f) + (ga > 0.0f ? ga * ampOut[n] : 0.0f) + w * c;
+            cleanBypass[n] = (1.0f - w) * c;
+        }
     if (split.isCleanHeard())
         raise(meters.lowGlueGainReductionDb, split.getGlueGainReductionDb());
     // Amp band not heard (DI, Safe DI, no capture): a capture that went non-finite (or ran away) must not leave it in
@@ -517,6 +571,9 @@ void Engine::resetProcessedPath() noexcept
     split.reset();
     cleanBypassDelay.reset();
     eq.reset();
+    envFilter.reset(); // N33W
+    translate.reset();
+    xray.reset();
     // Flagged once per broken model, not per block: a runaway outside the slots is reset here every block it lasts.
     if (ampQuarantined || cabQuarantined)
         hiddenQuarantines.fetch_add(1, std::memory_order_relaxed);
@@ -554,5 +611,136 @@ void Engine::ChainReset::reset() noexcept
     e.trueDiDelay.reset();
     e.eq.reset();
     e.limiter.reset();
+    e.envFilter.reset(); // N33W
+    e.translate.reset();
+    e.xray.reset();
+    e.phonePreview.reset();
+}
+
+// ---- N33W ---------------------------------------------------------------------------------------------------------
+
+double Engine::compGainAtLoudestNoteDb(const CompParameters& c, double loudestNoteDb, double typicalDb) noexcept
+{
+    namespace cmp = umbriel::dsp::comp;
+    using Curve = cmp::Engine;
+    const double ratio = c.ratio >= umbriel::params::compRatioInfinity
+                             ? Curve::limitRatio
+                             : std::clamp((double) c.ratio, 1.0, cmp::Compressor::maxFiniteRatio);
+    const double knee = std::clamp((double) c.kneeDb, 0.0, cmp::Compressor::maxKneeDb);
+    const double amount = std::clamp((double) c.amountDb, 0.0, cmp::Compressor::maxAmountDb);
+    const double thresholdRel = std::clamp(Curve::thresholdRelForGr(amount, ratio, knee),
+                                           cmp::Compressor::minThresholdRelDb, cmp::Compressor::maxThresholdRelDb);
+    const double grDb = -Curve::staticGainDb(0.0, thresholdRel, ratio, knee);
+    const double makeupDb = c.autoGain ? -Curve::staticGainDb(typicalDb - loudestNoteDb, thresholdRel, ratio, knee) : 0.0;
+    const double mix = std::clamp((double) c.mix, 0.0, 1.0);
+    const double outputDb = std::clamp((double) c.outputDb, -cmp::Compressor::maxOutputDb, cmp::Compressor::maxOutputDb);
+    const double gain = std::pow(10.0, outputDb / 20.0) * (mix * std::pow(10.0, (makeupDb - grDb) / 20.0) + 1.0 - mix);
+    return 20.0 * std::log10(std::max(gain, 1.0e-6));
+}
+
+umbriel::dsp::envf::Calibration Engine::envelopeCalibrationFor(const Parameters& p) noexcept
+{
+    const double lowCut = p.env.settings.detectorLowCutHz;
+    auto c = p.env.calibration.at(std::isfinite(lowCut) ? lowCut : 0.0);
+    if (p.comp.enabled && !p.safeDi)
+    {
+        const size_t style = (size_t) std::clamp(p.comp.style, 0, 2);
+        const double gainDb = compGainAtLoudestNoteDb(p.comp, p.loudestNoteDb[style], p.typicalDb[style]);
+        c.audioDb += gainDb;
+        if (p.env.detectorAfterComp)
+        {
+            c.smoothDb += gainDb;
+            c.fastDb += gainDb;
+        }
+    }
+    return c;
+}
+
+// Once per engine block, at its start: the listen gains' targets from the latest request (20 ms ramps).
+void Engine::updateListenTargets() noexcept
+{
+    const auto mode = getListen();
+    const int ramp = (int) std::lround(listenFadeSeconds * spec.sampleRate);
+    listenClean.setTarget(mode == Listen::soloAmp ? 0.0f : 1.0f, ramp); // the clean band and the DI output
+    listenTranslate.setTarget(mode == Listen::soloAmp ? 0.0f : 1.0f, ramp);
+    listenAmp.setTarget(mode == Listen::soloClean ? 0.0f : 1.0f, ramp);
+    listenXray.setTarget(mode == Listen::xray ? 1.0f : 0.0f, ramp);
+}
+
+bool Engine::listenIsOff() const noexcept
+{
+    for (const auto* gain : { &listenClean, &listenAmp })
+        if (gain->isSmoothing() || gain->getTarget() != 1.0f)
+            return false;
+    return true;
+}
+
+// After Comp, before the split. Once off and faded out, the filter runs on a copy (it stays warm, so engaging never
+// grabs) and the signal is left exactly as it was.
+void Engine::processEnvelopeFilter(float* io, int numSamples) noexcept
+{
+    const float* detector = envSettings.detectorAfterComp ? nullptr : envDetector.data();
+    if (!envSettings.enabled && envFilter.isFullyOff())
+    {
+        std::copy(io, io + numSamples, envScratch.begin());
+        envFilter.process(envScratch.data(), detector, numSamples);
+        return;
+    }
+    envFilter.process(io, detector, numSamples);
+}
+
+// After the Bass EQ: + Translate's harmonics (following the clean band's solo gain), then X-ray. Translate always runs
+// (it stays warm); with Amount 0 and its gain at 0 nothing is added, so the output is bit-identical. The harmonics get
+// the gate's gains (gateGains, still this block's), delayed by the tap's latency (the amp slot's, which the clean band's
+// matched delay follows), as the summed signal got them, so the gate closes Translate too (ruled 2026-10-30); with the
+// gate off those gains are exactly 1.
+void Engine::processTranslateAndListen(float* io, int numSamples, int gateCount) noexcept
+{
+    const bool translateHeard = translateSettings.amount > 0.0f || translate.getAmountGain() > 0.0;
+    translate.process(translateTap.data(), translateOut.data(), numSamples);
+    translateGate.setDelaySamples(amp.latencySamples());
+    translateGate.process(translateOut.data(), numSamples, { gateGains.data(), gateCount });
+    if (translateHeard)
+        for (int i = 0; i < numSamples; ++i)
+            io[i] += listenTranslate.getNextValue() * translateOut[(size_t) i];
+    else
+        listenTranslate.skip(numSamples);
+
+    if (listenXray.isSmoothing() || listenXray.getTarget() > 0.0f)
+    {
+        xray.setSplitHz(splitSettings.splitHz);
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float band = xray.tick(io[i]);
+            const float x = listenXray.getNextValue();
+            io[i] = x >= 1.0f ? band : io[i] + x * (band - io[i]);
+        }
+    }
+    else
+    {
+        xray.reset(); // re-entering starts from rest (under the 20 ms fade-in)
+    }
+}
+
+// The output after the output gain. The simulation always runs on a copy, for the "audible on phone" estimate; while
+// the toggle is on (or fading) the output crossfades to it.
+void Engine::processPhonePreview(float* io, int numSamples) noexcept
+{
+    phoneAmount.setTarget(getPhonePreview() ? 1.0f : 0.0f, (int) std::lround(phoneFadeSeconds * spec.sampleRate));
+    std::copy(io, io + numSamples, phoneScratch.begin());
+    phonePreview.process(phoneScratch.data(), numSamples);
+    if (phoneAmount.isSmoothing() || phoneAmount.getTarget() > 0.0f)
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float a = phoneAmount.getNextValue();
+            io[i] = a >= 1.0f ? phoneScratch[(size_t) i] : io[i] + a * (phoneScratch[(size_t) i] - io[i]);
+        }
+    phonePublishCountdown -= numSamples;
+    if (phonePublishCountdown <= 0)
+    {
+        phoneAudibility.store((float) umbriel::dsp::translate::PhonePreview::toMeter(phonePreview.getAudibilityDb()),
+                              std::memory_order_relaxed);
+        phonePublishCountdown += (int) std::lround(phoneAudibilityPublishSeconds * spec.sampleRate);
+    }
 }
 } // namespace engine

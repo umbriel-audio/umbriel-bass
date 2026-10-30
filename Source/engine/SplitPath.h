@@ -220,7 +220,7 @@ public:
 
         const auto size = (size_t) std::max(1, maxBlockSize);
         for (auto* buffer : { &low2, &high2, &low4, &high4, &ap2, &ap4, &full, &fullClean, &fullAmp, &clean, &amp, &di,
-                              &slopes, &driveGains, &fizzed })
+                              &slopes, &driveGains, &fizzed, &translateSource })
             buffer->assign(size, 0.0f);
 
         setParameters(initial);
@@ -405,6 +405,9 @@ public:
     {
         matchDelay.process(clean.data(), numSamples, slotFade);
         diDelay.process(di.data(), numSamples, slotFade);
+        // N33W: the Translate tap (15 §2): the clean band after Low Glue, lined up with the amp band, before Align and
+        // the mode weight, so Translate hears the clean band in every mode.
+        std::copy(clean.begin(), clean.begin() + numSamples, translateSource.begin());
 
         ampDcBlocker.process(amp.data(), numSamples);
         postCaptureLast = amp[(size_t) std::max(0, numSamples - 1)];
@@ -437,6 +440,7 @@ public:
     const float* cleanBand() const noexcept { return clean.data(); }
     const float* ampOut() const noexcept { return amp.data(); }
     const float* diOut() const noexcept { return di.data(); }
+    const float* translateTap() const noexcept { return translateSource.data(); } // N33W
 
     float getGlueGainReductionDb() const noexcept { return glue.getBlockMaxGainReductionDb(); }
     // N14b: LN-low from the active bass profile (detector units after the calibration gain). Audio thread.
@@ -466,6 +470,6 @@ private:
     float postCaptureLast = 0.0f;
     double fizzTargetHz = fizzAutoHz;
     std::vector<float> low2, high2, low4, high4, ap2, ap4, full, fullClean, fullAmp, clean, amp, di, slopes,
-        driveGains, fizzed;
+        driveGains, fizzed, translateSource;
 };
 } // namespace engine

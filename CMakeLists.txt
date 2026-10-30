@@ -447,3 +447,32 @@ target_sources(UmbrielBassTests PRIVATE Source/ui/CalibrationFlow.cpp Source/ui/
 # The alignment utility (N12) now ships: the processor fits on a worker thread and the split path applies the result.
 target_sources(UmbrielBass PRIVATE Source/analysis/Alignment.cpp Source/engine/AutoAlign.cpp)
 target_sources(UmbrielBassTests PRIVATE Source/engine/AutoAlign.cpp Tests/AutoAlignTests.cpp)
+# ---- TONE3000 service (N21): PKCE sign-in, loopback redirect, allow-listed HTTPS, token store, capped downloads ---
+# Not in the plugin yet (N22 wires the UI); the tests drive it through a scripted transport, never the network.
+# The publishable key is never committed: pass -DUMBRIEL_T3K_PUBLISHABLE_KEY=... at configure time (CI secret) or set
+# T3K_PUBLISHABLE_KEY in the environment at run time; without either the service reports "not configured".
+set(UMBRIEL_NET_SOURCES
+    Source/net/JuceTransport.cpp
+    Source/net/HostPolicy.cpp
+    Source/net/Pkce.cpp
+    Source/net/LoopbackListener.cpp
+    Source/net/SecureStore.cpp
+    Source/net/Tone3000Types.cpp
+    Source/net/Tone3000Service.cpp)
+target_sources(UmbrielBassTests PRIVATE ${UMBRIEL_NET_SOURCES} Tests/Tone3000Tests.cpp)
+target_compile_definitions(UmbrielBassTests PRIVATE
+    UMBRIEL_T3K_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/Tests/fixtures/tone3000")
+if(UMBRIEL_T3K_PUBLISHABLE_KEY)
+    target_compile_definitions(UmbrielBassTests PRIVATE UMBRIEL_T3K_PUBLISHABLE_KEY="${UMBRIEL_T3K_PUBLISHABLE_KEY}")
+endif()
+if(WIN32)
+    target_link_libraries(UmbrielBassTests PRIVATE bcrypt advapi32)
+endif()
+# ---- Hero display (N19): sonar low-end display, draggable Split line, band handles, sum health, Listen -----------
+# MainPanel (N18's UI sources) places the display, so both product and tests compile these with it.
+set(UMBRIEL_HERO_SOURCES Source/ui/Sonar.cpp Source/ui/HeroDisplay.cpp)
+target_sources(UmbrielBass PRIVATE ${UMBRIEL_HERO_SOURCES})
+target_sources(UmbrielBassTests PRIVATE ${UMBRIEL_HERO_SOURCES} Tests/HeroDisplayTests.cpp)
+# ---- Envelope filter, Translate, phone preview, listen modes, sonar tap wired into the engine (N33W) ------------
+# The blocks stay header-only (Source/dsp/EnvelopeFilter.h, Translate.h, PhonePreview.h; Source/engine/Listen.h).
+target_sources(UmbrielBassTests PRIVATE Tests/WiringTests.cpp)

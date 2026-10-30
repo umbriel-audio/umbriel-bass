@@ -35,6 +35,14 @@ the chip to re-align. In the Split advanced drawer, **Polarity**, **Rotate** and
 over by hand: while Auto, the Rotate and Fine delay knobs show the value Auto chose, and grabbing one, or switching
 its Auto toggle off (by hand or by automation), starts from that value, so nothing jumps.
 
+**The display.** The hero display shows your low end as a scrolling sonar picture, with the Split as a line you can
+drag: the open strings' fundamentals left of the line stay clean, and the ticks under the picture (B E A D G) show
+where they fall. Drag the **Clean** and **Amp** handles up or down to set each band's level (the bottom is -inf). A
+small curve along the bottom shows how well the bands add at every Split, as the phase fit predicts it, with a readout
+for the current Split ("sum within 0.1 dB", "notch 2.4 dB"). **Solo Clean**, **Solo Amp** and **X-ray** (only the
+crossover region, where the bands meet) let you hear one part at a time: click to listen until you click again, or
+hold to listen only while held. Listening is never saved, and closing the editor turns it off.
+
 ## Why it's built this way
 
 - **Split by default once a capture loads.** The capture only sees the band above the split, so it never
@@ -109,8 +117,49 @@ its Auto toggle off (by hand or by automation), starts from that value, so nothi
   inverted the second, so a sweep or automation through 180° or 0° never changes band (no dropout); **Fine delay** 0-2 ms on the clean band with **Delay auto**. All
   default to Auto. **Phase chip** on the Split module: Measuring / Locked / OK / Check / Manual; a click re-aligns
   (every control back to Auto, measured again).
+- **Hero display** (N19): the sonar (25 Hz-2 kHz, log axis) of the signal before Comp. **Split line**: drag (Shift
+  for fine), double-click for 150 Hz, arrows a semitone (Shift 1 Hz), Page Up/Down half an octave, Home/End 50 /
+  1000 Hz; a drag is one host gesture (one automation move, one undo step). The Split knob and the line are the same
+  parameter. **Clean / Amp handles**: the plot's top is +12 dB, its bottom -inf; arrows 0.5 dB (Shift 0.1), Page 6 dB,
+  Home -inf, End +12 dB, double-click 0 dB. **Open-string ticks** at B0 30.9, E1 41.2, A1 55, D2 73.4 and G2 98 Hz.
+  **Sum health**: the fit's predicted notch at the current Split, interpolated in log Split between its grid fits for
+  the current slope (Blend mode reads the Blend fit), coloured like the Phase chip; "not measured" with no capture or
+  when the fit failed (a fallback isn't a prediction), "measuring…", "manual phase" (the prediction doesn't describe
+  manual settings), "no band sum" in Amp and DI. The curve covers the Splits the fit's grid spans, in Split mode.
+  **Listen**: Solo Clean / Solo Amp / X-ray, one at a time; a click latches, a second click (or another button) ends
+  it, holding longer than 0.4 s listens only while held; keys and screen readers toggle. With no capture, in DI mode
+  or Safe DI (only the DI is heard), Solo Clean plays the DI, the clean sound, and Solo Amp is silent (ruled by the
+  maintainer, 2026-10-30).
 
 ## Proof
+
+Category "HeroDisplay" (`UmbrielBassTests HeroDisplay`), on the real processor's parameters:
+
+- "Dragging the Split line maps pixels to Hz on the log axis and writes splitFreq as one gesture": halfway between
+  the 100 and 400 Hz pixels reads 200.0 Hz (a linear axis would read 250); the drag ends on the 400 Hz pixel, stops at
+  1000 Hz past the end, records one gesture, and the Split knob follows; a parameter change moves the line.
+  Mutation-checked: a linear pixel-to-Hz map fails ("halfway between the 100 and 400 Hz pixels: 962.0 Hz"); a gesture
+  per drag event fails ("one gesture for the whole drag -- Expected value: 1, Actual value: 5").
+- "Double-click resets Split to 150 Hz; the keyboard steps it, one gesture per key" (balanced, never nested), in
+  JUCE's event order (down, up, down, up, then mouseDoubleClick): the second press resets, a wobble during it keeps
+  150 Hz, two gestures in all. Mutation-checked: resetting only in mouseDoubleClick fails ("the second press resets
+  to 150 Hz -- Actual value: 600", "a wobble keeps 150 Hz -- Actual value: 700", 3 gestures).
+- "Band handles write Clean / Amp level by vertical drag, one gesture each, -inf at the bottom": 30 px up from 0 dB is
+  the expected dB within 0.15; the bottom reads "-inf". Mutation-checked: without the -inf text, "shown as -inf --
+  Actual value: -37.0 dB".
+- "Open-string ticks sit at B0 30.9, E1 41.2, A1 55, D2 73.4, G2 98 Hz, and the tuner lights its string": each within
+  1 px of width x log(f / 25) / log(80), all left of the default line.
+- "Sum health interpolates splitNotchDb in log Split per slope, with honest states": a synthetic table (LR4 1 dB at
+  100 Hz, 3 dB at 150 Hz, LR2 10 dB everywhere, one missing fit) reads 2.0 dB at the log midpoint, 1.981 dB at
+  122 Hz ("notch 2.0 dB"), the LR2 fits for LR2, "sum within 0.1 dB" under 0.1 dB, and the states above; the curve
+  dips deeper at 150 than at 100 Hz and is absent where the fit predicts nothing. Mutation-checked: interpolating in
+  Hz instead of log Split fails ("at 122 Hz, LR4 -- Expected value within 1e-06 of: 1.98085, Actual value: 1.88").
+- "Listen buttons: a click latches until a second click, a hold listens while held; off when closed".
+  Mutation-checked: without the second-press release, "and turns it off on release" fails; without the off on close,
+  "closing the display turns Listen off (it's momentary)" fails.
+- The sonar, timer and accessibility checks are in the [editor](editor.md)'s proof.
+
+Category "Split" in the test suite:
 
 Category "Split" in the test suite:
 
@@ -303,6 +352,19 @@ Category "AutoAlign" in the test suite (auto phase-match on the real processor):
 
 ## Known limits
 
+- **The sum-health curve is the fit's prediction** at the Splits it measured (interpolated between them), not a live
+  measurement and not a frequency response. Overlap isn't in it (the fit doesn't model Overlap), and Blend shows only
+  a readout. The Overlap zone, the per-band energy meters and comp sliver, the Blend-mode layer drawing and
+  double-click-to-type are not built yet.
+- **Listen row.** Solo Clean, Solo Amp and X-ray (the sum band-passed ±1 octave
+  around Split) are momentary: never saved, Off on reopen, 20 ms crossfades. Where only the DI is heard (no capture,
+  DI mode, Safe DI) the DI counts as the clean sound: Solo Clean plays it and Solo Amp is silent (ruled by the
+  maintainer, 2026-10-30). The buttons are in the hero display. Proof: the "Listen" tests in
+  `Tests/WiringTests.cpp`. Solo Clean with no capture, in DI mode and in Safe DI is within 0.01 dB of the DI at 50 Hz
+  and 1 kHz (bound 0.1 dB) and Solo Amp is silent (exact zeros); with a capture in Split mode Solo Clean has no 1 kHz
+  (−66 dB). Mutation-checked: muting the DI in Solo Clean again fails ("Solo Clean plays the DI", −240 dB). X-ray follows Split: at Split 600 Hz it passes 600 Hz (−0.1 dB) and takes 75 Hz and
+  4.8 kHz out (−48.2 / −51.2 dB). This was mutation-checked: an X-ray fixed at 150 Hz fails. X-ray output is
+  bit-identical however the host chunks blocks.
 - **A Slope change dips everything above about twice Split for about 10 ms.** LR2's sum is inverted above Split and
   LR4's isn't, so the 20 ms crossfade between them passes through a null there (2 kHz at Split 150 Hz: about -31 dB
   mid-fade, below -6 dB for 10 ms; -3.5 dB at Split; nothing below Split). It happens on the DI path too (with no
@@ -337,7 +399,8 @@ Category "AutoAlign" in the test suite (auto phase-match on the real processor):
 
 ## Listening sign-off
 
-pending: Split 150 Hz, Low Glue 30 % and the Fizz Auto corner by ear at the v0.3 alpha; mode switching with Level
+pending: Solo Clean / Solo Amp / X-ray by ear once the processor's listen modes are wired (does X-ray make a notch
+easy to hear?). Split 150 Hz, Low Glue 30 % and the Fizz Auto corner by ear at the v0.3 alpha; mode switching with Level
 lock on (is each mode the same loudness by ear?), the Blend law in both modes, and Clean LPF / Amp HPF. Auto phase-match
 (the v0.3 alpha by-ear check): Split 150 Hz with real captures, aligned against Polarity-only (Manual), on 5
 captures; the correction fading in after a load.
@@ -367,3 +430,8 @@ captures; the correction fading in after a load.
   the seed is never re-written (no stream of gesture-less host edits); a Rotate or Fine delay value automated in the
   same block as its Auto flag turning off (or set just before Auto on the message thread) plays as set instead of
   being overwritten by the seed (9070d28).
+- 2026-10-30 — Hero display: draggable Split line (one gesture per drag), Clean / Amp level handles, open-string
+  ticks, sum-health readout and curve from the fit, Solo Clean / Solo Amp / X-ray buttons wired to the engine's listen
+  modes, sonar fed by the engine's pre-comp tap (uncommitted).
+- 2026-10-30 — Listen row: with no capture, in DI mode or Safe DI, Solo Clean plays the DI (the clean sound) instead
+  of silence; Solo Amp stays silent there (maintainer ruling) (uncommitted).

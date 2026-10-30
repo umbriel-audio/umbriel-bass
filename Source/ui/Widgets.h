@@ -41,6 +41,14 @@ inline constexpr const char* alignPolarity = "alignPolarity";
 inline constexpr const char* alignRotateAuto = "alignRotateAuto";
 inline constexpr const char* alignRotate = "alignRotate";
 inline constexpr const char* alignDelayAuto = "alignDelayAuto";
+// N33W: the envelope filter's simple layer and Translate (its advanced controls bind by registry ID).
+inline constexpr const char* envOn = "envOn";
+inline constexpr const char* envSound = "envSound";
+inline constexpr const char* envSweep = "envSweep";
+inline constexpr const char* envCutoff = "envCutoff";
+inline constexpr const char* envResonance = "envResonance";
+inline constexpr const char* envMix = "envMix";
+inline constexpr const char* translateAmount = "translateAmount";
 inline constexpr const char* alignDelay = "alignDelay";
 } // namespace ids
 

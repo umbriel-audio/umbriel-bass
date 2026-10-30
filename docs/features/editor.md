@@ -46,7 +46,13 @@ the theme you left it. Everything works from the keyboard and with a screen read
   theme; **Embed my capture files in sessions**, off by default and saved with the session: your own .nam and .wav
   files travel inside the session, TONE3000 files never do) · Dev panel toggle.
 - **Input:** Trim + meter, Calibrate (placeholder). Drawer: Sub HPF.
-- **Hero display:** a placeholder for the sonar display, with the tuner (note, cents, Hz).
+- **Hero display** (N19): the sonar, a scrolling low-end spectrogram of your playing (before the compressor) on a log
+  axis from 25 Hz to 2 kHz, the clean side tinted cool and the amp side warm; the draggable **Split** line; **Clean**
+  and **Amp** level handles; open-string ticks (B E A D G, the one the tuner hears lit); the **sum-health** readout and
+  curve; **Solo Clean**, **Solo Amp** and **X-ray**; and the tuner (note, cents, Hz). See the
+  [split amp](split-amp.md) for what each does. The sonar draws at most 30 frames a second, only while the display is
+  on screen, and stops drawing (no analysis, no repaint) once the input has stayed below -90 dBFS for longer than
+  the visible history; the first sound above that wakes it.
 - **Split:** Mode and Blend (placeholders until the next batch adds them), Split, Drive, Low Glue, Phase chip
   (placeholder). Drawer: Slope, Overlap, Clean level, Amp level, Grunt, Attack, Cab on, Fizz auto, Fizz, and Level
   lock, Clean LPF, Amp HPF (placeholders until the next batch adds them).
@@ -71,7 +77,8 @@ the theme you left it. Everything works from the keyboard and with a screen read
   Bass\` on Windows), written atomically; a missing or damaged file just means defaults. With several editors open, each writes only what it
   changed (re-reading the file first), so one never undoes another's theme or size.
 - **Keyboard:** Tab moves through the controls in signal order (header, Input, Comp, Split, Amp, EQ, Output, then the
-  open drawer; a module's Advanced button comes after its controls). Knobs: arrows move 1 % (Shift for fine steps),
+  open drawer; a module's Advanced button comes after its controls; the hero display's Split line, band handles and
+  Listen buttons come last). Knobs: arrows move 1 % (Shift for fine steps),
   Page Up/Down 10 %, Home/End to the ends; toggles: Space or Return; choices: arrows. Each key press is one host
   gesture (one undo step). The focused control has a ring in the theme's strong accent.
 - **Screen readers:** every control has its parameter's full name, a description, and its value with the unit;
@@ -141,6 +148,34 @@ Accessibility (category `Accessibility`, `UmbrielBassTests Accessibility`, the e
   in a snapshot only with focus. Mutation-checked: without the ring on buttons, "Settings button: focus adds
   ring-coloured pixels (0 -> 0)".
 
+Hero display (category `HeroDisplay`, `UmbrielBassTests HeroDisplay`; headless, plus the real editor in a window for
+the timer and accessibility checks). The display's own controls are listed under the [split amp](split-amp.md); the
+editor-level checks:
+
+- "The sonar draws the injected tap without allocating per frame": a 100 Hz sine at -12 dBFS reads 0.905 in the
+  100 Hz column, 0.000 at 1 kHz; 30 frames (tap read, FFT, new row) make 0 heap operations, and the paint makes
+  exactly what one bare image blit of the same picture makes in JUCE's software renderer (a clip region per blit
+  inside JUCE: 60 heap operations per 30 in Release, 210 in Debug where malloc and free are counted too), so it adds
+  none of its own. Silence fades the picture; once it is
+  blank, frames draw nothing until sound returns. Mutation-checked: a buffer allocated per frame fails ("no heap
+  allocation in a frame's analysis -- Expected value: 0, Actual value: 60"); drawing on through silence fails
+  ("blank and silent: no rows drawn, no repaints -- Expected value: 268, Actual value: 278").
+- "The sonar idles on a silent input that keeps arriving (below -90 dBFS), and wakes on signal": the engine pushes
+  every block, so the tap delivers a -100 dBFS sine every frame; 165 frames draw over the first 174 (164 rows of
+  history), then 0 over the next 60 while the tap is still drained; a -80 dBFS signal draws the next frame, and every
+  frame after. Mutation-checked: idling only when nothing arrives fails ("silent past the visible history: no
+  analysis, no rows, no repaints -- Expected value: 174, Actual value: 234").
+- "The sonar draws at most 30 fps and its timer runs only while the display shows": advance() called every 1 ms for
+  3 s draws 90 frames; the timer interval is 34 ms; it runs with the editor on screen and stops when the editor is
+  hidden, when the display is hidden and with the Dev panel in front, and the editor's tick restarts it. Mutation-checked:
+  without the pacing, 3000 frames; without the stop, "hidden: the next tick stops the timer (no analysis)" fails.
+- "The Split line, band handles and Listen buttons are named and valued for screen readers": in the window the
+  accessibility tree reads "Split = 220 Hz, Clean level = 0.0 dB, Amp level = -inf, Solo Clean = Off, Solo Amp = Off,
+  X-ray = Off"; the Listen buttons report themselves checkable, and checked only for the listening mode (off, after a
+  latching click on Solo Amp, after a screen reader's toggle of X-ray, and off again); Tab reaches the line and the
+  handles; the Accessibility category's completeness walk covers them too. Mutation-checked: without the buttons
+  being toggleable, "off: Solo Clean reports itself checkable" and "X-ray has a toggle action" fail.
+
 Measured (2026-10-29, the Release standalone with the main panel open and no input signal, whole-process CPU over
 10 s, two runs each, while a Debug build ran on the same machine, so these are upper bounds):
 
@@ -155,7 +190,8 @@ editor's idle cost (target 2 % of a core) from the audio processing.
 
 The figures include the standalone's audio processing. Direct2D didn't misbehave here, because an idle panel barely
 repaints (the spike's full-core cost came from scrolling a 30 fps spectrogram). The editor keeps the software renderer
-until the sonar display is measured on both; CPU with a moving signal is not measured yet.
+until the sonar display is measured on both; CPU with a moving signal is not measured yet. The sonar is wired
+to the processor's tap (2026-10-30); the software-vs-Direct2D measurement with a moving picture is still to do.
 
 ## Listening sign-off
 
@@ -171,3 +207,8 @@ n/a (no change to the sound; every control drives the same parameters as before)
   next-batch controls bound by ID (076ba0b).
 - 2026-10-30 — Review fixes: no false "not the session's file" note when a pre-hash session is relinked; the note
   clears whenever the slot changes (restore, Reconnect, rig); editors merge their UI settings per field (076ba0b).
+- 2026-10-30 — Hero display: sonar (30 fps cap, stops when hidden or idle), draggable Split line, band level
+  handles, open-string ticks, sum health, Listen buttons, tuner; two band colour tokens (uncommitted).
+- 2026-10-30 — Hero display review fixes: the sonar idles on a silent input that keeps arriving (below -90 dBFS),
+  not only when nothing arrives; the Listen buttons report checkable/checked to screen readers; a double-click's
+  reset lands with its second press, so JUCE's real event order gives 150 Hz in two gestures (uncommitted).

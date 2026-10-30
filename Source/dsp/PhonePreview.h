@@ -10,8 +10,9 @@
 #include "DspCore.h"
 
 // Phone preview (15 §4.9): a monitoring-only small-speaker simulation, plus the "audible on phone" estimate. A pure
-// DSP block, mono (the engine feeds it the mono fold-down), in place, zero added latency. Not wired yet: the engine
-// will apply it to the monitored output only, never to what's rendered or saved.
+// DSP block, mono (the engine feeds it the mono fold-down), in place, zero added latency. The engine (N33W) runs it on
+// the output after everything, behind a runtime toggle that is never saved (a plugin can't tell monitoring from a
+// render, so while the toggle is on it affects the output, whatever the host does with it).
 //
 // Speaker model: 4th-order Butterworth high-pass at 350 Hz (24 dB/oct: the small driver plus the phone's own bass
 // protection; a 41 Hz fundamental comes out 74 dB down), the driver's resonance as a +5 dB bell at 900 Hz (Q 1.4),

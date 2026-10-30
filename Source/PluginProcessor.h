@@ -305,6 +305,38 @@ public:
                            std::unique_ptr<NamModel> alignShadow);
     // ---- end N13 ----
 
+    // ---- N33W: envelope filter, Translate, phone preview, listen modes, sonar tap ----
+    //
+    // Listen row (15 §4.3): momentary auditions, never saved, Off in a new instance and after a restore. Solo Clean and
+    // Solo Amp play one band (with no capture, in DI mode or Safe DI, Solo Clean plays the DI and Solo Amp is silent);
+    // X-ray plays the sum band-passed +-1 octave around Split. Each change crossfades over 20 ms. Message thread (any thread is safe).
+    enum class ListenMode { off, soloClean, soloAmp, xray };
+    void setListenMode(ListenMode mode);
+    ListenMode getListenMode() const;
+    // The sonar tap (message thread, single consumer): the pre-compression analysis tap, mono, at the engine rate.
+    // Returns how many samples were copied (oldest first). The FIFO holds >= 250 ms; overflow drops and counts.
+    int readSonar(float* dest, int maxSamples);
+    static constexpr double sonarSampleRate = engine::Engine::engineRate;
+    std::uint64_t getSonarDroppedCount() const { return engine.getSonarDroppedCount(); }
+    // Phone preview (15 §4.9): a small-speaker simulation of the output, after everything. A plugin can't tell
+    // monitoring from a render, so it is an explicit runtime toggle: never saved, Off in a new instance and after a
+    // restore, and while on it affects whatever the host records. getPhoneAudibility(): 0..1, the "audible on phone"
+    // estimate (published about ten times a second, whether or not the preview is on). Any thread.
+    void setPhonePreview(bool on);
+    bool getPhonePreview() const;
+    float getPhoneAudibility() const;
+    // The envelope filter's calibration from the active bass profile: its loudest-note snippet (after the calibration
+    // gain) replayed through the filter's detector with each Detector low cut; uncalibrated: -12 dB everywhere. The
+    // engine adds Comp's gain per block. Any thread.
+    umbriel::dsp::envf::CalibrationTable getEnvelopeCalibration() const;
+    // Sound (16 §5.1) is a macro applied by a player's pick, never by automation: a gesture on envSound (the editor's
+    // Sound box) writes that Sound's voicing, slope, envelope, Cutoff, Sweep, Resonance, Mix and Saturation into their
+    // parameters, each as its own gesture. Host automation and session restores change envSound without a gesture, so
+    // they only change the label and every render is deterministic. applyEnvelopeSound() does the same directly
+    // (envSound included). Message thread.
+    void applyEnvelopeSound(int sound);
+    // ---- end N33W ----
+
     juce::AudioProcessorValueTreeState parameters;
 
 private:
@@ -457,6 +489,20 @@ private:
     juce::uint32 alignDirtySince = 0;
     double alignTimeoutSeconds = autoAlignTimeoutSeconds;
     double alignFitTimeoutSeconds = std::numeric_limits<double>::infinity();
+
+    // N33W: the envelope filter's calibration table (written off the audio thread by applyBassProfile(), which the
+    // constructor calls; read by currentParameters()) and the listener that turns a Sound pick into the macro.
+    void setEnvelopeCalibration(const umbriel::dsp::envf::CalibrationTable& table);
+    std::array<std::atomic<float>, 3 + 2 * umbriel::dsp::envf::CalibrationTable::numLowCuts> envCalibration {};
+    struct EnvSoundGestureListener : juce::AudioProcessorParameter::Listener
+    {
+        explicit EnvSoundGestureListener(UmbrielProcessor& o) : owner(o) {}
+        void parameterValueChanged(int, float) override {} // any thread (automation): the label only
+        void parameterGestureChanged(int, bool gestureIsStarting) override;
+        UmbrielProcessor& owner;
+        bool applying = false;
+    };
+    EnvSoundGestureListener envSoundGestureListener { *this };
 
     // Declared last: destroyed first, so a delivery never outlives what it writes to.
     std::unique_ptr<engine::levellock::Worker> levelLockWorker;

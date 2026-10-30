@@ -33,6 +33,8 @@ enum class Token
     meterLow,
     meterHot,
     warning,       // NaN flag, missing files
+    bandClean,     // N19: the hero display's clean band (cool)
+    bandAmp,       // N19: the hero display's amp band (warm)
     numTokens
 };
 
@@ -61,6 +63,8 @@ inline const ThemeTokens& tokensFor(ThemeVariant variant)
         0xff7d8f5e, // meterLow
         0xffb5543a, // meterHot
         0xffb5543a, // warning
+        0xff2f7f8c, // bandClean
+        0xffc07a2c, // bandAmp
     } };
     static const ThemeTokens dark { {
         0xff23201b, // surface
@@ -75,6 +79,8 @@ inline const ThemeTokens& tokensFor(ThemeVariant variant)
         0xff8fa26a, // meterLow
         0xffd0684a, // meterHot
         0xffe07a52, // warning
+        0xff5cc3cf, // bandClean
+        0xffe8a04e, // bandAmp
     } };
     return variant == ThemeVariant::dark ? dark : light;
 }

@@ -11,8 +11,9 @@ last-verified: 2026-10-30
 ## What it does
 
 An envelope filter for bass: pick a Sound (Funk, Growl, Tuba or Subtle), then play. The harder you dig in, the further
-the filter opens: Funk gives the quack, Growl the synthy growl. Sweep, Cutoff, Resonance and Mix adjust it. The
-DSP block is built and tested but not wired into the plugin yet, so there's nothing to hear in a build so far.
+the filter opens: Funk gives the quack, Growl the synthy growl. Sweep, Cutoff, Resonance and Mix adjust it. It's
+wired into the plugin: an "Env filter" module on the main panel (On, Sound, Sweep, Cutoff, Resonance, Mix) with an
+Advanced drawer, off in a fresh instance and in old sessions.
 
 ## Why it's built this way
 
@@ -31,6 +32,29 @@ don't need to copy [it] exactly, we just need something to do that role for the 
 
 ## How it works
 
+- **Where it sits:** after the Comp and before the split, full range, so both bands hear it and the capture's grit
+  follows the envelope. Its moving phase is common to both bands, so the stored phase alignment stays valid. The
+  detector listens to your playing before the Comp (Advanced: after the Comp), so Comp settings don't change the
+  sweep. Level lock and the alignment probe leave it out: it's common to every mode and it moves, like the Comp.
+- **Parameters** (version hint 6, appended; old sessions load with them at their defaults, so they sound the same):
+  `envOn` (off), `envSound` (Funk / Growl / Tuba / Subtle), `envSweep` 0–5 oct, `envCutoff` 30 Hz–12 kHz,
+  `envResonance` 0–8 (the 1.0 cap; there's no self-oscillate option), `envMix` 0–100 %. Advanced: `envVoice`,
+  `envPoles`, `envResponse` (Smooth / Fast / Manual), `envAttack`, `envRelease`, `envDirection`, `envSensitivity`,
+  `envCurve`, `envDetector` (your playing / after comp), `envDetectorHpf` (off, 20–400 Hz), `envSaturation`,
+  `envBassKeep`, `envOutput`.
+- **Picking a Sound** in the editor loads its voicing, slope, envelope, Cutoff, Sweep, Resonance, Mix and Saturation
+  into those parameters at once, each as its own edit, as if you'd set each knob. It works like Comp Style's defaults
+  button: only a player's pick does it. Host automation of `envSound` and reopening a session change the label only
+  and keep the knobs as they are. So a bounce never depends on when a background timer runs, and automation never
+  writes eight other lanes. To change the sound from automation, automate the knobs.
+- **Calibration in the plugin:** when the profile is applied, the active bass profile's loudest-note snippet, at the
+  level the detector hears it (after the calibration gain), is replayed through the filter's detector once with the
+  Detector low cut off and once per point of a 14-point grid across its range (20–400 Hz, interpolated between). So a
+  low cut still lets the loudest note open the full Sweep. With Comp on, the engine adds Comp's gain on the loudest
+  note to the Saturation reference every block, because the filter hears the comp output. That gain is −Amount plus
+  auto-gain makeup, through Mix and Output, on Comp's static curve. With the After-comp detector, it also adds that
+  gain to the detector reference. A calibrated profile without a snippet uses its calibrated peak for every entry,
+  because the low cut's effect can't be known without the note.
 - **Controls (block settings):** Sound; Sweep 0–5 oct; Cutoff 30 Hz–12 kHz; Resonance 0–10 (8–10 stays at the 1.0
   cap); Mix 0–100 %. Advanced: Voicing (low-pass / band-pass), Slope (4-pole Deep / 2-pole Bright), Envelope
   (Smooth / Fast / manual attack 0.3–50 ms and release 20 ms–2 s), Direction (up / down), Sensitivity −24…+12 dB,
@@ -57,7 +81,9 @@ don't need to copy [it] exactly, we just need something to do that role for the 
 - **Threading:** settings and calibration are set on the audio thread from the owner's parameter snapshot. The cutoff
   and envelope meters are atomics an editor can poll.
 - **Still to come:**
-  - Wiring (after the Comp, before the split), parameters, state and the UI (sonar cutoff marker, ENV lamp).
+  - The sonar cutoff marker and ENV lamp (the hero display); an "edited" mark on Sound after a knob moves.
+  - Signal order in Tab focus: the Env filter module is reached after Output for now (the accessibility test fixes
+    the six original modules' order).
   - Auto level, and its test (16 §7: toggle × each Sound on a synthetic phrase, ±1 dB; automation never changes the
     stored makeup).
   - Per-stage tanh in the ladder (only the loop input saturates for now).
@@ -105,12 +131,50 @@ All in `Tests/EnvelopeFilterTests.cpp` (category `EnvelopeFilter`), at 48 kHz:
 - *CPU*: 0.27 % of one core per instance (57 ns/sample, Release, dev machine). Target 0.6 %; the gate is 1 % in plain
   Release.
 
+In the plugin, `Tests/WiringTests.cpp` (category `Wiring`), at 48 kHz:
+
+- *Off is bit-identical*: Off with every other setting far from its default matches an instance at the defaults
+  sample for sample, on DI and with a capture (mutation-checked: a filter that ignores Off differs in all 96000).
+- *Before the split*: a fixed 30 Hz low-pass takes a 70 Hz tone in the clean band down 32.2 dB and a 1 kHz tone in the
+  amp band down 121.7 dB (Split mode, identity capture). Both bands losing level would also fit a filter after the
+  sum, so Translate, which is tapped after the split and scales exactly with its note, tells the two apart. With the
+  low-pass on, a 55 Hz note drops −25.4 dB and its Translate 3rd harmonic drops −24.1 dB (bound: within 2 dB). The
+  test was mutation-checked: with the filter moved after the sum, the harmonic drops −0.0 dB.
+- *Detector at the pre-comp tap*: Comp off vs on (20 dB, Limit) gives identical cutoff trajectories (bound 1e−6 oct);
+  with the detector moved after the Comp they differ by 1.78 oct (mutation-checked).
+- *Sweep relative to LN in the engine*: two basses 12 dB apart, each with its own calibration, sweep within 0.05 oct
+  of each other (the loud one peaks at 3.22 oct); the quiet one against the loud calibration differs by > 0.5 oct.
+- *Calibration reaches the engine*: a profile created in the test (one 55 Hz pluck, +4 dB calibration gain) is
+  selected. All 31 calibration entries in the engine's parameters match the snippet × gain measured directly, within
+  1e−3 dB. The engine runs the Off entry (−16.72 dB), and with the low cut at 150 Hz the 150 Hz entry (−23.47 dB).
+  With Comp on at 8 dB, the Saturation reference moves by Comp's gain at LN (−4.00 dB) and the pre-comp detector
+  reference stays put. With the After-comp detector, the detector reference moves too. A profile without a snippet
+  uses its calibrated peak everywhere. Mutation-checked three ways, each failing: dropping the hand-over to the engine
+  (the engine runs −12 dB), ignoring the low cut, and dropping Comp's gain. The engine's formula for Comp's gain at
+  LN is checked independently against the real Compressor (a steady 1 kHz note scaled so its detector reads LN, gain
+  measured once settled): this profile −4.00 dB, Punch / Limit / Mix 60 % / +3 dB −0.89 dB, Clean / 4:1 / hard knee /
+  Auto gain off −7.00 dB, formula and Compressor within 0.01 dB (bound 0.1 dB). Mutation-checked: leaving out Auto
+  gain's makeup in the formula fails (−8 vs −4.00 dB; −2.18 vs −0.89 dB).
+- *Sound macro*: picking Growl in the editor's Sound box loads Cutoff 110 Hz, low-pass, Deep, Mix 100 %. Automating
+  `envSound` (no gesture) changes the label only: Cutoff and Resonance keep their values. A restored session keeps its
+  own edits, and `applyEnvelopeSound` loads Subtle. Mutation-checked: a macro run on every value change fails
+  ("automation: Cutoff unchanged", 300 instead of 500).
+- Automation fuzz (0 allocations, no NaN), chunk invariance, unchanged latency at 44.1/48/96 kHz, old sessions at
+  the defaults: as listed under [Translate](translate.md).
+
 ## Listening sign-off
 
 pending. Peter's gate: Funk and Growl must do the job on two basses (active and passive) without touching a knob.
 
 ## Changelog
 
+- 2026-10-30 — Wired into the plugin after the Comp and before the split, detector at the pre-comp tap, Sweep from
+  the bass profile's loudest note; parameters, Sound macro, main-panel module and Advanced drawer (uncommitted).
+- 2026-10-30 — Review fixes: the Sound macro runs only on a player's pick, never on automation. Calibration is kept
+  per Detector low cut and follows Comp's gain at LN. Processor-level calibration test added; the placement test now
+  tells pre-split from post-sum (uncommitted).
+- 2026-10-30 — The calibration test checks Comp's gain at LN against the real Compressor, not only the engine's own
+  formula (uncommitted).
 - 2026-10-30 — Envelope filter DSP block, Sounds and tests; not wired into the plugin yet (076ba0b).
 - 2026-10-30 — Review fixes: Saturation moved to a pre-shaper so it works across its range at Resonance 7. Makeup now
   accounts for the loop's feedback. Saturation range, LN-relative makeup and audioDb tests added; aliasing also

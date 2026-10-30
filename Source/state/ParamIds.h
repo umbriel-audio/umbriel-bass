@@ -108,6 +108,31 @@ inline constexpr const char* alignRotate = "alignRotate";
 inline constexpr const char* alignDelayAuto = "alignDelayAuto";
 inline constexpr const char* alignDelay = "alignDelay";
 
+// Envelope filter and Translate (N33W, version hint 6; 15 §4.9, §4.11; 16 §5). The simple layer first, then the
+// envelope filter's advanced controls (16 §5.2), then Translate. Phone preview and the Listen row are not parameters.
+inline constexpr const char* envOn = "envOn";
+inline constexpr const char* envSound = "envSound";
+inline constexpr const char* envSweep = "envSweep";
+inline constexpr const char* envCutoff = "envCutoff";
+inline constexpr const char* envResonance = "envResonance";
+inline constexpr const char* envMix = "envMix";
+inline constexpr const char* envVoice = "envVoice";
+inline constexpr const char* envPoles = "envPoles";
+inline constexpr const char* envResponse = "envResponse";
+inline constexpr const char* envAttack = "envAttack";
+inline constexpr const char* envRelease = "envRelease";
+inline constexpr const char* envDirection = "envDirection";
+inline constexpr const char* envSensitivity = "envSensitivity";
+inline constexpr const char* envCurve = "envCurve";
+inline constexpr const char* envDetector = "envDetector";
+inline constexpr const char* envDetectorHpf = "envDetectorHpf";
+inline constexpr const char* envSaturation = "envSaturation";
+inline constexpr const char* envBassKeep = "envBassKeep";
+inline constexpr const char* envOutput = "envOutput";
+inline constexpr const char* translateAmount = "translateAmount";
+inline constexpr const char* translateRange = "translateRange";
+inline constexpr const char* translateCharacter = "translateCharacter";
+
 inline constexpr int qualityFull = 0;
 // Sub HPF choices, in Hz.
 inline constexpr std::array<float, 4> subHpfHz { 20.0f, 24.0f, 30.0f, 35.0f };
@@ -125,6 +150,11 @@ inline constexpr int alignPolarityAuto = 0, alignPolarityNormal = 1, alignPolari
 // range starts at 25 Hz, so Off plus 30-500 Hz). Both act in Blend mode only.
 inline constexpr float cleanLpfOffHz = 1000.5f;
 inline constexpr float ampHpfOffHz = 29.5f;
+// envSound choices, in order (dsp::envf::Sound). Resonance ends at 8, the 1.0 cap below self-oscillation (16 §5.1:
+// 8-10 belong to a later self-oscillate option, which would come with its own parameter or a migration).
+inline constexpr int envSoundFunk = 0, envSoundGrowl = 1, envSoundTuba = 2, envSoundSubtle = 3;
+// envDetectorHpf below this is Off (the range starts at 19 Hz, so Off plus 20-400 Hz).
+inline constexpr float envDetectorHpfOffHz = 19.5f;
 
 inline float bandLevelGain(float db)
 {
@@ -132,7 +162,7 @@ inline float bandLevelGain(float db)
 }
 
 // Append only.
-inline constexpr std::array<Spec, 63> registry { {
+inline constexpr std::array<Spec, 85> registry { {
     { input, 1, "Input", Kind::floating, -24.0f, 24.0f, 0.1f, 0.0f, "dB", "" },
     { output, 1, "Output", Kind::floating, -40.0f, 12.0f, 0.1f, 0.0f, "dB", "" },
     { normalize, 1, "Normalize", Kind::boolean, 0.0f, 1.0f, 1.0f, 1.0f, "", "" },
@@ -200,6 +230,29 @@ inline constexpr std::array<Spec, 63> registry { {
     { alignRotate, 5, "Phase Rotate", Kind::floating, 0.0f, 360.0f, 0.01f, 0.0f, "deg", "" },
     { alignDelayAuto, 5, "Fine Delay Auto", Kind::boolean, 0.0f, 1.0f, 1.0f, 1.0f, "", "" },
     { alignDelay, 5, "Fine Delay", Kind::floating, 0.0f, 2.0f, 0.001f, 0.0f, "ms", "" },
+    // ---- N33W: envelope filter (16 §5; defaults = Funk) and Translate (15 §4.9) ----
+    { envOn, 6, "Env Filter", Kind::boolean, 0.0f, 1.0f, 1.0f, 0.0f, "", "" },
+    { envSound, 6, "Env Sound", Kind::choice, 0.0f, 3.0f, 1.0f, (float) envSoundFunk, "", "Funk|Growl|Tuba|Subtle" },
+    { envSweep, 6, "Env Sweep", Kind::floating, 0.0f, 5.0f, 0.01f, 3.0f, "oct", "" },
+    { envCutoff, 6, "Env Cutoff", Kind::floating, 30.0f, 12000.0f, 1.0f, 300.0f, "Hz", "", 0.23f },
+    { envResonance, 6, "Env Resonance", Kind::floating, 0.0f, 8.0f, 0.01f, 7.0f, "", "" },
+    { envMix, 6, "Env Mix", Kind::floating, 0.0f, 100.0f, 1.0f, 60.0f, "%", "" },
+    { envVoice, 6, "Env Voicing", Kind::choice, 0.0f, 1.0f, 1.0f, 1.0f, "", "Low-pass|Band-pass" },
+    { envPoles, 6, "Env Slope", Kind::choice, 0.0f, 1.0f, 1.0f, 1.0f, "", "Deep|Bright" },
+    { envResponse, 6, "Env Envelope", Kind::choice, 0.0f, 2.0f, 1.0f, 1.0f, "", "Smooth|Fast|Manual" },
+    { envAttack, 6, "Env Attack", Kind::floating, 0.3f, 50.0f, 0.01f, 0.7f, "ms", "", 0.3f },
+    { envRelease, 6, "Env Release", Kind::floating, 20.0f, 2000.0f, 1.0f, 60.0f, "ms", "", 0.3f },
+    { envDirection, 6, "Env Direction", Kind::choice, 0.0f, 1.0f, 1.0f, 0.0f, "", "Up|Down" },
+    { envSensitivity, 6, "Env Sensitivity", Kind::floating, -24.0f, 12.0f, 0.1f, 0.0f, "dB", "" },
+    { envCurve, 6, "Env Curve", Kind::choice, 0.0f, 1.0f, 1.0f, 0.0f, "", "Classic|Even" },
+    { envDetector, 6, "Env Detector", Kind::choice, 0.0f, 1.0f, 1.0f, 0.0f, "", "Your playing|After comp" },
+    { envDetectorHpf, 6, "Env Detector Low Cut", Kind::floating, 19.0f, 400.0f, 1.0f, 19.0f, "Hz", "", 0.4f },
+    { envSaturation, 6, "Env Saturation", Kind::floating, 0.0f, 100.0f, 1.0f, 10.0f, "%", "" },
+    { envBassKeep, 6, "Env Bass Keep", Kind::floating, 0.0f, 100.0f, 1.0f, 100.0f, "%", "" },
+    { envOutput, 6, "Env Output", Kind::floating, -12.0f, 12.0f, 0.1f, 0.0f, "dB", "" },
+    { translateAmount, 6, "Translate", Kind::floating, 0.0f, 100.0f, 0.1f, 0.0f, "%", "" },
+    { translateRange, 6, "Translate Range", Kind::floating, 600.0f, 4000.0f, 1.0f, 1500.0f, "Hz", "", 0.5f },
+    { translateCharacter, 6, "Translate Character", Kind::floating, 0.0f, 100.0f, 1.0f, 50.0f, "%", "" },
 } };
 
 // Registry index of an ID, or -1. Constexpr, so lookups by ID compile to constants.

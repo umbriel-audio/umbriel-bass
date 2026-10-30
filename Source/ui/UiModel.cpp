@@ -246,4 +246,23 @@ juce::String UiModel::saveCalibratedProfile(const juce::String& name, umbriel::s
     const auto r = processor.saveCalibratedProfile(name, pickups, result, loudestNote, newId);
     return r.failed() ? r.getErrorMessage() : juce::String();
 }
+
+// ==== Listen modes and the sonar tap ============================================================================
+void UiModel::setListenMode(ListenMode mode)
+{
+    processor.setListenMode(mode);
+}
+
+UiModel::ListenMode UiModel::getListenMode() const
+{
+    return processor.getListenMode();
+}
+
+int UiModel::readSonar(float* dest, int maxSamples)
+{
+    if (sonarSource)
+        return sonarSource(dest, maxSamples);
+    return processor.readSonar(dest, maxSamples);
+}
+// ==== end listen modes and sonar ================================================================================
 } // namespace umbriel::ui

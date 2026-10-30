@@ -169,7 +169,8 @@ ModelStore::ImportResult ModelStore::store(const juce::MemoryBlock& bytes, const
     ImportResult result;
     result.sha256 = sha256;
 
-    if (!root.isDirectory() && !root.createDirectory())
+    // Re-checked after a failed create: another thread or process may have created it in between ("already exists").
+    if (!root.isDirectory() && !root.createDirectory() && !root.isDirectory())
     {
         result.error = "The model store folder couldn't be created";
         return result;

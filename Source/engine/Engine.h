@@ -14,11 +14,15 @@
 #include "../analysis/Tuner.h"
 #include "../dsp/BassEq.h"
 #include "../dsp/Compressor.h"
+#include "../dsp/EnvelopeFilter.h"
 #include "../dsp/Filters.h"
 #include "../dsp/Gate.h"
+#include "../dsp/PhonePreview.h"
 #include "../dsp/Safety.h"
+#include "../dsp/Translate.h"
 #include "Block.h"
 #include "GainBlock.h"
+#include "Listen.h"
 #include "ModelSlot.h"
 #include "SplitPath.h"
 
@@ -48,6 +52,28 @@ namespace engine
 // the slot crossfades the capture itself over 30 ms). With no capture the output is the DI path: flat magnitude, with
 // the crossover allpass's phase (that phase match is what keeps every crossfade from cancelling at Split).
 // Safe DI crossfades to the DI path (no capture) and bypasses Comp, keeping everything else.
+// N33W (15 §2, §4.3, §4.9, §4.11):
+//   - Envelope filter: full range, after Comp and before the split, so its moving phase is common to every band and the
+//     stored alignment stays valid. Its detector listens to the pre-comp tap (Advanced: after Comp), and Sweep is
+//     relative to the calibrated loudest note (Parameters::env.calibration, from the bass profile: one entry per Detector
+//     low cut; with Comp on, Comp's static gain at LN is added where the filter hears the comp output, every block, so
+//     it follows automation deterministically). On/off crossfades over 20 ms; while off it keeps running on a
+//     copy, so engaging never grabs, and the signal is untouched once its fade is done (bit-identical to no filter).
+//   - Translate: taps the clean band after Low Glue (and the clean band's matched delay, before Align) and adds its
+//     harmonics after the Bass EQ, before the limiter (the "before Level lock" point: Level lock is the mode weights,
+//     which it isn't part of). The harmonics are gated with the summed signal (the gate's gains, lined up with the
+//     tap's latency), so they never ring on after the gate closes (15 §4.7). Amount 0 adds nothing (bit-identical). It
+//     runs in every mode: the clean band always runs.
+//   - Level lock renders and the auto-align probe exclude both. The envelope filter is common to every mode and
+//     time-varying (like Comp, 16 §3.3); Translate is added after the sum, equally in every mode. So neither changes a
+//     mode's level relative to another, and the fit's linear probe can't represent either.
+//   - Listen (momentary, set from any thread, never saved): Solo Clean / Solo Amp mute the other band in the mix. The DI
+//     output (heard only in DI: no capture, DI mode, Safe DI) counts as the clean sound, so there Solo Clean plays the
+//     DI and Solo Amp is silent (ruled 2026-10-30); X-ray band-passes everything after Translate +-1 octave around
+//     Split. Each change crossfades over 20 ms. Translate follows the clean band's solo gain.
+//   - Phone preview (runtime toggle, never saved): the small-speaker simulation on the output after the output gain,
+//     crossfaded over 20 ms. It always runs on a copy for the "audible on phone" estimate (published ~10 Hz).
+//   - Sonar tap: the pre-comp signal pushed into a lock-free FIFO (readSonar(), one consumer).
 // True DI crossfades (20 ms) to the signal right after the DC block, bypassing Comp, split, capture, cab, gate and
 // EQ; the limiter, NaN guard, output gain and mute stay. It wins over Safe DI. Its dry path is delayed by the
 // delay of the slots' installed instances (what the reported latency counts: a bypassed cab or a quarantined model
@@ -119,6 +145,25 @@ public:
         bool safeDi = false;
         bool trueDi = false; // wins over Safe DI
         SplitParameters split;
+        // N33W: the envelope filter (16 §5) and Translate (15 §4.9). Defaults: both silent (Off, Amount 0).
+        struct EnvParameters
+        {
+            bool enabled = false;
+            bool detectorAfterComp = false; // Advanced "Detector": your playing (pre-comp, default) or after Comp
+            umbriel::dsp::envf::Settings settings;
+            // From the bass profile, measured at the comp input (uncalibrated: LN -12 dBFS everywhere); the engine picks
+            // the entry for the low cut and adds Comp's gain (envelopeCalibrationFor()).
+            umbriel::dsp::envf::CalibrationTable calibration;
+        };
+        EnvParameters env;
+        struct TranslateParameters
+        {
+            float amount = 0.0f; // 0..1
+            float rangeLowHz = (float) umbriel::dsp::translate::Translate::defaultRangeLowHz;
+            float rangeHighHz = (float) umbriel::dsp::translate::Translate::defaultRangeHighHz;
+            float character = (float) umbriel::dsp::translate::Translate::defaultCharacter;
+        };
+        TranslateParameters translate;
         // Test seam only (no parameter): skips Sub HPF and DC block, so tests of the slot mechanics can probe with DC.
         bool bypassInputFilters = false;
         // Test seam only (no parameter): the capture runs on the whole signal, as before the split (no clean band),
@@ -221,6 +266,35 @@ public:
     }
     void resyncAlignManual() noexcept { alignManualGeneration.fetch_add(1); }
     int getAlignManualGeneration() const noexcept { return alignManualGeneration.load(); }
+
+    // ---- N33W: listen modes, phone preview, sonar tap (any thread unless noted; none of it is a parameter) ----
+    static constexpr double listenFadeSeconds = 0.02;
+    static constexpr double phoneFadeSeconds = 0.02;
+    static constexpr double phoneAudibilityPublishSeconds = 0.1; // ~10 Hz
+    void setListen(Listen mode) noexcept { listenRequest.store((int) mode, std::memory_order_relaxed); }
+    Listen getListen() const noexcept { return (Listen) listenRequest.load(std::memory_order_relaxed); }
+    void setPhonePreview(bool on) noexcept { phoneRequest.store(on, std::memory_order_relaxed); }
+    bool getPhonePreview() const noexcept { return phoneRequest.load(std::memory_order_relaxed); }
+    // 0..1 (PhonePreview::toMeter of its estimate), published about ten times a second by the audio thread.
+    float getPhoneAudibility() const noexcept { return phoneAudibility.load(std::memory_order_relaxed); }
+    // The sonar tap: one consumer thread. Samples at engineRate, mono, in order; returns how many were copied.
+    int readSonar(float* dest, int maxSamples) noexcept { return sonar.read(dest, maxSamples); }
+    std::uint64_t getSonarDroppedCount() const noexcept { return sonar.getDroppedCount(); }
+    // Envelope filter meters (any thread): the cutoff (Hz) and the detector level (follower units).
+    double getEnvelopeCutoffHz() const noexcept { return envFilter.getCutoffHz(); }
+    double getEnvelopeLevel() const noexcept { return envFilter.getEnvelope(); }
+    // The envelope filter's effective calibration for these parameters (16 §4): the profile's entry for the Detector low
+    // cut; with Comp on (and not Safe DI), Comp's static gain at LN (compGainAtLoudestNoteDb) added to audioDb (the
+    // filter's audio is the comp output) and, with the After-comp detector, to the detector levels. Real-time safe.
+    static umbriel::dsp::envf::Calibration envelopeCalibrationFor(const Parameters& p) noexcept;
+    // Comp's static gain (dB) on a note at its loudest-note level: -Amount + makeup (auto gain at the typical level),
+    // through Mix and Output, with the Comp's own clamps (13 §5.1 static curve; ballistics ignored).
+    static double compGainAtLoudestNoteDb(const CompParameters& c, double loudestNoteDb, double typicalDb) noexcept;
+    // The calibration the envelope filter runs with (audio-thread state: tests, while nothing is processing).
+    const umbriel::dsp::envf::Calibration& getEnvelopeCalibrationInUse() const noexcept
+    {
+        return envFilter.getCalibration();
+    }
 
 private:
     // What the NaN guard resets on a trip (it calls reset() on what it is given).
@@ -333,6 +407,28 @@ private:
     // never calls the setters) and the recorder.
     float appliedLoudestNoteDb = -12.0f, appliedTypicalDb = -18.0f, appliedLoudestNoteLowDb = -12.0f;
     umbriel::analysis::CalibrationRecorder calibrationRecorder;
+
+    // N33W: envelope filter, Translate, listen modes, phone preview, sonar tap.
+    void processEnvelopeFilter(float* io, int numSamples) noexcept;
+    void processTranslateAndListen(float* io, int numSamples, int gateCount) noexcept;
+    void processPhonePreview(float* io, int numSamples) noexcept;
+    void updateListenTargets() noexcept;
+    umbriel::dsp::envf::EnvelopeFilter envFilter;
+    umbriel::dsp::translate::Translate translate;
+    umbriel::dsp::GateGainApplier translateGate; // the gate's gains on Translate's harmonics (tap latency: the amp slot's)
+    umbriel::dsp::translate::PhonePreview phonePreview;
+    XrayFilter xray;
+    SonarFifo sonar;
+    Parameters::EnvParameters envSettings;
+    Parameters::TranslateParameters translateSettings;
+    std::vector<float> envDetector, envScratch, translateTap, translateOut, phoneScratch;
+    // Listen gains (1 = heard): the clean band (and the DI output), Translate, the amp band, and X-ray's amount.
+    umbriel::dsp::LinearRamp listenClean, listenTranslate, listenAmp, listenXray, phoneAmount;
+    std::atomic<int> listenRequest { (int) Listen::off };
+    std::atomic<bool> phoneRequest { false };
+    std::atomic<float> phoneAudibility { 0.0f };
+    int phonePublishCountdown = 0;
+    bool listenIsOff() const noexcept;
 
     RealtimeResampler boundary;
     EngineSpec spec;

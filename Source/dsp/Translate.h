@@ -11,8 +11,8 @@
 
 // Translate (15 §4.9): psychoacoustic bass harmonics, so a bass reads on phones and laptop speakers that can't
 // reproduce its fundamental (the ear infers the missing fundamental from harmonics 2-5). A pure DSP block, mono, zero
-// added latency (no delay lines, no lookahead, no oversampling). Not wired yet: the engine will feed it the clean band
-// after Low Glue (the Translate tap) and add its output, which is harmonics only, after the sum.
+// added latency (no delay lines, no lookahead, no oversampling). The engine (N33W) feeds it the clean band after Low
+// Glue (the Translate tap) and adds its output, which is harmonics only, after the sum and the Bass EQ.
 //
 // Per sample: source band (2nd-order Butterworth high-pass at 25 Hz, 4th-order Butterworth low-pass at 150 Hz) ->
 // a 90-degree allpass pair (two chains of four TPT first-order allpasses, 0.26 degree max error, 18 Hz - 1.5 kHz)

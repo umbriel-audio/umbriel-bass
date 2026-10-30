@@ -33,45 +33,6 @@ void showPhaseChip(juce::TextButton& chip, const UiModel& model)
 }
 } // namespace
 
-// ---- HeroDisplay ---------------------------------------------------------------------------------------------
-HeroDisplay::HeroDisplay()
-{
-    setTitle("Hero display");
-    setDescription("Tuner readout; the sonar low-end display arrives in a later build");
-    setInterceptsMouseClicks(false, false);
-}
-
-void HeroDisplay::setTuner(const umbriel::analysis::TunerReading& reading)
-{
-    juce::String text = "--";
-    if (reading.hasNote)
-        text = juce::String(reading.noteName) + juce::String(reading.octave) + "   "
-               + (reading.cents >= 0.0 ? "+" : "") + juce::String(reading.cents, 1) + " c   "
-               + juce::String(reading.hz, 2) + " Hz";
-    if (text == tunerText)
-        return;
-    tunerText = text;
-    repaint();
-}
-
-void HeroDisplay::paint(juce::Graphics& g)
-{
-    const auto area = getLocalBounds().toFloat().reduced(0.5f);
-    g.setColour(tokenColour(*this, Token::surfaceSunken));
-    g.fillRoundedRectangle(area, cornerRadius);
-    g.setColour(tokenColour(*this, Token::outline));
-    g.drawRoundedRectangle(area, cornerRadius, 1.0f);
-
-    auto inner = getLocalBounds().reduced(16);
-    g.setColour(tokenColour(*this, Token::inkMuted));
-    g.setFont(juce::FontOptions(13.0f));
-    g.drawText("Sonar display: coming in a later build", inner.removeFromBottom(20), juce::Justification::centred);
-    g.drawText("TUNER", inner.removeFromTop(18), juce::Justification::centredLeft);
-    g.setColour(tokenColour(*this, Token::ink));
-    g.setFont(juce::FontOptions(30.0f).withStyle("Bold"));
-    g.drawText(tunerText, inner, juce::Justification::centred);
-}
-
 // ---- MainPanel -----------------------------------------------------------------------------------------------
 MainPanel::MainPanel(UiModel& m) : model(m), loader(m)
 {
@@ -172,6 +133,55 @@ MainPanel::MainPanel(UiModel& m) : model(m), loader(m)
     add(eqModule, pid::eqHighMidFreq, "HM freq");
     add(eqModule, pid::eqTreble, "Treble");
 
+    // N33W: Env filter (16 §5.1: On, Sound, then the knobs) and Extras: Translate, the Phone preview toggle (a runtime
+    // monitoring toggle, not a parameter: never saved, and it changes the output while on) and "audible on phone".
+    add(envModule, ids::envOn, "Env filter", Shape::toggle);
+    add(envModule, ids::envSound, "Sound", Shape::choice);
+    add(envModule, ids::envSweep, "Sweep");
+    add(envModule, ids::envCutoff, "Cutoff");
+    add(envModule, ids::envResonance, "Resonance");
+    add(envModule, ids::envMix, "Mix");
+    add(extrasModule, ids::translateAmount, "Translate");
+    phoneToggle.setTitle("Phone preview");
+    phoneToggle.setDescription("Simulates a phone speaker on the output while on. A monitoring aid: it changes what "
+                               "the host records too, so turn it off before rendering. Never saved.");
+    phoneToggle.setTooltip("Phone preview: hear the output through a phone-speaker simulation. It affects the output "
+                           "while on (turn it off before rendering) and is never saved.");
+    phoneToggle.setWantsKeyboardFocus(true);
+    phoneToggle.onClick = [this]
+    {
+        model.setPhonePreview(phoneToggle.getToggleState());
+        showPhoneWarning();
+    };
+    // Visible on the panel, not only in the tooltip (the plugin editor shows no tooltips): it affects the output, and
+    // while on it says so in the warning colour.
+    phoneWarning.setJustificationType(juce::Justification::centred);
+    phoneWarning.setFont(juce::FontOptions(12.0f));
+    phoneWarning.setMinimumHorizontalScale(1.0f);
+    phoneCell.addAndMakeVisible(phoneToggle);
+    phoneCell.addAndMakeVisible(phoneWarning);
+    phoneCell.layout = [this](juce::Rectangle<int> r)
+    {
+        r = r.reduced(4);
+        phoneToggle.setBounds(r.removeFromTop(28));
+        phoneWarning.setBounds(r.removeFromTop(36));
+    };
+    extrasModule.addCell(phoneCell, 2);
+    showPhoneWarning();
+    phoneMeter.setTitle("Audible on phone");
+    phoneLabel.setJustificationType(juce::Justification::centred);
+    phoneLabel.setFont(juce::FontOptions(12.0f));
+    phoneLabel.setText("On phone --", juce::dontSendNotification);
+    phoneMeterCell.addAndMakeVisible(phoneLabel);
+    phoneMeterCell.addAndMakeVisible(phoneMeter);
+    phoneMeterCell.layout = [this](juce::Rectangle<int> r)
+    {
+        r = r.reduced(4);
+        phoneLabel.setBounds(r.removeFromTop(18));
+        phoneMeter.setBounds(r.withSizeKeepingCentre(r.getWidth(), 10));
+    };
+    extrasModule.addCell(phoneMeterCell);
+
     // Advanced drawers, one open at a time.
     addDrawer(inputModule, "Advanced", "Input advanced", { { pid::subHpf, "Sub HPF", Shape::choice } });
     addDrawer(compModule, "Advanced", "Comp advanced",
@@ -227,6 +237,24 @@ MainPanel::MainPanel(UiModel& m) : model(m), loader(m)
               { { pid::limiterOn, "Limiter", Shape::toggle },
                 { pid::tunerMute, "Tuner mute", Shape::toggle },
                 { pid::tunerReference, "Tuner A4", Shape::knob } });
+    // N33W: the envelope filter's advanced controls (16 §5.2) and Translate's.
+    addDrawer(envModule, "Advanced", "Env filter advanced",
+              { { pid::envVoice, "Voicing", Shape::choice },
+                { pid::envPoles, "Slope", Shape::choice },
+                { pid::envResponse, "Envelope", Shape::choice },
+                { pid::envAttack, "Attack", Shape::knob },
+                { pid::envRelease, "Release", Shape::knob },
+                { pid::envDirection, "Direction", Shape::choice },
+                { pid::envSensitivity, "Sensitivity", Shape::knob },
+                { pid::envCurve, "Curve", Shape::choice },
+                { pid::envDetector, "Detector", Shape::choice },
+                { pid::envDetectorHpf, "Det. low cut", Shape::knob },
+                { pid::envSaturation, "Saturation", Shape::knob },
+                { pid::envBassKeep, "Bass keep", Shape::knob },
+                { pid::envOutput, "Output", Shape::knob } });
+    addDrawer(extrasModule, "Advanced", "Translate advanced",
+              { { pid::translateRange, "Range", Shape::knob },
+                { pid::translateCharacter, "Character", Shape::knob } });
 
     // Style only picks the detector law; this writes the style's settings into the advanced Comp controls.
     styleDefaults.setTooltip("Set ratio, knee, attack and release to the selected Style's defaults");
@@ -235,9 +263,11 @@ MainPanel::MainPanel(UiModel& m) : model(m), loader(m)
         if (drawer->panel->getTitleText() == "Comp advanced")
             drawer->panel->addHeaderButton(styleDefaults);
 
-    // Tab order follows the signal: Input, Comp, Split, Amp, EQ, Output, then the open drawer.
+    // Tab order follows the signal: Input, Comp, Split, Amp, EQ, Output, then (N33W) Env filter and Extras, then the
+    // open drawer.
     int order = 0;
-    for (auto* module : { &inputModule, &compModule, &splitModule, &ampModule, &eqModule, &outputModule })
+    for (auto* module : { &inputModule, &compModule, &splitModule, &ampModule, &eqModule, &outputModule, &envModule,
+                          &extrasModule })
     {
         module->setExplicitFocusOrder(++order);
         addAndMakeVisible(*module);
@@ -346,6 +376,16 @@ BoundControl* MainPanel::findControl(const juce::String& id) const
     return nullptr;
 }
 
+// N33W: the Phone preview's visible caption: always says it affects the output; while on, in the warning colour.
+void MainPanel::showPhoneWarning()
+{
+    const bool on = model.getPhonePreview();
+    const juce::String text = on ? "ON: changes the output and renders" : "Affects the output while on";
+    if (phoneWarning.getText() != text)
+        phoneWarning.setText(text, juce::dontSendNotification);
+    phoneWarning.setColour(juce::Label::textColourId, tokenColour(*this, on ? Token::warning : Token::inkMuted));
+}
+
 void MainPanel::refresh(bool slow)
 {
     const auto& r = model.getReadings();
@@ -357,10 +397,17 @@ void MainPanel::refresh(bool slow)
     gateLamp.setOn(r.gateOpen);
     nanLamp.setOn(r.nanFlag);
     nanLamp.setCaption(r.nanFlag ? "NaN: capture reset" : "NaN guard");
-    hero.setTuner(r.tuner);
+    hero.refresh(slow); // N19: tuner, Split line and band handles, Listen; sum health on slow ticks
 
     if (!slow)
         return;
+    // N33W: "audible on phone" and the toggle (another editor, or a restore, may have changed it).
+    const float audible = model.getPhoneAudibility();
+    phoneMeter.setLevel(audible);
+    phoneLabel.setText("On phone " + juce::String(juce::roundToInt(100.0f * audible)) + "%", juce::dontSendNotification);
+    if (phoneToggle.getToggleState() != model.getPhonePreview())
+        phoneToggle.setToggleState(model.getPhonePreview(), juce::dontSendNotification);
+    showPhoneWarning();
     showPhaseChip(phaseChip, model);
     showAutoAlignValues();
     captureSlot.update(model.getSlotInfo(UiModel::Slot::model));
@@ -406,6 +453,13 @@ void MainPanel::resized()
         module->setBounds(rowB.removeFromLeft(module->preferredWidth()));
         rowB.removeFromLeft(layout::gap);
     }
+
+    // N33W: Env filter and Extras.
+    area.removeFromTop(layout::gap);
+    auto rowC = area.removeFromTop(envModule.preferredHeight());
+    envModule.setBounds(rowC.removeFromLeft(envModule.preferredWidth()));
+    rowC.removeFromLeft(layout::gap);
+    extrasModule.setBounds(rowC.removeFromLeft(extrasModule.preferredWidth()));
 
     area.removeFromTop(layout::gap);
     const auto drawerArea = area.removeFromTop(drawerHeight);

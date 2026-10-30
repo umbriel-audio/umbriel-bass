@@ -8,23 +8,11 @@
 // UiModel; IDs that don't exist yet are disabled placeholders.
 
 #include "BoundControl.h"
+#include "HeroDisplay.h" // N19: the sonar display, Split line, band handles, sum health, Listen, tuner
 #include "Widgets.h"
 
 namespace umbriel::ui
 {
-// Placeholder for the sonar display (a later node), with the tuner readout that lives there.
-class HeroDisplay : public juce::Component
-{
-public:
-    HeroDisplay();
-    void setTuner(const umbriel::analysis::TunerReading& reading);
-    const juce::String& getTunerText() const noexcept { return tunerText; }
-    void paint(juce::Graphics&) override;
-
-private:
-    juce::String tunerText { "--" };
-};
-
 class MainPanel : public juce::Component
 {
 public:
@@ -38,7 +26,8 @@ public:
     void paint(juce::Graphics&) override;
     void resized() override;
 
-    static constexpr int preferredWidth = 1210, preferredHeight = 600;
+    // N33W: a third module row (Env filter, Extras) added 134 px to the original 600.
+    static constexpr int preferredWidth = 1210, preferredHeight = 734;
 
     // ---- For the editor and tests --------------------------------------------------------------------------------
     std::vector<BoundControl*> getControls() const;
@@ -48,7 +37,12 @@ public:
     int getOpenDrawer() const noexcept { return openDrawer; }
     juce::String getDrawerTitle(int index) const;
     SlotView& getSlotView(UiModel::Slot slot) noexcept { return slot == UiModel::Slot::model ? captureSlot : cabSlot; }
-    juce::Component& getHero() noexcept { return hero; }
+    HeroDisplay& getHero() noexcept { return hero; }
+    // N33W: the Extras module's Phone preview toggle (not a parameter) and its "audible on phone" readout.
+    juce::ToggleButton& getPhonePreviewToggle() noexcept { return phoneToggle; }
+    const juce::Label& getPhoneReadout() const noexcept { return phoneLabel; }
+    // Its visible caption: says the preview affects the output (and renders), in the warning colour while on.
+    const juce::Label& getPhoneWarning() const noexcept { return phoneWarning; }
     // The slot card's contextual button: Reconnect (missing/failed) or "Use this file" (changed).
     void runSlotAction(UiModel::Slot slot);
 
@@ -72,7 +66,7 @@ private:
 
     ModulePanel inputModule { "Input", 1 }, outputModule { "Output", 3 }, compModule { "Comp", 3 },
         splitModule { "Split", 3 }, ampModule { "Amp", 4 }, eqModule { "EQ", 4 };
-    HeroDisplay hero;
+    HeroDisplay hero { model };
 
     MeterBar inputMeter, outputMeter, grMeter { false, Token::accent };
     juce::TextButton calibrateButton { "Calibrate" }, phaseChip { "Phase" }, styleDefaults { "Style defaults" };
@@ -81,6 +75,15 @@ private:
     juce::Label grLabel;
     Cell outputMeterCell, compGrCell, inputMeterCell, calibrateCell, phaseCell;
     SlotView captureSlot { "Capture" }, cabSlot { "Cab IR" };
+
+    // N33W: the envelope filter's simple layer and the Extras (Translate, Phone preview + "audible on phone").
+    // The Phone preview cell spans two columns, so its visible "affects the output" caption fits.
+    ModulePanel envModule { "Env filter", 6 }, extrasModule { "Extras", 4 };
+    juce::ToggleButton phoneToggle { "Phone preview" };
+    juce::Label phoneLabel, phoneWarning;
+    MeterBar phoneMeter { false, Token::accent };
+    Cell phoneCell, phoneMeterCell;
+    void showPhoneWarning();
 
     std::vector<std::unique_ptr<Drawer>> drawers;
     int openDrawer = -1;
