@@ -62,4 +62,4 @@ pending
 - 2026-10-30 — Tuner Mute is saved with the session like Mute (maintainer ruling; hosts and CLAP state checks need
   exact recall) (076ba0b).
 - 2026-10-30 — The gate closes Translate too (maintainer ruling): Translate's harmonics get the gate's gains
-  (uncommitted).
+  (e46c3b2).

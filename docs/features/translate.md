@@ -126,9 +126,9 @@ pending (Peter: the same riff on a phone, Translate off vs on; and the defaults 
 
 - 2026-10-30 — Wired into the plugin: Translate taps the clean band after Low Glue and adds after the sum; phone
   preview as a never-saved runtime toggle with the "audible on phone" reading; parameters and the Extras area
-  (uncommitted).
+  (e46c3b2).
 - 2026-10-30 — Review fixes: the harmonics follow the gate; the Phone preview's "affects the output" warning is
-  visible on the panel; the chunking test covers X-ray (uncommitted).
+  visible on the panel; the chunking test covers X-ray (e46c3b2).
 - 2026-10-30 — The gate closes Translate too (maintainer ruling): the gate-closed test now measures the harmonics
-  against the Range and checks gate off is untouched (uncommitted).
+  against the Range and checks gate off is untouched (e46c3b2).
 - 2026-10-30 — Translate and phone preview DSP blocks with tests; not wired yet (9070d28).

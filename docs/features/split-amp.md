@@ -432,6 +432,6 @@ captures; the correction fading in after a load.
   being overwritten by the seed (9070d28).
 - 2026-10-30 — Hero display: draggable Split line (one gesture per drag), Clean / Amp level handles, open-string
   ticks, sum-health readout and curve from the fit, Solo Clean / Solo Amp / X-ray buttons wired to the engine's listen
-  modes, sonar fed by the engine's pre-comp tap (uncommitted).
+  modes, sonar fed by the engine's pre-comp tap (e46c3b2).
 - 2026-10-30 — Listen row: with no capture, in DI mode or Safe DI, Solo Clean plays the DI (the clean sound) instead
-  of silence; Solo Amp stays silent there (maintainer ruling) (uncommitted).
+  of silence; Solo Amp stays silent there (maintainer ruling) (e46c3b2).

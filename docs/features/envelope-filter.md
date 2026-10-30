@@ -169,12 +169,12 @@ pending. Peter's gate: Funk and Growl must do the job on two basses (active and 
 ## Changelog
 
 - 2026-10-30 — Wired into the plugin after the Comp and before the split, detector at the pre-comp tap, Sweep from
-  the bass profile's loudest note; parameters, Sound macro, main-panel module and Advanced drawer (uncommitted).
+  the bass profile's loudest note; parameters, Sound macro, main-panel module and Advanced drawer (e46c3b2).
 - 2026-10-30 — Review fixes: the Sound macro runs only on a player's pick, never on automation. Calibration is kept
   per Detector low cut and follows Comp's gain at LN. Processor-level calibration test added; the placement test now
-  tells pre-split from post-sum (uncommitted).
+  tells pre-split from post-sum (e46c3b2).
 - 2026-10-30 — The calibration test checks Comp's gain at LN against the real Compressor, not only the engine's own
-  formula (uncommitted).
+  formula (e46c3b2).
 - 2026-10-30 — Envelope filter DSP block, Sounds and tests; not wired into the plugin yet (076ba0b).
 - 2026-10-30 — Review fixes: Saturation moved to a pre-shaper so it works across its range at Resonance 7. Makeup now
   accounts for the loop's feedback. Saturation range, LN-relative makeup and audioDb tests added; aliasing also

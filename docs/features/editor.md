@@ -208,7 +208,7 @@ n/a (no change to the sound; every control drives the same parameters as before)
 - 2026-10-30 — Review fixes: no false "not the session's file" note when a pre-hash session is relinked; the note
   clears whenever the slot changes (restore, Reconnect, rig); editors merge their UI settings per field (076ba0b).
 - 2026-10-30 — Hero display: sonar (30 fps cap, stops when hidden or idle), draggable Split line, band level
-  handles, open-string ticks, sum health, Listen buttons, tuner; two band colour tokens (uncommitted).
+  handles, open-string ticks, sum health, Listen buttons, tuner; two band colour tokens (e46c3b2).
 - 2026-10-30 — Hero display review fixes: the sonar idles on a silent input that keeps arriving (below -90 dBFS),
   not only when nothing arrives; the Listen buttons report checkable/checked to screen readers; a double-click's
-  reset lands with its second press, so JUCE's real event order gives 150 Hz in two gestures (uncommitted).
+  reset lands with its second press, so JUCE's real event order gives 150 Hz in two gestures (e46c3b2).
