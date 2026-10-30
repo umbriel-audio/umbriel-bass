@@ -114,11 +114,12 @@ does, not a best case.
 
 ## Gate impact
 
-The spike is part of `./build.ps1 -Gates` on Windows: a clean build of the spike targets took 94 s and the spike test
-host runs in about 38 s (60 web and 500 native open/close cycles, sonar, fallback, scaling, state). That's about 13%
-of a clean gate run (1041 s measured here), inside the 20% budget. `-DUMBRIEL_UI_SPIKE=OFF` drops it from the build,
-but then `-Gates` stops at the missing test host, so turn it off only for local builds. Linux builds skip the spike
-(the WebView editor would need WebKitGTK); its FIFO test still runs there under ASan/UBSan and RTSan.
+Since D1 was decided (native JUCE), the spike is no longer part of `./build.ps1 -Gates` (2026-10-30): on GitHub's
+Windows runner its targets cost about 10 minutes of every run. `./build.ps1 -Spike` still builds it and runs its test
+host (60 web and 500 native open/close cycles, sonar, fallback, scaling, state) with measurements; locally that host
+runs in about 38 s. `-DUMBRIEL_UI_SPIKE=OFF` drops it from the build entirely. Linux builds skip the spike (the WebView
+editor would need WebKitGTK); its FIFO test is part of the main test suite and still runs everywhere, including under
+ASan/UBSan and RTSan.
 
 ## Maintainer checklist: criterion 1 (and the rest of 6)
 

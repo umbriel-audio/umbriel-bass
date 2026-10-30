@@ -8,7 +8,7 @@
 .EXAMPLE
     ./build.ps1                  # Release build
     ./build.ps1 -Test            # Release build + tests
-    ./build.ps1 -Gates           # Release build + tests, then Debug tests (full gate set from CLAUDE.md)
+    ./build.ps1 -Gates           # Release build (formats, tests, bench) + tests, then Debug tests (CLAUDE.md gates)
     ./build.ps1 -Test -Category Realtime   # Release build + one test category (Model, Audio, Realtime, State, Shipped)
     ./build.ps1 -Bench           # Release build + CPU benchmark (not a gate)
     ./build.ps1 -Spike           # Release build + UI spike tests with measurements (500 web cycles, CPU, memory)
@@ -76,9 +76,10 @@ function Invoke-SpikeTests([string] $dir, [string[]] $arguments = @()) {
 Initialize-MsvcEnvironment
 
 if ($Gates) {
-    $release = Invoke-Build 'Release' @()
+    # The shipped formats, the tests and the bench; the never-shipped UI spike (D1 decided) only builds with -Spike.
+    $release = Invoke-Build 'Release' @('UmbrielBass_VST3', 'UmbrielBass_Standalone', 'UmbrielBass_CLAP',
+                                        'UmbrielBassTests', 'UmbrielBassBench')
     Invoke-Tests $release
-    Invoke-SpikeTests $release
     Invoke-Tests (Invoke-Build 'Debug' @('UmbrielBassTests'))
     Write-Host 'ALL GATES PASSED' -ForegroundColor Green
     return

@@ -8,7 +8,7 @@ on:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -88,7 +88,7 @@ jobs:
           wget -q https://apt.llvm.org/llvm.sh
           sudo bash llvm.sh 21
           # JUCE 9 docs/Linux Dependencies.md, minus curl and webkit (JUCE_USE_CURL=0, JUCE_WEB_BROWSER=0).
-          sudo apt-get install -y --no-install-recommends ninja-build xvfb xauth libclang-rt-21-dev llvm-21 \
+          sudo apt-get install -y --no-install-recommends ninja-build xvfb xauth openbox libclang-rt-21-dev llvm-21 \
             libasound2-dev libjack-jackd2-dev ladspa-sdk libfreetype-dev libfontconfig1-dev \
             libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev \
             libxi-dev libglu1-mesa-dev mesa-common-dev libegl-dev
@@ -125,4 +125,6 @@ jobs:
           RTSAN_OPTIONS: halt_on_error=1
         run: |
           export PATH="$LLVM_BIN:$PATH"
-          xvfb-run -a "$TESTS_EXE"
+          # A window manager creates the _NET_WM_* atoms JUCE only looks up (Atoms::getIfExists); on a bare Xvfb they are
+          # missing and putting an editor on the desktop dies with BadAtom. Every real Linux desktop runs one.
+          xvfb-run -a sh -c 'openbox > /dev/null 2>&1 & sleep 2; exec "$TESTS_EXE"'
