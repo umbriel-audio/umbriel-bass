@@ -118,7 +118,13 @@ std::optional<Rendered> render(NamModel& capture, const Inputs& inputs, const Mo
 {
     capture.prepare(sampleRate, maxBlockSize); // resets the capture's state
     SplitPath path;
-    path.prepare(sampleRate, maxBlockSize, maxMatchDelaySamples, inputs.split, inputs.cabInPath, mix);
+    // N13: the correction each mode plays with: Blend's fit for the full-range shapes, the Split grid's otherwise.
+    const bool fullRange = mix.cleanFullRange > 0.5f;
+    const auto& p = inputs.split;
+    const auto selection = autoalign::select(inputs.alignment, p.splitHz, p.lr4, fullRange);
+    const auto alignment = autoalign::applyManual(selection.correction, p.align,
+                                                  autoalign::rotationHz(p.splitHz, fullRange), sampleRate);
+    path.prepare(sampleRate, maxBlockSize, maxMatchDelaySamples, inputs.split, inputs.cabInPath, mix, alignment);
     const double delay = capture.getResampler() != nullptr ? capture.getResampler()->getMeasuredDelay() : 0.0;
     const umbriel::dsp::MatchedDelay::Fade fade { delay, delay, false, 0, 1 };
 
@@ -165,7 +171,8 @@ bool Inputs::sameTableAs(const Inputs& o) const noexcept
            && a.gruntDb == b.gruntDb && a.attackDb == b.attackDb && a.fizzAuto == b.fizzAuto && a.fizzHz == b.fizzHz
            && a.cleanLpfOn == b.cleanLpfOn && (!a.cleanLpfOn || a.cleanLpfHz == b.cleanLpfHz) && a.ampHpfOn == b.ampHpfOn
            && (!a.ampHpfOn || a.ampHpfHz == b.ampHpfHz) && inputGain == o.inputGain && captureGain == o.captureGain
-           && cabInPath == o.cabInPath && cab == o.cab && (cab == nullptr || a.cabWholeRig == b.cabWholeRig);
+           && cabInPath == o.cabInPath && cab == o.cab && (cab == nullptr || a.cabWholeRig == b.cabWholeRig)
+           && a.align == b.align && alignment == o.alignment;
 }
 
 std::optional<std::vector<float>> cabResponse(NamModel& cab, double sampleRate, int maxBlockSize,

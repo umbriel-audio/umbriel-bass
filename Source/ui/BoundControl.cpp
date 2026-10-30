@@ -12,6 +12,11 @@ bool BoundControl::Knob::keyPressed(const juce::KeyPress& key)
     const auto mods = key.getModifiers();
     if (mods.isCommandDown() || mods.isAltDown() || mods.isCtrlDown())
         return false;
+    if (owner.onKnobPress != nullptr
+        && (key == juce::KeyPress::upKey || key == juce::KeyPress::rightKey || key == juce::KeyPress::downKey
+            || key == juce::KeyPress::leftKey || key == juce::KeyPress::pageUpKey || key == juce::KeyPress::pageDownKey
+            || key == juce::KeyPress::homeKey || key == juce::KeyPress::endKey))
+        owner.onKnobPress();
 
     const double proportion = valueToProportionOfLength(getValue());
     const double step = mods.isShiftDown() ? 0.002 : 0.01;
@@ -44,6 +49,14 @@ bool BoundControl::Knob::keyPressed(const juce::KeyPress& key)
     if (owner.parameter != nullptr)
         owner.parameter->endChangeGesture();
     return true;
+}
+
+void BoundControl::Knob::mouseDown(const juce::MouseEvent& e)
+{
+    // Before juce::Slider takes the value the drag starts from.
+    if (isEnabled() && e.mods.isLeftButtonDown() && owner.onKnobPress != nullptr)
+        owner.onKnobPress();
+    juce::Slider::mouseDown(e);
 }
 
 bool BoundControl::Toggle::keyPressed(const juce::KeyPress& key)

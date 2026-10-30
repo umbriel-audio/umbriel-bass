@@ -157,6 +157,14 @@ juce::File BassProfileStore::defaultDirectory()
         .getChildFile("profiles");
 }
 
+juce::File BassProfileStore::activeDirectory()
+{
+    const auto overridePath = juce::SystemStats::getEnvironmentVariable("UMBRIEL_BASS_PROFILES", {});
+    if (overridePath.isNotEmpty() && juce::File::isAbsolutePath(overridePath))
+        return juce::File(overridePath);
+    return defaultDirectory();
+}
+
 BassProfileStore::BassProfileStore(juce::File dir) : directory(std::move(dir)) {}
 
 juce::String BassProfileStore::sanitiseName(const juce::String& name)
@@ -259,6 +267,19 @@ juce::Result BassProfileStore::select(const juce::String& id)
         return juce::Result::fail("No such profile");
     return writeAtomically(directory.getChildFile(selectionFileName),
                            juce::MemoryBlock(id.toRawUTF8(), id.getNumBytesAsUTF8()));
+}
+
+juce::Result BassProfileStore::clearSelection()
+{
+    const auto f = getSelectionFile();
+    if (f.exists() && !f.deleteFile())
+        return juce::Result::fail("Couldn't delete " + f.getFullPathName());
+    return juce::Result::ok();
+}
+
+juce::File BassProfileStore::getSelectionFile() const
+{
+    return directory.getChildFile(selectionFileName);
 }
 
 juce::String BassProfileStore::getSelectedId() const

@@ -36,6 +36,9 @@ public:
     juce::ComboBox& getCombo() noexcept { return combo; }
     // The widget that takes keyboard focus and speaks for this control.
     juce::Component& getFocusTarget() noexcept;
+    // Knobs: called just before a mouse grab or an arrow/page key reads the knob's value, so the owner can set the
+    // parameter first and the gesture starts from it (N13: a Phase control seeding from its auto value).
+    std::function<void()> onKnobPress;
 
     void resized() override;
 
@@ -46,6 +49,7 @@ private:
     public:
         explicit Knob(BoundControl& owner) : owner(owner) {}
         bool keyPressed(const juce::KeyPress&) override;
+        void mouseDown(const juce::MouseEvent&) override;
 
     private:
         BoundControl& owner;

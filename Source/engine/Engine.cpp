@@ -95,6 +95,7 @@ bool Engine::prepare(double hostSampleRate, int maxHostBlockSize, const Paramete
     subHpf.prepare(rate, block);
     dcBlocker.prepare(rate, block);
     tuner.prepare(rate);
+    calibrationRecorder.prepare(rate, maxCalibrationTakeSeconds); // N14b
     gateDetector.prepare(rate, block);
     gateApplier.prepare(maxGateDelaySamples);
     applyParameters(initial);
@@ -106,8 +107,21 @@ bool Engine::prepare(double hostSampleRate, int maxHostBlockSize, const Paramete
 
     lastCapturePresent = amp.hasActiveModel();
     lastSafeDi = initial.safeDi;
+    // N13: the newest fitted table plays from the first sample, without a fade.
+    if (const auto* table = alignTables.takeNewest())
+        alignTable = *table;
+    // Manual flags as they are now: no seeding (only a change while playing seeds).
+    rotateLatch = { initial.split.align.rotateAuto, false, initial.split.align.rotateDeg };
+    delayLatch = { initial.split.align.delayAuto, false, initial.split.align.delayMs };
+    rotateParameterSeen.store(initial.split.align.rotateDeg);
+    delayParameterSeen.store(initial.split.align.delayMs);
+    seenManualGeneration = alignManualGeneration.load();
+    rotateSeedPending.store(false);
+    delaySeedPending.store(false);
+    const auto alignment = alignmentFor(initial.split, false);
     split.prepare(rate, block, maxGateDelaySamples, initial.split, cab.isEnabled() && cab.hasActiveModel(),
-                  mixFor(lastCapturePresent));
+                  mixFor(lastCapturePresent), alignment);
+    publishAppliedAlignment(alignment);
     trueDiDelay.prepare(2 * maxGateDelaySamples);
     const double installedDelay = amp.getInstalledDelay() + cab.getInstalledDelay();
     trueDiFade = { installedDelay, installedDelay, false, 0, amp.getFadeLength() };
@@ -191,6 +205,22 @@ void Engine::applyParameters(const Parameters& p)
     comp.setOutputDb(c.outputDb);
     comp.setAmountDb(c.amountDb);
 
+    // N14b: the active bass profile's levels. Only on a change, so an uncalibrated chain never touches them; the
+    // blocks smooth their thresholds, so a profile switch mid-stream doesn't click.
+    const size_t styleIndex = (size_t) std::clamp(c.style, 0, 2);
+    if (p.loudestNoteDb[styleIndex] != appliedLoudestNoteDb || p.typicalDb[styleIndex] != appliedTypicalDb)
+    {
+        appliedLoudestNoteDb = p.loudestNoteDb[styleIndex];
+        appliedTypicalDb = p.typicalDb[styleIndex];
+        comp.setLoudestNoteDb(appliedLoudestNoteDb);
+        comp.setTypicalLevelDb(appliedTypicalDb); // after LN: it is stored relative to LN
+    }
+    if (p.loudestNoteLowDb != appliedLoudestNoteLowDb)
+    {
+        appliedLoudestNoteLowDb = p.loudestNoteLowDb;
+        split.setLowGlueLoudestNoteDb(appliedLoudestNoteLowDb);
+    }
+
     eq.setSettings(p.eq);
     safeDi = p.safeDi;
     split.setParameters(p.split);
@@ -232,6 +262,7 @@ void Engine::process(float* io, int numHostSamples, const Parameters& parameters
 void Engine::processAtEngineRate(float* io, int numSamples)
 {
     inputGain.process(io, numSamples);
+    calibrationRecorder.push(io, numSamples); // N14b: after Input trim, before the calibration gain (lock-free)
     calibrationGain.process(io, numSamples);
     if (!bypassInputFilters)
     {
@@ -337,6 +368,12 @@ void Engine::processSplit(float* io, int numSamples)
     lastSafeDi = safeDi;
     const double rampSeconds = presenceChanged ? safeDiFadeSeconds : SplitPath::modeFadeSeconds;
     split.setMix(mixFor(capturePresent), (int) std::lround(rampSeconds * spec.sampleRate));
+    // N13: the newest fitted table, the correction for this Split, slope and mode, with the manual controls over it.
+    if (const auto* table = alignTables.takeNewest())
+        alignTable = *table;
+    const auto alignment = alignmentFor(splitSettings, true);
+    split.setAlignment(alignment);
+    publishAppliedAlignment(alignment);
     split.processPre(io, numSamples);
     amp.process(split.ampBand(), numSamples);
     split.processPost(numSamples, amp.getBlockFade());
@@ -362,6 +399,75 @@ void Engine::processSplit(float* io, int numSamples)
     // capture itself stays: if it is still broken when the band returns, the NaN guard quarantines it then.
     if (!split.isAmpHeard() && !split.isPostCaptureSane(numSamples))
         split.resetPostCapture();
+}
+
+autoalign::Correction Engine::alignmentFor(const SplitParameters& p, bool latchSeeds) noexcept
+{
+    const bool blendMode = p.mode == Mode::blend;
+    const auto selection = autoalign::select(alignTable, p.splitHz, p.lr4, blendMode);
+    const double hz = autoalign::rotationHz(p.splitHz, blendMode);
+    auto manual = p.align;
+    if (latchSeeds)
+    {
+        // A session restore (resyncAlignManual()) takes the Manual flags as they are.
+        if (const int generation = alignManualGeneration.load(); generation != seenManualGeneration)
+        {
+            seenManualGeneration = generation;
+            rotateLatch = { manual.rotateAuto, false, manual.rotateDeg };
+            delayLatch = { manual.delayAuto, false, manual.delayMs };
+        }
+        rotateParameterSeen.store(manual.rotateDeg);
+        delayParameterSeen.store(manual.delayMs);
+        // The seeds snap like the parameters, so the processor writes each at most once.
+        namespace ids = umbriel::params;
+        constexpr auto& rotateSpec = ids::registry[(size_t) ids::indexOf(ids::alignRotate)];
+        constexpr auto& delaySpec = ids::registry[(size_t) ids::indexOf(ids::alignDelay)];
+        const auto& fitted = selection.correction;
+        latch(rotateLatch, manual.rotateAuto, manual.rotateDeg, { rotateSpec.step, rotateSpec.maxValue },
+              [&] { return (float) autoalign::rotationDegrees(fitted, hz, spec.sampleRate); });
+        latch(delayLatch, manual.delayAuto, manual.delayMs, { delaySpec.step, delaySpec.maxValue },
+              [&] { return (float) std::clamp(fitted.cleanDelayMs, 0.0, autoalign::maxDelayMs); });
+        rotateSeedValue.store(rotateLatch.seed);
+        delaySeedValue.store(delayLatch.seed);
+        seedGeneration.store(seenManualGeneration);
+        rotateSeedPending.store(rotateLatch.latched);
+        delaySeedPending.store(delayLatch.latched);
+    }
+    return autoalign::applyManual(selection.correction, manual, hz, spec.sampleRate);
+}
+
+Engine::AlignSeed Engine::getAlignSeed(bool rotate) const noexcept
+{
+    AlignSeed seed;
+    seed.pending = (rotate ? rotateSeedPending : delaySeedPending).load();
+    seed.generation = seedGeneration.load();
+    seed.value = (rotate ? rotateSeedValue : delaySeedValue).load();
+    return seed;
+}
+
+void Engine::publishAppliedAlignment(const autoalign::Correction& c) noexcept
+{
+    appliedAlignInvert.store(c.invertAmp, std::memory_order_relaxed);
+    appliedAlignOnAmp.store(c.allpassOnAmp, std::memory_order_relaxed);
+    appliedAlignApInvert.store(c.allpassInvert, std::memory_order_relaxed);
+    appliedAlignType.store((int) c.allpass, std::memory_order_relaxed);
+    appliedAlignDelayMs.store(c.cleanDelayMs, std::memory_order_relaxed);
+    appliedAlignHz.store(c.allpassHz, std::memory_order_relaxed);
+    appliedAlignQ.store(c.allpassQ, std::memory_order_relaxed);
+    appliedAlignFading.store(split.isAlignmentFading(), std::memory_order_relaxed);
+}
+
+autoalign::Correction Engine::getAppliedAlignment() const noexcept
+{
+    autoalign::Correction c;
+    c.invertAmp = appliedAlignInvert.load(std::memory_order_relaxed);
+    c.allpassOnAmp = appliedAlignOnAmp.load(std::memory_order_relaxed);
+    c.allpassInvert = appliedAlignApInvert.load(std::memory_order_relaxed);
+    c.allpass = (autoalign::AllpassType) appliedAlignType.load(std::memory_order_relaxed);
+    c.cleanDelayMs = appliedAlignDelayMs.load(std::memory_order_relaxed);
+    c.allpassHz = appliedAlignHz.load(std::memory_order_relaxed);
+    c.allpassQ = appliedAlignQ.load(std::memory_order_relaxed);
+    return c;
 }
 
 ModeMix Engine::mixFor(bool capturePresent) const noexcept

@@ -3,12 +3,15 @@
 
 #pragma once
 
-// The editor header (spec §4.1): Rig prev/next/save and Bass profile (placeholders until rigs and calibration are
-// wired in), Quality Full/Lite (live), Settings (theme switch) and the Dev panel toggle.
+// The editor header (spec §4.1): Rig prev/next/save (placeholders until rigs are wired in), the Bass profile picker
+// with the gentle "Calibrate" hint while uncalibrated (N14b), Quality Full/Lite (live), Settings (theme switch) and
+// the Dev panel toggle. The header also opens the Calibrate dialog (UiModel::requestCalibration) over the editor.
 
 #include <functional>
+#include <memory>
 
 #include "BoundControl.h"
+#include "CalibrationDialog.h"
 #include "Widgets.h"
 
 namespace umbriel::ui
@@ -17,6 +20,26 @@ class HeaderBar : public juce::Component
 {
 public:
     explicit HeaderBar(UiModel& model);
+    ~HeaderBar() override;
+
+    // ---- N14b: Bass profile picker and the Calibrate dialog ----
+    // The picker's menu: every profile (the active one ticked), "No profile (uncalibrated)", "Calibrate new bass...",
+    // and Rename / Delete for the active profile. Built fresh each time it opens; handleProfileChoice() acts on it.
+    juce::PopupMenu buildProfileMenu();
+    void handleProfileChoice(int itemId);
+    enum ProfileItem
+    {
+        calibrateNew = 1,
+        noProfile,
+        renameActive,
+        deleteActive,
+        firstProfile = 100, // + index into the list the menu was built from
+    };
+    juce::TextButton& getProfileButton() noexcept { return profileButton; }
+    juce::TextButton& getCalibrateHint() noexcept { return calibrateHint; }
+    void openCalibrationDialog();
+    void closeCalibrationDialog();
+    CalibrationDialog* getCalibrationDialog() noexcept { return calibrationDialog.get(); }
 
     std::function<void(bool)> onDevPanelToggled;
     std::function<void(ThemeVariant)> onThemeChosen;
@@ -46,12 +69,17 @@ public:
 
 private:
     void showSettingsMenu();
+    void showProfileMenu();
+    void promptRename();
+    void confirmDelete();
 
     UiModel& model;
     juce::TextButton rigPrev { "<" }, rigNext { ">" }, rigSave { "Save" }, settingsButton { "Settings" },
         devPanelButton { "Dev panel" };
     juce::Label rigName, qualityHint;
-    juce::ComboBox bassProfile;
+    juce::TextButton profileButton, calibrateHint { "Calibrate" };
+    std::vector<UiModel::ProfileEntry> menuProfiles; // what the last profile menu listed
+    std::unique_ptr<CalibrationDialog> calibrationDialog;
     BoundControl quality;
 };
 } // namespace umbriel::ui

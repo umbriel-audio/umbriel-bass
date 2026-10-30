@@ -61,3 +61,8 @@ blend v4 float "Blend" range=[0.000, 100.000] step=0.100 default=50.000 unit="%"
 levelLock v4 bool "Level Lock" range=[0.000, 1.000] step=1.000 default=1.000 unit=""
 cleanLpf v4 float "Clean LPF" range=[60.000, 1050.000] step=1.000 default=1050.000 unit="Hz" skew=0.420
 ampHpf v4 float "Amp HPF" range=[25.000, 500.000] step=1.000 default=25.000 unit="Hz" skew=0.400
+alignPolarity v5 choice "Phase Polarity" range=[0.000, 2.000] step=1.000 default=0.000 unit="" choices="Auto|Normal|Inverted"
+alignRotateAuto v5 bool "Phase Rotate Auto" range=[0.000, 1.000] step=1.000 default=1.000 unit=""
+alignRotate v5 float "Phase Rotate" range=[0.000, 360.000] step=0.010 default=0.000 unit="deg"
+alignDelayAuto v5 bool "Fine Delay Auto" range=[0.000, 1.000] step=1.000 default=1.000 unit=""
+alignDelay v5 float "Fine Delay" range=[0.000, 2.000] step=0.001 default=0.000 unit="ms"

@@ -194,4 +194,56 @@ juce::String UiModel::formatDb(float db)
 {
     return db <= engine::Engine::meterFloorDb + 1.0f ? juce::String("-inf") : juce::String(db, 1);
 }
+
+// ---- N14b: bass profiles and calibration ----------------------------------------------------------------------
+
+std::vector<UiModel::ProfileEntry> UiModel::listProfiles() const
+{
+    std::vector<ProfileEntry> entries;
+    for (const auto& p : processor.listProfiles())
+        entries.push_back({ p.id, p.name, p.calibrated });
+    return entries;
+}
+
+juce::String UiModel::getActiveProfileId() const
+{
+    return processor.getActiveCalibration().profileId;
+}
+
+juce::String UiModel::getActiveProfileName() const
+{
+    const auto c = processor.getActiveCalibration();
+    return c.profileId.isNotEmpty() ? c.profileName : juce::String("No bass profile");
+}
+
+bool UiModel::isCalibrated() const
+{
+    return processor.getActiveCalibration().calibrated;
+}
+
+juce::String UiModel::selectProfile(const juce::String& id)
+{
+    const auto r = processor.selectProfile(id);
+    return r.failed() ? r.getErrorMessage() : juce::String();
+}
+
+juce::String UiModel::renameProfile(const juce::String& id, const juce::String& newName)
+{
+    const auto r = processor.renameProfile(id, newName);
+    return r.failed() ? r.getErrorMessage() : juce::String();
+}
+
+juce::String UiModel::deleteProfile(const juce::String& id)
+{
+    const auto r = processor.deleteProfile(id);
+    return r.failed() ? r.getErrorMessage() : juce::String();
+}
+
+juce::String UiModel::saveCalibratedProfile(const juce::String& name, umbriel::state::Pickups pickups,
+                                            const umbriel::analysis::CalibrationResult& result,
+                                            const std::vector<float>& loudestNote, juce::String* newId)
+{
+    const auto r = processor.saveCalibratedProfile(name, pickups, result, loudestNote, newId);
+    return r.failed() ? r.getErrorMessage() : juce::String();
+}
 } // namespace umbriel::ui

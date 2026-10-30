@@ -1,12 +1,22 @@
 name: CI
 
+# On demand while the repo is private (Actions minutes are limited; ruled 2026-10-30): run it from the Actions tab or
+# `gh workflow run ci.yml` once per batch. The full Release + Debug suite runs locally before every commit
+# (./build.ps1 -Gates); CI adds clang + ASan/UBSan + RTSan on Linux and REUSE. The Windows job (Release tests,
+# pluginval, clap-validator) is opt-in and always runs for release tags. Re-enable push/pull_request when public.
 on:
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: 'Also run the Windows job (Release tests, pluginval, clap-validator; 2x minutes)'
+        type: boolean
+        default: false
   push:
-    branches: [main, 'wip/**'] # wip/** so work-in-progress branches get CI before a PR
-  pull_request:
+    tags: ['v*']
 
 jobs:
   windows:
+    if: ${{ inputs.windows || startsWith(github.ref, 'refs/tags/') }}
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -14,10 +24,12 @@ jobs:
         with:
           submodules: recursive
 
-      # Release build + Release tests + Debug tests (Debug adds malloc coverage to the real-time test).
-      - name: Build and run gates
+      # Release build + Release tests. The Debug test run stays in the local gates (./build.ps1 -Gates); in CI the
+      # Linux RTSan job intercepts malloc in every real-time context across the whole suite, so Debug here would only
+      # repeat that coverage at 40+ minutes of unoptimised NAM renders on the runner.
+      - name: Build and run Release tests
         shell: pwsh
-        run: ./build.ps1 -Gates
+        run: ./build.ps1 -Test
 
       # Tracktion's plugin validator at its strictest level, against the Release VST3 built above.
       - name: pluginval (strictness 10)

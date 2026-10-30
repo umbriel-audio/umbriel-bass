@@ -897,6 +897,17 @@ std::vector<double> probeLevels(const ProbeSettings& settings)
     return levels;
 }
 
+bool cancelled(const ProbeSettings& settings)
+{
+    return settings.cancel != nullptr && settings.cancel->load(std::memory_order_relaxed);
+}
+
+// Why the probe must stop now, or nothing.
+const char* stopReason(const ProbeSettings& settings, Clock::time_point deadline)
+{
+    return cancelled(settings) ? "cancelled" : Clock::now() >= deadline ? "timed out" : nullptr;
+}
+
 Measurement measureWithDeadline(const AmpPath& path, const ProbeSettings& settings, Clock::time_point deadline)
 {
     Measurement m;
@@ -929,9 +940,9 @@ Measurement measureWithDeadline(const AmpPath& path, const ProbeSettings& settin
     {
         for (size_t pos = 0; pos < x.size(); pos += (size_t) settings.blockSize)
         {
-            if (Clock::now() > deadline)
+            if (const auto* why = stopReason(settings, deadline))
             {
-                m.failure = "timed out";
+                m.failure = why;
                 return m;
             }
             const int count = (int) std::min((size_t) settings.blockSize, x.size() - pos);
@@ -971,9 +982,9 @@ Measurement measureWithDeadline(const AmpPath& path, const ProbeSettings& settin
     m.levelResponses.resize(levels.size());
     for (size_t k = 0; k < levels.size(); ++k)
     {
-        if (Clock::now() > deadline)
+        if (const auto* why = stopReason(settings, deadline))
         {
-            m.failure = "timed out";
+            m.failure = why;
             return m;
         }
         auto response = k == calibrated
@@ -987,11 +998,19 @@ Measurement measureWithDeadline(const AmpPath& path, const ProbeSettings& settin
         }
         m.levelResponses[k] = std::move(response);
     }
+    // A delay the engine matches on the clean band isn't the path's to correct (N13): advance it out.
+    if (std::isfinite(settings.pathDelaySamples) && settings.pathDelaySamples != 0.0)
+    {
+        for (auto& response : m.levelResponses)
+            for (size_t i = 0; i < response.size(); ++i)
+                response[i] *= std::polar(1.0, 2.0 * pi * m.hz[i] * settings.pathDelaySamples / fs);
+        m.bulkDelaySamples -= settings.pathDelaySamples;
+    }
     m.response = m.levelResponses[calibrated];
     m.coherence = std::move(main.coherence);
-    if (Clock::now() > deadline)
+    if (const auto* why = stopReason(settings, deadline))
     {
-        m.failure = "timed out";
+        m.failure = why;
         return m;
     }
     m.valid = true;
@@ -1030,7 +1049,21 @@ Result align(const AmpPath& path, const ProbeSettings& probe, const FitSettings&
 
     const auto& m = result.measurement;
     const auto grid = splitGrid();
-    bool timedOut = false;
+    // Timed out or cancelled (N13): the remaining searches are skipped, and every fit falls back below.
+    // The grid also has its own budget from here (ProbeSettings::fitTimeoutSeconds).
+    const auto fitDeadline = std::isfinite(probe.fitTimeoutSeconds)
+                                 ? std::min(deadline, deadlineAfter(probe.fitTimeoutSeconds))
+                                 : deadline;
+    const char* stopped = stopReason(probe, fitDeadline);
+    const auto skipped = [&](FitMode mode, double splitHz, Slope slope)
+    {
+        BandSearch o;
+        o.mode = mode;
+        o.splitHz = splitHz;
+        o.slope = slope;
+        o.failure = stopped;
+        return o;
+    };
     result.splitFits.resize(grid.size() * 2);
     for (const Slope slope : { Slope::lr2, Slope::lr4 })
     {
@@ -1040,13 +1073,15 @@ Result align(const AmpPath& path, const ProbeSettings& probe, const FitSettings&
         std::vector<size_t> found;
         for (size_t i = 0; i < grid.size(); ++i)
         {
-            searches.push_back(searchSplit(m, grid[i], slope, fit));
+            searches.push_back(stopped != nullptr ? skipped(FitMode::split, grid[i], slope)
+                                                  : searchSplit(m, grid[i], slope, fit));
             if (searches.back().failure.empty())
             {
                 costs.push_back(structureCosts(searches.back(), fit));
                 found.push_back(i);
             }
-            timedOut = timedOut || Clock::now() > deadline;
+            if (stopped == nullptr)
+                stopped = stopReason(probe, fitDeadline);
         }
         std::vector<int> structure(grid.size(), 0);
         const auto chosen = chooseStructures(costs, fit.structureSwitchCost);
@@ -1055,14 +1090,17 @@ Result align(const AmpPath& path, const ProbeSettings& probe, const FitSettings&
         for (size_t i = 0; i < grid.size(); ++i)
             result.splitFits[2 * i + (slope == Slope::lr4 ? 1 : 0)] = finishFit(m, searches[i], structure[i], fit);
     }
-    result.blendFit = fitAlone(m, searchBlend(m, fit), fit);
-    timedOut = timedOut || Clock::now() > deadline;
+    const double blendCentre = std::sqrt(fit.blendLowHz * fit.blendHighHz);
+    result.blendFit = fitAlone(m, stopped != nullptr ? skipped(FitMode::blend, blendCentre, Slope::lr4) : searchBlend(m, fit),
+                               fit);
+    if (stopped == nullptr)
+        stopped = stopReason(probe, fitDeadline);
 
-    if (timedOut && m.valid)
+    if (stopped != nullptr && m.valid)
     {
         for (auto& f : result.splitFits)
-            f = fallbackFit(m, FitMode::split, f.splitHz, f.slope, fit, "timed out");
-        result.blendFit = fallbackFit(m, FitMode::blend, result.blendFit.splitHz, Slope::lr4, fit, "timed out");
+            f = fallbackFit(m, FitMode::split, f.splitHz, f.slope, fit, stopped);
+        result.blendFit = fallbackFit(m, FitMode::blend, result.blendFit.splitHz, Slope::lr4, fit, stopped);
     }
     result.seconds = std::chrono::duration<double>(Clock::now() - started).count();
     return result;
@@ -1112,7 +1150,7 @@ std::complex<double> cleanCorrectionResponse(const Correction& c, double hz, dou
 {
     cplx r = std::polar(1.0, -2.0 * pi * hz * c.cleanDelayMs * 0.001);
     if (c.allpass != AllpassType::none && !c.allpassOnAmp)
-        r *= allpassResponse(c.allpass, hz, c.allpassHz, c.allpassQ, sampleRate);
+        r *= (c.allpassInvert ? -1.0 : 1.0) * allpassResponse(c.allpass, hz, c.allpassHz, c.allpassQ, sampleRate);
     return r;
 }
 
@@ -1120,7 +1158,7 @@ std::complex<double> ampCorrectionResponse(const Correction& c, double hz, doubl
 {
     cplx r = c.invertAmp ? -1.0 : 1.0;
     if (c.allpass != AllpassType::none && c.allpassOnAmp)
-        r *= allpassResponse(c.allpass, hz, c.allpassHz, c.allpassQ, sampleRate);
+        r *= (c.allpassInvert ? -1.0 : 1.0) * allpassResponse(c.allpass, hz, c.allpassHz, c.allpassQ, sampleRate);
     return r;
 }
 

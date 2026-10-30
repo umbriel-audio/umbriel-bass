@@ -24,6 +24,17 @@ first capture switches to Split once, and after that the mode is yours. **Blend*
 every mode. **Level lock** (on by default) keeps every mode and Blend setting at the same loudness, so switching
 changes the tone, not the volume. Switching modes is a 40 ms crossfade with no click and no dropout.
 
+**Auto phase-match.** A capture shifts the phase of the amp band, so the two bands can partly cancel around the
+split (a hollow, thin spot right where the low B meets the amp). When a capture loads, Umbriel measures a background
+copy of it and lines the bands up: it may flip the amp band's polarity, rotate the phase of one band and delay the
+clean band by up to 2 ms. The capture plays from the moment it loads; the correction fades in when it's ready (well
+under a second in a normal build). Dragging Split stays instant and click-free. The **Phase chip** tells you how it
+went: **Measuring…**, **Locked ✓** (the bands add within 1.5 dB around the split), **OK** (a small dip, 1.5-3 dB),
+**Check ⚠** (a capture whose phase changes with how hard you play, or a measurement that failed) or **Manual**. Click
+the chip to re-align. In the Split advanced drawer, **Polarity**, **Rotate** and **Fine delay** can each be taken
+over by hand: while Auto, the Rotate and Fine delay knobs show the value Auto chose, and grabbing one, or switching
+its Auto toggle off (by hand or by automation), starts from that value, so nothing jumps.
+
 ## Why it's built this way
 
 - **Split by default once a capture loads.** The capture only sees the band above the split, so it never
@@ -63,6 +74,15 @@ changes the tone, not the volume. Switching modes is a 40 ms crossfade with no c
   included at its placement (on the DI and amp band, or on the whole rig), as its impulse response. The reference is
   Split at Blend 50 %, so the default sound is never changed by it. While a new capture's (or the other Quality
   size's) gains render, the gains already playing stay, so the level moves once, ramped, never down to unity and back.
+- **Phase-match without latency.** The fit runs on a background copy of the capture (and the cab, when it sits on
+  the amp band), never on the one you hear, at the calibrated playing level, for 10 Split values from 50 to 1000 Hz on
+  both slopes plus Blend mode. Dragging Split interpolates between those fits, so it never waits for a measurement.
+  The only delay is on the clean band, so the reported latency never changes. It measures again in the background
+  when the cab in the amp band changes, when Drive, Grunt or Attack move more than 3 dB, or when the calibration
+  changes. A session reopens with the correction it was saved with, exactly, without measuring, but only when the
+  same capture (and the same cab, if it sat on the amp band) loads and Drive, Grunt, Attack, the cab placement and the
+  calibration are where the fit was made; a different file at the path, a missing cab, a setting moved past the
+  re-measure threshold or a fit still running when the session was saved measures again instead.
 
 ## How it works
 
@@ -83,7 +103,12 @@ changes the tone, not the volume. Switching modes is a 40 ms crossfade with no c
 - **Clean LPF** (Off, 60-1000 Hz; the top of the range is Off) and **Amp HPF** (Off, 30-500 Hz; the bottom is Off),
   12 dB/oct, act in Blend mode only.
 - **Level lock** On (default) / Off. Off plays every mode at unity gain.
-- Not yet: phase auto-fit and the polarity, phase-rotate and fine-delay controls come with the alignment work.
+- **Phase** (Split advanced drawer): **Polarity** Auto / Normal / Inverted; **Rotate** 0-360° (how far the amp band
+  lags the clean band at Split) with **Rotate auto**; a 2nd-order allpass the fit chose keeps its Q and only moves its
+  corner; otherwise a 1st-order allpass on one band covers the first half-turn and the same allpass with that band
+  inverted the second, so a sweep or automation through 180° or 0° never changes band (no dropout); **Fine delay** 0-2 ms on the clean band with **Delay auto**. All
+  default to Auto. **Phase chip** on the Split module: Measuring / Locked / OK / Check / Manual; a click re-aligns
+  (every control back to Auto, measured again).
 
 ## Proof
 
@@ -199,6 +224,83 @@ Category "Modes" in the test suite (modes and Level lock):
   allpass (0.571 off the raw reference in the Split test "True DI = trim, Sub HPF, DC block and limiter only…",
   which again compares against the raw chain through the full-range test seam with an empty slot).
 
+Category "AutoAlign" in the test suite (auto phase-match on the real processor):
+
+- "A known phase problem notches deeply uncorrected and stays within 1.5 dB after the fit (grid, between grid points,
+  both slopes)": a test capture inverted, 6 samples late and through a 2nd-order allpass at 3 kHz notches 9.1-25.1 dB
+  within Split ±1 octave uncorrected; after the fit the worst notch is 0.01 dB at Splits 90, 150, 250, 400 Hz and two
+  points between grid values (175.7, 330.7 Hz), LR2 and LR4, measured through the whole plugin.
+- "Dragging Split 50 -> 1000 Hz, a slope change and polarity flips don't click": with a capture that needs a
+  2nd-order allpass at every Split, the largest second difference of the output is 0.00113 against the input's
+  0.00108 (bound 6x).
+- "The capture plays from its load block on (never a silent block); the fit crossfades in; the chip says Measuring,
+  then Locked": 345-371 blocks played while the fit ran, quietest block -28 dBFS (bound -34 dBFS).
+- "A fit that fails (a broken shadow, a timeout) plays the fallback, says Check, and never mutes"; a capture with no
+  file to measure plays uncorrected and says Check.
+- "Manual: touching a Phase control seeds it from the auto value (no jump) and it sticks; Re-align returns all three
+  to Auto and measures again".
+- "Session: reopening restores the stored fit bit-identically without probing; a session without one measures on
+  load" (no probe on reopen; bit-identical audio after a re-prepare; the stored form round-trips exactly).
+- "Re-fit triggers: Drive > 3 dB and a cab on the high band re-fit after the debounce; smaller or quick changes don't
+  (once)" (300 ms debounce; Drive +2 dB nothing, +4 dB one re-fit, three quick moves one re-fit; Grunt, cab load, cab
+  off).
+- "Automation fuzz of the Phase controls, Split, slope and mode: no allocation, no NaN; chunk invariance" (bit-identical
+  across host block patterns with a restored fit). "The correction never changes the reported latency (44.1, 48,
+  96 kHz)": 30 / 0 / 79 samples with no capture, with the fit and with a 2 ms manual delay.
+- "Real captures (A2, wavenet) at Split 150 Hz: no notch deeper than 3 dB after the fit" (plain Release builds):
+  `A2.nam` 0.05 dB (LR4) and 0.06 dB (LR2) after the fit, 3.81 / 4.99 dB uncorrected, Locked; `wavenet.nam` 0.00 dB
+  (0.24 / 0.20 dB uncorrected), Locked.
+- Mutation checks, each failing its test: the correction not applied (aligned notches 9.1-25.1 dB, `A2.nam` 3.81 /
+  4.99 dB, no crossfade seen), no crossfade on a structure change (a click: 0.0902 at the polarity flip), the fade
+  dropping the outgoing chain (quietest block -40.0 dBFS, click 0.0203), the stored fit ignored on reopen (a probe
+  ran), seeding skipped (delay 0 instead of 0.26 ms), Re-align not measuring, the debounce removed (requests while
+  the inputs move), a fit's status forced to Locked (a failed fit said Locked), an allocation in the per-block
+  correction (1500 heap operations), the correction depending on the host block size (not bit-identical), the latency
+  reported +96 samples with a capture. Found and fixed on the way: the 2nd-order allpass's Q jumped when the slope
+  changed between two fits (a click, 0.0168 against 0.00108); Q is now smoothed per sample like its corner.
+- "The allpass part of the correction: captures that need a 2nd-order or a 1st-order allpass notch deeply
+  uncorrected and stay within 1.5 dB after the fit (both slopes)": a capture needing a 2nd-order allpass (fit: AP2 on
+  the clean band, ~200 Hz) at Splits 300, 400, 600 Hz notches 6.5-33.5 dB uncorrected and 0.01 dB at worst aligned;
+  one needing a 1st-order allpass (fit: AP1 on the clean band, ~154 Hz) at 250, 400, 600 Hz notches 10.4-41.1 dB
+  uncorrected and 0.00 dB aligned. Each case requires the fitted correction to contain an allpass.
+- "Phase rotate: seeding round-trips every fitted allpass exactly; each manual family is continuous over the whole
+  turn (no dropout crossing 180 or 0 degrees); the amp band lags by the set angle": 72 fitted allpasses (1st and 2nd
+  order, both bands, three corners, Q 0.5 / 0.9 / 2, at 60 / 150 / 400 Hz) come back exactly; each family reads back
+  the angle set within 0.27°; sweeping 170 -> 190° and 350 -> 10° through the correction blocks, the lowest 512-sample
+  block of either band is -0.03 dB; through the processor, the amp band alone while Rotate crosses 180° stays at
+  -0.00 dB (bound -1.5 dB); Rotate 90° and 270° shift the amp band by -90.39° and +89.61° at Split.
+- "Turning Rotate or Delay Manual by its Auto toggle (message thread) or by automation (another thread) seeds it from
+  the auto value: no jump, and the value set afterwards plays": touching Rotate and Fine delay on captures fitted with
+  an AP2 and an AP1 keeps order, band, corner (within 0.005 octave), Q and delay at Splits 100, 150, 300 Hz; an Auto
+  toggle writes the auto values into the parameters at once; automation from another thread plays the auto value
+  until the timer writes it in; a session saved with Manual values reopens with them (Rotate 123°, delay 0.7 ms).
+- "Seeds snap like the parameters: once Rotate and Fine delay hold the seed, they are never written again (no stream
+  of gesture-less host edits)": seeds 229.395° / 0.382 ms (off the 0.01° step); after touch, Auto back on and
+  automated Auto off, 60 timer ticks (2 s) send 0 host notifications, both latches release, and a message-thread Auto
+  toggle sends none either. Mutation-checked (engine release on the unsnapped seed; the processor's equal-value guard).
+- "A Rotate or Fine delay value set together with its Auto flag turning off ... plays as set and stays": automation
+  in one block (Rotate 90°, delay 0.25 ms) and value-then-Auto on the message thread (120°, 0.7 ms) keep the
+  parameter and play it after 10 timer ticks. Mutation-checked on both paths.
+- "UI: clicking the Rotate or Fine delay knob without moving (a real juce::Slider gesture) keeps the auto correction;
+  while Auto the knobs show the auto values": a click through juce::Slider's own mouse handling leaves the parameter
+  at the auto value (229.4°, 0.382 ms) and the correction unchanged.
+- "Session: a stored fit is used only for the capture and high-band cab it was fitted on and the settings it was
+  fitted at; anything else (a changed file, a missing cab, Drive moved, a fit in progress) measures": the same files
+  reopen without a probe (bit-identical table, with a cab on the high band too); a different file at the path, a
+  missing cab and Drive +6 dB since the fit each measure once; a session saved while a fit runs stores none.
+- "A fit that fails…" also covers a probe that measures but whose grid runs out of time: it plays the measured
+  polarity + delay (inverted, 0.145 ms) and the chip says "Alignment failed (timed out): playing with polarity + delay
+  fallback"; a probe that fails says "playing without phase correction".
+- Review-fix mutation checks, each failing its test: the allpass applied to the wrong band (aligned notches 2.4-19.0 dB
+  on the allpass captures, Rotate 90° measured +90.4°), the 2nd-order rotation solved with the wrong root (round trips
+  to 23.5 kHz), the old Phase rotate that changed band at 180° (the amp band down 18.7 dB in the processor, 15.6 dB
+  in the blocks), the corner jump at 0/360° glided instead of crossfaded (-1.77 dB), the fallback without its polarity
+  ("norm"), the measured flag ignoring a grid timeout, the Auto-toggle seeding off (Rotate left at 0), the engine's
+  automation seed off (delay 0 instead of 0.382 ms), the knob's pre-grab hook off (the click doesn't seed), the
+  restore not resetting the engine's Manual seeding (a restored Rotate replaced), the restore ignoring the capture's
+  hash (no probe on a changed file), ignoring the fitted settings (no probe at Drive +6 dB) and storing a fit in
+  progress.
+
 ## Known limits
 
 - **A Slope change dips everything above about twice Split for about 10 ms.** LR2's sum is inverted above Split and
@@ -214,6 +316,16 @@ Category "Modes" in the test suite (modes and Level lock):
   with no file behind it (only in tests) plays at unity; a cab with no file behind it is left out.
 - **Loading a different capture moves the level once** when its gains land (a render later, ramped over 40 ms): until
   then the previous capture's gains play.
+- **Auto phase-match** measures at -12 dBFS (the uncalibrated playing level) until per-bass calibration is wired in.
+  It doesn't re-measure on Overlap, Blend or band-level changes (Split and Overlap only interpolate). A reopened
+  session that plays its stored fit isn't re-verified in the background yet (the plan: say "Check" if a fresh measurement would differ). A fit takes
+  well under a second in a normal build; one that runs past 5 s falls back to polarity + delay and says Check. A capture
+  with no file behind it (only in tests) plays uncorrected. While a new capture loads, it plays uncorrected for the
+  moment its fit takes, so a strongly misaligned capture can sound thin around Split until the correction fades in.
+- **A Rotate or Fine delay value set in an earlier block than its Auto toggle turning off** (or, on the message
+  thread, before the audio thread processed it) counts as the old value: switching to Manual seeds the auto value over
+  it. A value that changes in the same block as the toggle plays as set. Typing a value into the Rotate or Fine delay text box while
+  Auto doesn't switch it to Manual; grabbing the knob or using its arrow keys does.
 
 ## Compatibility notes
 
@@ -226,7 +338,9 @@ Category "Modes" in the test suite (modes and Level lock):
 ## Listening sign-off
 
 pending: Split 150 Hz, Low Glue 30 % and the Fizz Auto corner by ear at the v0.3 alpha; mode switching with Level
-lock on (is each mode the same loudness by ear?), the Blend law in both modes, and Clean LPF / Amp HPF.
+lock on (is each mode the same loudness by ear?), the Blend law in both modes, and Clean LPF / Amp HPF. Auto phase-match
+(the v0.3 alpha by-ear check): Split 150 Hz with real captures, aligned against Polarity-only (Manual), on 5
+captures; the correction fading in after a load.
 
 ## Changelog
 
@@ -241,3 +355,15 @@ lock on (is each mode the same loudness by ear?), the Blend law in both modes, a
 - 2026-10-30 — Review fixes: LR2 feeds the capture its inverted high band, so no mode change dips at LR2; Level lock
   keeps the gains in play through capture loads and Quality switches and renders the cab; the Slope-change dip
   bounded and documented; the True DI test compares against the raw chain again (076ba0b).
+- 2026-10-30 — Auto phase-match: background fit on capture load (10 Splits x both slopes + Blend) at the calibrated
+  level, interpolated while Split moves and crossfaded between structures in the split path; re-fit on cab, Drive /
+  Grunt / Attack > 3 dB and calibration changes; stored in the session and restored verbatim; Phase chip; manual
+  Polarity, Rotate and Fine delay; the 2nd-order allpass's Q smoothed (uncommitted).
+- 2026-10-30 — Auto phase-match review fixes: Phase rotate never changes band at 180° (no dropout); a session's
+  stored fit is tied to the capture's and high-band cab's SHA-256 and the settings it was fitted at; switching to
+  Manual seeds from the auto value from the knob, the Auto toggles and automation; a grid timeout plays the polarity +
+  delay fallback and says so; tests for the allpass part of the correction (uncommitted).
+- 2026-10-30 — Manual seed latch fixes: seeds snap to the Rotate / Fine delay step, so a parameter that already holds
+  the seed is never re-written (no stream of gesture-less host edits); a Rotate or Fine delay value automated in the
+  same block as its Auto flag turning off (or set just before Auto on the message thread) plays as set instead of
+  being overwritten by the seed (uncommitted).

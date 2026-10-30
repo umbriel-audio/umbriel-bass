@@ -218,7 +218,8 @@ private:
 };
 
 // Second-order allpass, H = (s^2 - k s + 1)/(s^2 + k s + 1): -180 deg at the corner, k = 1/Q sets how fast
-// the phase turns. Corner smoothed per sample in octaves.
+// the phase turns. Corner smoothed per sample in octaves, Q in log (N13: a Q step while playing, e.g. auto-align moving
+// between two grid fits, would otherwise jump the output by 2 dk times the band state: a click).
 class Allpass2
 {
 public:
@@ -229,6 +230,8 @@ public:
         sampleRate = sampleRateToUse;
         logCorner.prepare(sampleRate, smoothingSeconds, 1.0e-6);
         logCorner.snapToTarget();
+        logQ.prepare(sampleRate, smoothingSeconds, 1.0e-6);
+        logQ.snapToTarget();
         updateCoeffs();
         reset();
     }
@@ -243,13 +246,15 @@ public:
     {
         if (!std::isfinite(newQ))
             return;
-        q = std::max(0.05, newQ);
-        updateCoeffs();
+        logQ.setTarget(std::log(std::max(0.05, newQ)));
+        if (sampleRate <= 0.0)
+            logQ.snapToTarget(); // not prepared yet: nothing to glide from
     }
 
     void snapToTarget() noexcept
     {
         logCorner.snapToTarget();
+        logQ.snapToTarget();
         updateCoeffs();
     }
 
@@ -259,9 +264,10 @@ public:
     {
         for (int i = 0; i < numSamples; ++i)
         {
-            if (logCorner.isSmoothing())
+            if (logCorner.isSmoothing() || logQ.isSmoothing())
             {
                 logCorner.next();
+                logQ.next();
                 updateCoeffs();
             }
             const double x = io[i];
@@ -275,11 +281,11 @@ private:
     void updateCoeffs() noexcept
     {
         if (sampleRate > 0.0)
-            coeffs = SvfCoeffs::make(std::exp2(logCorner.getCurrent()), q, sampleRate);
+            coeffs = SvfCoeffs::make(std::exp2(logCorner.getCurrent()), std::exp(logQ.getCurrent()), sampleRate);
     }
 
-    double sampleRate = 0.0, q = 1.0 / std::sqrt(2.0);
-    Smoother logCorner { std::log2(150.0) };
+    double sampleRate = 0.0;
+    Smoother logCorner { std::log2(150.0) }, logQ { std::log(1.0 / std::sqrt(2.0)) };
     SvfCoeffs coeffs;
     SvfState state;
 };

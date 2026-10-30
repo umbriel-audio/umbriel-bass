@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include <juce_core/juce_core.h>
@@ -156,6 +157,8 @@ public:
     bool isComplete() const noexcept { return target > 0 && taken >= target; }
     std::vector<float> getTake() const { return { take.begin(), take.begin() + (std::ptrdiff_t) taken }; }
     double getProgress() const noexcept { return target > 0 ? (double) taken / (double) target : 0.0; }
+    // N14b: the sample peak (linear) of what drain() moved since the last call, for the wizard's level meter.
+    float takeDrainedPeak() noexcept { return std::exchange(drainedPeak, 0.0f); }
 
     std::uint64_t getDroppedSamples() const noexcept { return droppedSamples.load(std::memory_order_relaxed); }
     int getFifoCapacity() const noexcept { return fifoCapacity; }
@@ -170,5 +173,6 @@ private:
 
     std::vector<float> take;
     size_t taken = 0, target = 0;
+    float drainedPeak = 0.0f;
 };
 } // namespace umbriel::analysis

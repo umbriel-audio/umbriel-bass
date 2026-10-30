@@ -3,6 +3,8 @@
 
 #include "MainPanel.h"
 
+#include <tuple>
+
 namespace umbriel::ui
 {
 namespace
@@ -10,6 +12,25 @@ namespace
 using Shape = BoundControl::Shape;
 namespace pid = umbriel::params;
 constexpr int margin = 12, drawerHeight = layout::titleHeight + layout::cellHeight + layout::padding;
+
+// N13: the Phase chip shows auto-align's state: text, colour and tooltip per state; disabled with no capture.
+void showPhaseChip(juce::TextButton& chip, const UiModel& model)
+{
+    using Chip = UmbrielProcessor::AlignChip;
+    const auto info = model.getPhaseChip();
+    const auto token = info.chip == Chip::locked ? Token::accentStrong
+                       : info.chip == Chip::ok   ? Token::accent
+                       : info.chip == Chip::check ? Token::warning
+                                                  : Token::inkMuted;
+    const auto colour = tokenColour(chip, token);
+    if (chip.getButtonText() == info.text && chip.getTooltip() == info.detail
+        && chip.findColour(juce::TextButton::textColourOffId) == colour && chip.isEnabled() == (info.chip != Chip::off))
+        return;
+    chip.setButtonText(info.text);
+    chip.setTooltip(info.detail);
+    chip.setColour(juce::TextButton::textColourOffId, colour);
+    chip.setEnabled(info.chip != Chip::off);
+}
 } // namespace
 
 // ---- HeroDisplay ---------------------------------------------------------------------------------------------
@@ -57,14 +78,14 @@ MainPanel::MainPanel(UiModel& m) : model(m), loader(m)
     inputMeter.setTitle("Input level");
     outputMeter.setTitle("Output level");
     grMeter.setTitle("Comp gain reduction");
-    // Input: trim + meter, Calibrate (placeholder until calibration is wired in).
+    // Input: trim + meter, Calibrate (N14b: opens the Calibrate dialog through the UiModel).
     inputModule.setColumns(2);
     add(inputModule, pid::input, "Trim");
     inputMeterCell.addAndMakeVisible(inputMeter);
     inputMeterCell.layout = [this](juce::Rectangle<int> r) { inputMeter.setBounds(r.withSizeKeepingCentre(14, r.getHeight() - 12)); };
     inputModule.addCell(inputMeterCell);
-    calibrateButton.setEnabled(false);
-    calibrateButton.setTooltip("Calibrate: coming in a later build");
+    calibrateButton.setTitle("Calibrate");
+    calibrateButton.onClick = [this] { model.requestCalibration(); };
     calibrateCell.addAndMakeVisible(calibrateButton);
     calibrateCell.layout = [this](juce::Rectangle<int> r) { calibrateButton.setBounds(r.withSizeKeepingCentre(r.getWidth() - 12, 28)); };
     inputModule.addCell(calibrateCell, 2);
@@ -109,14 +130,19 @@ MainPanel::MainPanel(UiModel& m) : model(m), loader(m)
     };
     compModule.addCell(compGrCell);
 
-    // Split: Mode and Blend are the next batch's parameters; the Phase chip arrives with alignment.
+    // Split: Mode, Split, Blend, Drive, Low Glue and the Phase chip (N13: auto-align's state; a click re-aligns).
     add(splitModule, ids::mode, "Mode", Shape::choice);
     add(splitModule, ids::splitFreq, "Split");
     add(splitModule, ids::blend, "Blend");
     add(splitModule, ids::drive, "Drive");
     add(splitModule, ids::lowGlue, "Low Glue");
     phaseChip.setEnabled(false);
-    phaseChip.setTooltip("Phase alignment status: coming with the split amp");
+    phaseChip.setTooltip("Phase alignment: load a capture");
+    phaseChip.onClick = [this]
+    {
+        model.realign();
+        refresh(true);
+    };
     phaseCell.addAndMakeVisible(phaseChip);
     phaseCell.layout = [this](juce::Rectangle<int> r) { phaseChip.setBounds(r.withSizeKeepingCentre(r.getWidth() - 12, 28)); };
     splitModule.addCell(phaseCell);
@@ -170,7 +196,23 @@ MainPanel::MainPanel(UiModel& m) : model(m), loader(m)
                 { ids::fizzFreq, "Fizz", Shape::knob },
                 { ids::levelLock, "Level lock", Shape::toggle },
                 { ids::cleanLpf, "Clean LPF", Shape::knob },
-                { ids::ampHpf, "Amp HPF", Shape::knob } });
+                { ids::ampHpf, "Amp HPF", Shape::knob },
+                { ids::alignPolarity, "Polarity", Shape::choice },
+                { ids::alignRotateAuto, "Rotate auto", Shape::toggle },
+                { ids::alignRotate, "Rotate", Shape::knob },
+                { ids::alignDelayAuto, "Delay auto", Shape::toggle },
+                { ids::alignDelay, "Fine delay", Shape::knob } });
+    // N13: grabbing Phase rotate or Fine delay (mouse or keys) while it's Auto first sets its parameter to the auto value
+    // and turns it Manual, before the knob takes the value its gesture starts from, so nothing jumps.
+    for (const auto& [id, control] : { std::pair { ids::alignRotate, UmbrielProcessor::AlignControl::rotate },
+                                       std::pair { ids::alignDelay, UmbrielProcessor::AlignControl::delay } })
+        if (auto* bound = findControl(id); bound != nullptr && bound->isBound())
+            bound->onKnobPress = [this, bound, which = control]
+            {
+                model.touchAlignControl(which);
+                const auto* parameter = bound->getParameter();
+                bound->getSlider().setValue(parameter->convertFrom0to1(parameter->getValue()), juce::dontSendNotification);
+            };
     addDrawer(ampModule, "Advanced", "Amp advanced", { { pid::normalize, "Level match", Shape::toggle } });
     addDrawer(eqModule, "Advanced", "EQ advanced",
               { { pid::eqBassFreq, "Bass freq", Shape::choice },
@@ -279,6 +321,23 @@ std::vector<BoundControl*> MainPanel::getControls() const
     return result;
 }
 
+// N13: while Phase rotate or Fine delay is Auto, its knob shows the auto value (display only: the parameter keeps its own
+// value until the knob is grabbed, which seeds it).
+void MainPanel::showAutoAlignValues()
+{
+    const auto values = model.getAutoAlignValues();
+    for (const auto& [id, autoId, shown] : { std::tuple { ids::alignRotate, ids::alignRotateAuto, values.rotateDeg },
+                                             std::tuple { ids::alignDelay, ids::alignDelayAuto, values.delayMs } })
+    {
+        auto* bound = findControl(id);
+        const auto* autoFlag = model.findParameter(autoId);
+        if (bound == nullptr || !bound->isBound() || autoFlag == nullptr || autoFlag->getValue() < 0.5f
+            || bound->getSlider().isMouseButtonDown())
+            continue;
+        bound->getSlider().setValue(shown, juce::dontSendNotification);
+    }
+}
+
 BoundControl* MainPanel::findControl(const juce::String& id) const
 {
     for (const auto& control : controls)
@@ -302,10 +361,19 @@ void MainPanel::refresh(bool slow)
 
     if (!slow)
         return;
+    showPhaseChip(phaseChip, model);
+    showAutoAlignValues();
     captureSlot.update(model.getSlotInfo(UiModel::Slot::model));
     cabSlot.update(model.getSlotInfo(UiModel::Slot::ir));
     for (auto& drawer : drawers)
         drawer->button->setButtonText(drawerButtonText(model, drawer->buttonText, drawer->ids));
+
+    // N14b: the gentle "Calibrate" hint while uncalibrated.
+    const bool calibrated = model.isCalibrated();
+    calibrateButton.setTooltip(calibrated ? "Calibrated for " + model.getActiveProfileName() + ". Calibrate again or another bass."
+                                          : "Not calibrated: Comp and Drive assume a loudest note of -12 dBFS. Calibrate takes under a minute.");
+    calibrateButton.setColour(juce::TextButton::textColourOffId,
+                              tokenColour(*this, calibrated ? Token::ink : Token::accentStrong));
 }
 
 void MainPanel::paint(juce::Graphics& g)

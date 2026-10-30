@@ -81,6 +81,9 @@ class BassProfileStore
 public:
     // <user application data>/Umbriel Audio/Umbriel Bass/profiles
     static juce::File defaultDirectory();
+    // N14b: the folder the plugin uses: the environment variable UMBRIEL_BASS_PROFILES when it holds an absolute path
+    // (tests point it at a per-run temporary folder), otherwise defaultDirectory().
+    static juce::File activeDirectory();
 
     explicit BassProfileStore(juce::File directory = defaultDirectory());
 
@@ -100,6 +103,10 @@ public:
     juce::Result remove(const juce::String& id);
 
     juce::Result select(const juce::String& id);
+    // N14b: no profile selected (uncalibrated).
+    juce::Result clearSelection();
+    // N14b: the selection file (for change detection).
+    juce::File getSelectionFile() const;
     juce::String getSelectedId() const;
     // The selected profile, or BassProfile::uncalibrated() if none is selected or it can't be read.
     BassProfile getSelected() const;
@@ -116,9 +123,9 @@ public:
     juce::Result writeAtomically(const juce::File& target, const juce::MemoryBlock& data);
 
     static juce::String sanitiseName(const juce::String& name);
+    juce::File fileFor(const juce::String& id) const { return directory.getChildFile(id + ".json"); }
 
 private:
-    juce::File fileFor(const juce::String& id) const { return directory.getChildFile(id + ".json"); }
     static bool isValidId(const juce::String& id);
 
     juce::File directory;

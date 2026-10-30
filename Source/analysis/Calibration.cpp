@@ -398,6 +398,7 @@ void CalibrationRecorder::start(double seconds) noexcept
     taken = 0;
     target = std::min(take.size(), (size_t) std::max(0.0, std::round(seconds * sampleRate)));
     droppedSamples.store(0, std::memory_order_relaxed);
+    drainedPeak = 0.0f;
     armed.store(target > 0, std::memory_order_relaxed);
 }
 
@@ -409,6 +410,8 @@ bool CalibrationRecorder::drain() noexcept
     std::copy(fifoBuffer.data() + start1, fifoBuffer.data() + start1 + size1, take.data() + taken);
     std::copy(fifoBuffer.data() + start2, fifoBuffer.data() + start2 + size2, take.data() + taken + (size_t) size1);
     fifo.finishedRead(size1 + size2);
+    for (size_t i = taken; i < taken + (size_t) (size1 + size2); ++i)
+        drainedPeak = std::max(drainedPeak, std::abs(take[i]));
     taken += (size_t) (size1 + size2);
 
     if (isComplete())

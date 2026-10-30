@@ -33,6 +33,7 @@ public:
 
     // Per UI tick, after UiModel::poll(). `slow` (a few times a second) also refreshes the slots and drawer dots.
     void refresh(bool slow);
+    void showAutoAlignValues(); // N13
 
     void paint(juce::Graphics&) override;
     void resized() override;

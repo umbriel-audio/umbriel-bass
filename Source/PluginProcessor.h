@@ -5,15 +5,21 @@
 
 #include <array>
 #include <atomic>
+#include <cstdint>
+#include <future>
+#include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "NamModel.h"
+#include "engine/AutoAlign.h"
 #include "engine/Engine.h"
 #include "engine/LevelLock.h"
+#include "state/BassProfile.h"
 #include "state/SessionState.h"
 
 class UmbrielProcessor : public juce::AudioProcessor, private juce::Timer
@@ -161,6 +167,144 @@ public:
     bool hasHadCapture() const { return captureEverLoaded.load(); }
     // ---- end N11b ----
 
+    // ---- N14b: bass profiles and calibration (message thread unless noted) ----
+    //
+    // The selected bass profile (state::BassProfileStore: per machine, never in sessions or rigs) sets the calibration
+    // gain, Comp's loudest note (LN) and typical level per Style, and Low Glue's LN-low. It is read at construction,
+    // after select/rename/delete/save through this API, and when the store's selection or that profile's file
+    // changes on disk (another instance; checked about once a second). Uncalibrated (no profile, or one never
+    // calibrated): the blocks' own defaults, so the output is bit-identical to a build without calibration.
+    // LN-low is re-measured from the profile's stored loudest-note snippet, off the message thread and debounced,
+    // when Split sits more than 1/3 octave from where LN-low was measured (kept in memory; the file is not rewritten).
+    struct ActiveCalibration
+    {
+        bool calibrated = false;
+        juce::String profileId, profileName; // empty id: no profile selected
+        double gainDb = 0.0;                 // the calibration gain
+        // The loudest note's sample peak after the calibration gain (dBFS): -12 when calibrated (unless the gain hit its
+        // +/-36 dB limit), and the -12 dBFS assumption when not. This is the calibrated playing level.
+        double loudestPeakDb = umbriel::analysis::CalibrationResult::referencePeakDb;
+        // Detector units after the calibration gain, per Comp Style (Smooth, Punch, Clean).
+        std::array<double, 3> loudestNoteDb { -12.0, -12.0, -12.0 };
+        std::array<double, 3> typicalDb { -18.0, -18.0, -18.0 };
+        double loudestNoteLowDb = -12.0;
+        double lowPassHz = umbriel::dsp::LinkwitzRileyCrossover::defaultSplitHz; // where LN-low was measured
+    };
+    // Message thread or a worker, never the audio thread: it takes calibrationMutex and copies strings.
+    ActiveCalibration getActiveCalibration() const;
+    // Bumped whenever the active calibration changes (profile switch, recalibration, LN-low re-measure). Any thread.
+    int getCalibrationChangeCount() const { return calibrationChanges.load(); }
+    umbriel::state::BassProfileStore& getProfileStore() { return profileStore; }
+    juce::Array<umbriel::state::BassProfile> listProfiles();
+    // An empty id selects no profile (uncalibrated).
+    juce::Result selectProfile(const juce::String& id);
+    juce::Result renameProfile(const juce::String& id, const juce::String& newName);
+    juce::Result deleteProfile(const juce::String& id);
+    // Reads the store's selection again and applies it.
+    void reloadBassProfile();
+    // Saves a usable calibration as a new profile with its loudest-note snippet (engine rate), selects and applies it.
+    juce::Result saveCalibratedProfile(const juce::String& name, umbriel::state::Pickups pickups,
+                                       const umbriel::analysis::CalibrationResult& result,
+                                       const std::vector<float>& loudestNote, juce::String* newId = nullptr);
+
+    // The wizard's recorder: the engine input after Input trim, before the calibration gain, at the engine rate.
+    static constexpr double calibrationSampleRate = engine::Engine::engineRate;
+    struct CalibrationRecording
+    {
+        double progress = 0.0; // 0..1 of the requested length
+        bool complete = false;
+        float peakDb = engine::Engine::meterFloorDb; // sample peak of what arrived since the last drain
+        std::uint64_t droppedSamples = 0;            // FIFO overflow (the consumer fell behind)
+    };
+    void startCalibrationRecording(double seconds);
+    CalibrationRecording drainCalibrationRecording();
+    std::vector<float> getCalibrationTake();
+    void stopCalibrationRecording();
+    // What the analysis assumes: the engine rate, the current Split (LN-low) and the Comp's Low Guard.
+    umbriel::analysis::CalibrationAnalyser::Options calibrationAnalysisOptions() const;
+
+    // LN-low re-measure: the timer calls it (debounced by lowRecomputeDebounceMs; `immediate` skips the debounce).
+    static constexpr int lowRecomputeDebounceMs = 250;
+    void updateCalibration(bool immediate = false);
+    // Blocks until no LN-low re-measure is running (applying its result); true if idle within the timeout.
+    bool waitForCalibrationIdle(int timeoutMs = 10000);
+    int getLowRecomputeCount() const { return lowRecomputes.load(); }
+    // Test seam: the engine parameters the next block will use.
+    engine::Engine::Parameters getEngineParametersForTesting() const { return currentParameters(); }
+    // ---- end N14b ----
+    // ---- N13: auto-align (message thread unless noted) ----
+    //
+    // When a capture is installed, a worker probes a shadow instance of it (loaded again from its file on the worker,
+    // or the one a test passes) at the calibrated playing level and fits the phase correction for 10 Splits x both
+    // slopes plus Blend (engine/AutoAlign.h). The capture plays from the moment it loads, with no correction (or, on a
+    // Quality switch, the previous one); the fit crossfades in when it lands, and the chip says Measuring meanwhile.
+    // The timer re-fits, debounced (autoAlignDebounceMs), when the cab in the amp path changes (load, clear, on/off,
+    // placement), Drive, Grunt or Attack move more than autoAlignRefitDb from the fitted values, or the probe level
+    // (calibration) changes. A failed fit plays the polarity + delay fallback (or nothing if the probe failed) and says
+    // Check. The session stores the measured table in use with the capture's (and a high-band cab's) SHA-256 and the
+    // settings it was fitted at; a restore plays it verbatim, without measuring, only when those loaded as saved and the
+    // settings still hold (else it measures). A capture with neither a file nor a test shadow can't be measured: it
+    // plays uncorrected, chip Check.
+    enum class AlignChip
+    {
+        off,       // no capture
+        measuring, // a fit is running for this capture
+        locked,    // predicted deepest notch < 1.5 dB within Split +-1 octave
+        ok,        // 1.5-3 dB
+        check,     // > 3 dB, unreliable, or the fit failed (fallback)
+        manual     // any Phase control is manual
+    };
+    struct AlignChipInfo
+    {
+        AlignChip chip = AlignChip::off;
+        juce::String text;   // the chip's label
+        juce::String detail; // its tooltip: why, and what to try
+    };
+    AlignChipInfo getAlignChip();
+    enum class AlignControl
+    {
+        polarity,
+        rotate,
+        delay
+    };
+    // The auto values the Phase controls would seed from now (the fitted correction at this Split, slope and mode).
+    struct AlignAutoValues
+    {
+        bool inverted = false;
+        float rotateDeg = 0.0f, delayMs = 0.0f;
+    };
+    AlignAutoValues getAutoAlignValues();
+    // A Phase control touched while Auto: its parameter takes the auto value (so nothing jumps) and it turns Manual.
+    void touchAlignControl(AlignControl control);
+    // Writes a seed the engine latched when Rotate or Delay turned Manual some other way (an Auto toggle, automation)
+    // into its parameter. The timer calls it.
+    void syncAlignSeeds();
+    // Re-align: Polarity, Phase rotate and Fine delay back to Auto, and the capture measured again.
+    void realign();
+    // Re-fits if what the fit depends on changed: after the debounce, or at once with `immediate`. The timer calls it.
+    void updateAutoAlign(bool immediate = false);
+    // Blocks until no fit is pending or running (tests); true if idle within the timeout.
+    bool waitForAutoAlign(int timeoutMs = 120000);
+    bool isAutoAlignBusy();
+    // Probes started since construction (any thread).
+    int getAlignProbeCount() const;
+    // The table the engine plays with, and the fitted correction for the current Split, slope and mode (before the
+    // manual controls). getAppliedAlignment(): what the split path is set to, manual controls included (any thread).
+    engine::autoalign::Table getAlignTable();
+    engine::autoalign::Correction getAutoAlignment();
+    engine::autoalign::Correction getAppliedAlignment() const { return engine.getAppliedAlignment(); }
+    static constexpr int autoAlignDebounceMs = 300;
+    static constexpr float autoAlignRefitDb = 3.0f;
+    static constexpr double autoAlignTimeoutSeconds = 5.0;
+    // Test seams: the probe + fit timeout (Debug builds fit about 10x slower), and a capture or cab installed with a
+    // shadow for the fit (unprepared) as well as one for Level lock.
+    void setAutoAlignTimeoutForTesting(double seconds);
+    // The grid's own budget after the probe (0: the probe measures, then the grid falls back at once).
+    void setAutoAlignFitTimeoutForTesting(double seconds);
+    juce::String loadModel(Slot slot, std::unique_ptr<NamModel> loaded, std::unique_ptr<NamModel> levelLockShadow,
+                           std::unique_ptr<NamModel> alignShadow);
+    // ---- end N13 ----
+
     juce::AudioProcessorValueTreeState parameters;
 
 private:
@@ -223,7 +367,8 @@ private:
     // Loads and installs a file; with `pending`, records it as the slot's reference. Returns the error.
     juce::String installFile(Slot slot, const juce::File& file, const PendingReference* pending = nullptr);
     juce::String installModel(Slot slot, std::unique_ptr<NamModel> loaded, const PendingReference* pending,
-                              std::unique_ptr<NamModel> levelLockShadow = nullptr);
+                              std::unique_ptr<NamModel> levelLockShadow = nullptr,
+                              std::unique_ptr<NamModel> alignShadow = nullptr);
     void publish(Slot slot, std::unique_ptr<NamModel> newModel, const PendingReference* pending);
 
     // N11b: Level lock state. The shadow, inputs and generation are guarded by levelLockMutex (taken after loadMutex,
@@ -244,8 +389,78 @@ private:
     juce::uint32 levelLockDirtySince = 0;
     int levelLockGeneration = 0;
     std::atomic<bool> captureEverLoaded { false };
+
+    // N14b: the profile store and the active calibration. calibrationMutex guards activeCalibration and the snippet;
+    // the audio thread reads only the atomics (currentParameters()).
+    void applyBassProfile(const umbriel::state::BassProfile& profile);
+    void applyCalibrationLevels(const ActiveCalibration& calibration);
+    juce::String profileFilesStamp() const;
+    umbriel::state::BassProfileStore profileStore { umbriel::state::BassProfileStore::activeDirectory() };
+    mutable std::mutex calibrationMutex;
+    ActiveCalibration activeCalibration;
+    std::vector<float> activeSnippet; // the loudest-note snippet at calibrationSampleRate; empty if none
+    std::atomic<float> calibrationGainLinear { 1.0f }, calibratedLowDb { -12.0f };
+    // The calibrated playing level (ActiveCalibration::loudestPeakDb) for the auto-align probe (alignmentProbeLevelDb()).
+    std::atomic<double> calibratedPeakDb { umbriel::analysis::CalibrationResult::referencePeakDb };
+    std::array<std::atomic<float>, 3> calibratedLoudestDb, calibratedTypicalDb;
+    std::atomic<int> calibrationChanges { 0 }, lowRecomputes { 0 };
+    juce::String lastProfileStamp;
+    int profilePollTicks = 0, profileGeneration = 0, lowJobGeneration = 0;
+    float lowLastSplitHz = 0.0f;
+    juce::uint32 lowSplitChangedAt = 0;
+    double lowJobHz = 0.0;
+    std::future<double> lowJob; // LN-low (input units) at lowJobHz; owns copies of what it reads
+    // N13: auto-align state, guarded by alignMutex (taken after loadMutex and levelLockMutex, and alone by the worker's
+    // delivery). The probe level comes only through alignmentProbeLevelDb() (the calibration seam).
+    double alignmentProbeLevelDb() const;
+    struct AlignInputs
+    {
+        float driveDb = 0.0f, gruntDb = 0.0f, attackDb = 0.0f;
+        int cabKey = 0; // the installed cab (0: none)
+        bool cabInPath = false, cabWholeRig = false;
+        double probeLevelDb = -12.0;
+        bool cabProbed = false; // the probe included that cab (derived, not compared)
+    };
+    static bool alignNeedsRefit(const AlignInputs& now, const AlignInputs& fitted);
+    static bool sameAlignInputs(const AlignInputs& a, const AlignInputs& b);
+    AlignInputs alignInputsNow() const;                           // under loadMutex and alignMutex
+    void submitAutoAlign(const AlignInputs& inputs);              // under loadMutex and alignMutex
+    void startAutoAlign(const NamModel& installed, std::unique_ptr<NamModel> shadow); // under loadMutex
+    void refitAutoAlignForQuality();                              // under loadMutex
+    void setAutoAlignCab(const NamModel* installed, std::unique_ptr<NamModel> shadow); // under loadMutex
+    void resetAutoAlign();                                        // under loadMutex
+    void finishAutoAlignRestore(const juce::String& stored);
+    juce::String storedAutoAlign(const std::array<umbriel::state::SlotReference, umbriel::state::numSlots>& slots);
+    void setAlignTableLocked(const engine::autoalign::Table& table, const juce::String& reason); // under alignMutex
+    void setParameterValue(const char* id, float physical);
+    // Sets it only when the value it would hold (snapped to its step) differs from what it holds; true when it did.
+    bool setParameterIfChanged(const char* id, float physical);
+    void alignAutoChanged(const juce::String& id, float newValue);
+    struct AlignAutoListener : juce::AudioProcessorValueTreeState::Listener
+    {
+        explicit AlignAutoListener(UmbrielProcessor& o) : owner(o) {}
+        void parameterChanged(const juce::String& id, float newValue) override { owner.alignAutoChanged(id, newValue); }
+        UmbrielProcessor& owner;
+    };
+    AlignAutoListener alignAutoListener { *this };
+    bool alignStateRestoring = false; // setStateInformation() is replacing the parameters (message thread)
+    mutable std::mutex alignMutex;
+    engine::autoalign::Table alignTable;
+    juce::String alignReason;
+    engine::autoalign::Worker::Source alignCaptureSource;
+    std::optional<engine::autoalign::Worker::Source> alignCabSource;
+    bool alignHasCapture = false, alignCanMeasure = false, alignMeasuring = false, alignRestoring = false;
+    float alignCaptureGain = 1.0f;
+    int alignKeys = 0, alignCabKey = 0, alignGeneration = 0;
+    AlignInputs alignSubmitted, alignPending, alignFitted; // alignFitted: what alignTable was fitted at
+    bool alignHasSubmitted = false, alignDirty = false, alignHasFitted = false;
+    juce::uint32 alignDirtySince = 0;
+    double alignTimeoutSeconds = autoAlignTimeoutSeconds;
+    double alignFitTimeoutSeconds = std::numeric_limits<double>::infinity();
+
     // Declared last: destroyed first, so a delivery never outlives what it writes to.
     std::unique_ptr<engine::levellock::Worker> levelLockWorker;
+    std::unique_ptr<engine::autoalign::Worker> alignWorker; // N13
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(UmbrielProcessor)
 };

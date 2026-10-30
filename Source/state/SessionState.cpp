@@ -22,6 +22,7 @@ const juce::Identifier embedModelsId { "embedModels" };
 const juce::Identifier embeddedType { "Embedded" };
 const juce::Identifier extId { "ext" };
 const juce::Identifier dataId { "data" };
+const juce::Identifier alignmentType { "Alignment" }; // N13
 
 const juce::Identifier& loadedPathId(int slot) { return slot == ampSlot ? modelPathId : irPathId; }
 
@@ -179,6 +180,8 @@ Session readSession(const juce::ValueTree& tree, size_t embedCapBytes)
     Session session;
     session.loadedSchemaVersion = schemaVersionOf(tree);
     session.embedModels = (bool) tree.getProperty(embedModelsId, false);
+    // N13: the fitted phase correction, kept verbatim (the engine checks it when it reads it back).
+    session.alignment = tree.getChildWithName(alignmentType).getProperty(dataId).toString();
     size_t embeddedTotal = 0;
     bool modeSaved = false;
 
@@ -236,7 +239,7 @@ Session readSession(const juce::ValueTree& tree, size_t embedCapBytes)
 }
 
 juce::ValueTree writeSession(const ParamValues& values, const std::array<SlotReference, numSlots>& slots,
-                             const EmbeddedModels& embedding)
+                             const EmbeddedModels& embedding, const juce::String& alignment)
 {
     juce::ValueTree tree(rootType);
     tree.setProperty(schemaVersionId, currentSchemaVersion, nullptr);
@@ -270,6 +273,12 @@ juce::ValueTree writeSession(const ParamValues& values, const std::array<SlotRef
             embedded.setProperty(dataId, juce::Base64::toBase64(bytes.getData(), bytes.getSize()), nullptr);
             child.appendChild(embedded, nullptr);
         }
+        tree.appendChild(child, nullptr);
+    }
+    if (alignment.isNotEmpty())
+    {
+        juce::ValueTree child(alignmentType);
+        child.setProperty(dataId, alignment, nullptr);
         tree.appendChild(child, nullptr);
     }
     return tree;

@@ -3,11 +3,14 @@
 
 #pragma once
 
+#include <array>
 #include <atomic>
+#include <cmath>
 #include <memory>
 #include <vector>
 
 #include "../RealtimeResampler.h"
+#include "../analysis/Calibration.h"
 #include "../analysis/Tuner.h"
 #include "../dsp/BassEq.h"
 #include "../dsp/Compressor.h"
@@ -34,7 +37,8 @@ namespace engine
 //                 DI:    full range through the crossover's allpass (phase-matched to the band sum)
 //                 CLEAN: LR low-pass (Split) or full range (+ Clean LPF in Blend) -> Low Glue -> Align -> Clean level
 //                 AMP:   LR high-pass (Split) or full range (+ Amp HPF in Blend) -> Grunt/Attack -> Drive
-//                        -> amp slot (capture) -> [cab: High band] -> Fizz LPF -> Drive compensation -> Amp level
+//                        -> amp slot (capture) -> [cab: High band] -> Fizz LPF -> Align (N13) -> Drive compensation
+//                        -> Amp level
 //           -> sum -> [cab slot: DI path, or Whole rig] -> gate gain -> Bass EQ -> limiter (-1 dBFS) -> NaN guard
 //           -> output gain -> mute -> [boundary back] -> out
 // Modes (15 §3): Split (both bands), Blend (both full range, linear mix), Amp (amp path alone), DI (the DI path alone;
@@ -98,7 +102,12 @@ public:
         float outputGain = 1.0f; // linear
         bool normalize = true;   // apply the amp instance's loudness gain
         bool cabEnabled = true;
-        float calibrationGain = 1.0f; // linear; 0 dB until per-bass calibration (N14) sets it
+        float calibrationGain = 1.0f; // linear; the active bass profile's gain (N14b), 0 dB when uncalibrated
+        // N14b: the active bass profile's levels in detector units after the calibration gain. The defaults are the
+        // blocks' own uncalibrated levels (LN -12, typical LN - 6, LN-low -12), so an uncalibrated chain is unchanged.
+        std::array<float, 3> loudestNoteDb { -12.0f, -12.0f, -12.0f }; // Comp LN per Style: Smooth, Punch, Clean
+        std::array<float, 3> typicalDb { -18.0f, -18.0f, -18.0f };     // Comp auto-gain reference per Style
+        float loudestNoteLowDb = -12.0f;                                 // Low Glue's LN-low
         float subHpfHz = 24.0f;
         CompParameters comp;
         umbriel::dsp::BassEq::Settings eq;
@@ -174,6 +183,45 @@ public:
     void setLevelLockGains(const LevelLockGains& gains) noexcept;
     LevelLockGains getLevelLockGains() const noexcept;
 
+    // N14b: the calibration recorder, fed at the engine input after Input trim and before the calibration gain.
+    // Prepared (allocating) in prepare(); its consumer side belongs to one message-thread caller (the processor).
+    umbriel::analysis::CalibrationRecorder& getCalibrationRecorder() noexcept { return calibrationRecorder; }
+    static constexpr double maxCalibrationTakeSeconds = 12.0;
+    // N14b: the levels Comp and Low Glue run with (diagnostics and tests; written by the audio thread).
+    double getCompLoudestNoteDb() const noexcept { return comp.getLoudestNoteDb(); }
+    double getLowGlueLoudestNoteDb() const noexcept { return appliedLoudestNoteLowDb; }
+    // N13: the fitted phase corrections (autoalign::Table). One writer at a time (any thread; the processor serialises
+    // them); the audio thread takes the newest at its next block, picks the correction for the current Split, slope and
+    // mode, lays the manual Phase controls over it (Parameters::split.align) and glides or crossfades to it. Lock-free
+    // and allocation-free. prepare() starts from the newest table without a fade.
+    void setAlignTable(const autoalign::Table& table) noexcept { alignTables.write(table); }
+    // The correction the split path is set to (its target; any thread, each field relaxed) and whether it is crossfading
+    // between two structures.
+    autoalign::Correction getAppliedAlignment() const noexcept;
+    bool isAlignmentFading() const noexcept { return appliedAlignFading.load(std::memory_order_relaxed); }
+    // Auto -> Manual without a jump (15 §4.3): when Phase rotate or Fine delay turns Manual while playing (its Auto
+    // toggle, host automation), the audio thread keeps playing the auto value it had (the seed) until the parameter
+    // moves away from the value it held at the switch. The processor writes the seed into the parameter (message
+    // thread, getAlignSeed() while pending), so from then on the parameter plays the same value. The seed is snapped to
+    // the parameter's step, and a value that changed in the same block as the flag plays as set (no seed).
+    // resyncAlignManual() (a session restore) takes the Manual flags as they are, without seeding; a seed latched before
+    // it is never written.
+    struct AlignSeed
+    {
+        bool pending = false; // latched: the parameter doesn't hold the seed yet
+        float value = 0.0f;   // degrees (rotate) or ms (delay)
+        int generation = 0;   // the resync generation it was latched in
+    };
+    AlignSeed getAlignSeed(bool rotate) const noexcept;
+    // The Rotate (degrees) or Delay (ms) parameter as the audio thread last saw it (any thread). The processor's
+    // message-thread Auto listener compares it with the parameter: a value that changed with the flag is explicit.
+    float getAlignParameterSeen(bool rotate) const noexcept
+    {
+        return (rotate ? rotateParameterSeen : delayParameterSeen).load();
+    }
+    void resyncAlignManual() noexcept { alignManualGeneration.fetch_add(1); }
+    int getAlignManualGeneration() const noexcept { return alignManualGeneration.load(); }
+
 private:
     // What the NaN guard resets on a trip (it calls reset() on what it is given).
     struct ChainReset
@@ -218,8 +266,73 @@ private:
     SplitParameters splitSettings;
     bool lastCapturePresent = false, lastSafeDi = false;
     std::array<std::atomic<float>, 2 * LevelLockGains::points + 2> levelLockGains;
+    // N13: auto-align. The audio thread's copy of the newest table (alignTable) and what it applied, for readers.
+    autoalign::TripleBuffer<autoalign::Table> alignTables;
+    autoalign::Table alignTable;
+    autoalign::Correction alignmentFor(const SplitParameters& p, bool latchSeeds) noexcept;
+    struct SeedLatch
+    {
+        bool wasAuto = true, latched = false;
+        float last = 0.0f;                                  // the parameter's value in the previous block
+        float atSwitch = 0.0f, rawSeed = 0.0f, seed = 0.0f; // seed: rawSeed snapped to the parameter's step
+    };
+    // The parameter's range: 0..maxValue in steps of step, snapped the way JUCE's NormalisableRange snaps it.
+    struct SeedRange
+    {
+        float step = 0.0f, maxValue = 0.0f;
+        float snap(float v) const noexcept
+        {
+            v = step * std::floor(v / step + 0.5f);
+            return v <= 0.0f ? 0.0f : (v >= maxValue ? maxValue : v);
+        }
+    };
+    // value: the parameter's (on its step); replaced by the seed while latched. A value that changed in the block Auto
+    // turned off (automation writing both) is explicit: it plays and nothing is seeded.
+    template <typename SeedNow>
+    static void latch(SeedLatch& l, bool isAuto, float& value, SeedRange range, SeedNow&& seedNow) noexcept
+    {
+        const float halfStep = 0.5f * range.step;
+        const bool changed = std::abs(value - l.last) > halfStep;
+        l.last = value;
+        if (isAuto)
+        {
+            l.wasAuto = true;
+            l.latched = false;
+            return;
+        }
+        if (l.wasAuto)
+        {
+            l.wasAuto = false;
+            l.latched = !changed;
+            l.atSwitch = value;
+            l.rawSeed = seedNow();
+            l.seed = range.snap(l.rawSeed);
+        }
+        // The parameter moved, or it already holds the seed (JUCE's snap of it: within half a step, plus a margin for
+        // its rounding at a half step). It plays from now on.
+        if (l.latched && (std::abs(value - l.atSwitch) > halfStep || std::abs(value - l.rawSeed) <= 1.1f * halfStep))
+            l.latched = false;
+        if (l.latched)
+            value = l.seed;
+    }
+    SeedLatch rotateLatch, delayLatch;
+    std::atomic<float> rotateParameterSeen { 0.0f }, delayParameterSeen { 0.0f }; // the parameters in the last block
+    int seenManualGeneration = 0;
+    std::atomic<int> alignManualGeneration { 0 }, seedGeneration { 0 };
+    std::atomic<bool> rotateSeedPending { false }, delaySeedPending { false };
+    std::atomic<float> rotateSeedValue { 0.0f }, delaySeedValue { 0.0f };
+    void publishAppliedAlignment(const autoalign::Correction& c) noexcept;
+    std::atomic<bool> appliedAlignInvert { false }, appliedAlignOnAmp { false }, appliedAlignApInvert { false },
+        appliedAlignFading { false };
+    std::atomic<int> appliedAlignType { 0 };
+    std::atomic<double> appliedAlignDelayMs { 0.0 }, appliedAlignHz { 0.0 }, appliedAlignQ { 0.0 };
     ModeMix mixFor(bool capturePresent) const noexcept;
     Meters meters;
+
+    // N14b: the calibrated levels last handed to Comp and Low Glue (set only on a change, so an uncalibrated chain
+    // never calls the setters) and the recorder.
+    float appliedLoudestNoteDb = -12.0f, appliedTypicalDb = -18.0f, appliedLoudestNoteLowDb = -12.0f;
+    umbriel::analysis::CalibrationRecorder calibrationRecorder;
 
     RealtimeResampler boundary;
     EngineSpec spec;

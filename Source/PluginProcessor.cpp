@@ -32,6 +32,10 @@ UmbrielProcessor::UmbrielProcessor()
         jassert(paramValues[i] != nullptr);
     }
 
+    // N14b: the selected bass profile, before the engine is prepared so it starts at the calibrated levels.
+    applyCalibrationLevels(ActiveCalibration {});
+    reloadBassProfile();
+
     // Ready for loads before the host calls prepareToPlay; models are prepared at the engine rate.
     scratch.assign((size_t) currentBlockSize, 0.0f);
     engine.prepare(currentSampleRate, currentBlockSize, currentParameters());
@@ -45,6 +49,23 @@ UmbrielProcessor::UmbrielProcessor()
                 engine.setLevelLockGains(gains);
         });
 
+    // N13: switching Phase rotate or Fine delay to Manual (on the message thread) seeds it from the auto value.
+    parameters.addParameterListener(umbriel::params::alignRotateAuto, &alignAutoListener);
+    parameters.addParameterListener(umbriel::params::alignDelayAuto, &alignAutoListener);
+
+    // N13: auto-align fits on its own thread; a fit for a capture (or settings) since replaced is dropped.
+    alignWorker = std::make_unique<engine::autoalign::Worker>(
+        [this](const engine::autoalign::Table& table, int generation, const juce::String& reason)
+        {
+            const std::lock_guard<std::mutex> lock(alignMutex);
+            if (generation != alignGeneration)
+                return;
+            alignMeasuring = false;
+            alignFitted = alignSubmitted; // this generation's inputs
+            alignHasFitted = true;
+            setAlignTableLocked(table, reason);
+        });
+
     // Slimmable size changes and model resets after a NaN aren't real-time safe, so they're applied from the
     // message thread, which also deletes the instances the audio thread has retired and runs the tuner (~30 Hz).
     startTimerHz(30);
@@ -53,6 +74,8 @@ UmbrielProcessor::UmbrielProcessor()
 UmbrielProcessor::~UmbrielProcessor()
 {
     stopTimer();
+    parameters.removeParameterListener(umbriel::params::alignRotateAuto, &alignAutoListener); // N13
+    parameters.removeParameterListener(umbriel::params::alignDelayAuto, &alignAutoListener);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout UmbrielProcessor::createParameterLayout()
@@ -123,7 +146,14 @@ engine::Engine::Parameters UmbrielProcessor::currentParameters() const
     p.outputGain = Decibels::decibelsToGain(value(at(ids::output)));
     p.normalize = flag(at(ids::normalize));
     p.cabEnabled = flag(at(ids::irEnabled));
-    p.calibrationGain = 1.0f; // per-bass calibration (N14) will set this; 0 dB until then
+    // N14b: the active bass profile (uncalibrated: the blocks' own defaults, so nothing changes).
+    p.calibrationGain = calibrationGainLinear.load(std::memory_order_relaxed);
+    for (size_t i = 0; i < p.loudestNoteDb.size(); ++i)
+    {
+        p.loudestNoteDb[i] = calibratedLoudestDb[i].load(std::memory_order_relaxed);
+        p.typicalDb[i] = calibratedTypicalDb[i].load(std::memory_order_relaxed);
+    }
+    p.loudestNoteLowDb = calibratedLowDb.load(std::memory_order_relaxed);
 
     const auto hpf = (size_t) juce::jlimit(0, (int) ids::subHpfHz.size() - 1, juce::roundToInt(value(at(ids::subHpf))));
     p.subHpfHz = ids::subHpfHz[hpf];
@@ -199,6 +229,14 @@ engine::Engine::Parameters UmbrielProcessor::currentParameters() const
     const float hpfHz = value(at(ids::ampHpf));
     s.ampHpfOn = hpfHz > ids::ampHpfOffHz;
     s.ampHpfHz = juce::jmax(hpfHz, 30.0f);
+
+    // N13: the manual Phase controls.
+    auto& a = s.align;
+    a.polarity = juce::jlimit(0, 2, juce::roundToInt(value(at(ids::alignPolarity))));
+    a.rotateAuto = flag(at(ids::alignRotateAuto));
+    a.rotateDeg = value(at(ids::alignRotate));
+    a.delayAuto = flag(at(ids::alignDelayAuto));
+    a.delayMs = value(at(ids::alignDelay));
     return p;
 }
 
@@ -286,8 +324,14 @@ juce::String UmbrielProcessor::loadModel(Slot slot, std::unique_ptr<NamModel> lo
     return installModel(slot, std::move(loaded), nullptr, std::move(shadow));
 }
 
+juce::String UmbrielProcessor::loadModel(Slot slot, std::unique_ptr<NamModel> loaded,
+                                         std::unique_ptr<NamModel> levelLockShadow, std::unique_ptr<NamModel> alignShadow)
+{
+    return installModel(slot, std::move(loaded), nullptr, std::move(levelLockShadow), std::move(alignShadow));
+}
+
 juce::String UmbrielProcessor::installModel(Slot slot, std::unique_ptr<NamModel> loaded, const PendingReference* pending,
-                                            std::unique_ptr<NamModel> shadow)
+                                            std::unique_ptr<NamModel> shadow, std::unique_ptr<NamModel> alignShadow)
 {
     if (loaded == nullptr)
         return "No model";
@@ -309,6 +353,12 @@ juce::String UmbrielProcessor::installModel(Slot slot, std::unique_ptr<NamModel>
 
         const auto* installed = loaded.get();
         publish(slot, std::move(loaded), pending);
+        // N13 (first, so Level lock renders with this capture's correction): a new capture is measured (it plays
+        // uncorrected meanwhile); a new cab is picked up by the timer.
+        if (slot == Slot::model)
+            startAutoAlign(*installed, std::move(alignShadow));
+        else
+            setAutoAlignCab(installed, std::move(alignShadow));
         if (slot == Slot::model)
             startLevelLock(*installed, std::move(shadow));
         else
@@ -459,6 +509,11 @@ engine::levellock::Inputs UmbrielProcessor::levelLockInputsNow() const
     inputs.captureGain = p.normalize ? captureNormalisationGain : 1.0f;
     inputs.cabInPath = p.cabEnabled && ir != nullptr;
     inputs.cab = inputs.cabInPath ? levelLockCab : nullptr;
+    // N13: each mode renders with the correction it plays with.
+    {
+        const std::lock_guard<std::mutex> alignLock(alignMutex);
+        inputs.alignment = alignTable;
+    }
     return inputs;
 }
 
@@ -514,6 +569,454 @@ bool UmbrielProcessor::isLevelLockBusy()
 
 // ---- end N11b -----------------------------------------------------------------------------------------------------
 
+// ---- N13: auto-align ------------------------------------------------------------------------------------------------
+
+// The calibration seam: the probe runs at the calibrated playing level from the active bass profile (N14b).
+double UmbrielProcessor::alignmentProbeLevelDb() const
+{
+    // The calibrated playing level at the split input: the loudest note's peak after the calibration gain (-12 dBFS
+    // by construction unless the gain hit its limit; the -12 assumption when uncalibrated). Read from an atomic, as
+    // this runs under loadMutex and alignMutex and must not take calibrationMutex.
+    return calibratedPeakDb.load();
+}
+
+bool UmbrielProcessor::sameAlignInputs(const AlignInputs& a, const AlignInputs& b)
+{
+    return a.driveDb == b.driveDb && a.gruntDb == b.gruntDb && a.attackDb == b.attackDb && a.cabKey == b.cabKey
+           && a.cabInPath == b.cabInPath && a.cabWholeRig == b.cabWholeRig && a.probeLevelDb == b.probeLevelDb;
+}
+
+bool UmbrielProcessor::alignNeedsRefit(const AlignInputs& now, const AlignInputs& fitted)
+{
+    // 14 §5: the cab in the amp path (load, clear, on/off, placement), calibration, Drive / Grunt / Attack > 3 dB.
+    const bool cabChanged = now.cabInPath != fitted.cabInPath
+                            || (now.cabInPath
+                                && (now.cabWholeRig != fitted.cabWholeRig
+                                    || (!now.cabWholeRig && now.cabKey != fitted.cabKey)));
+    return cabChanged || std::abs(now.driveDb - fitted.driveDb) > autoAlignRefitDb
+           || std::abs(now.gruntDb - fitted.gruntDb) > autoAlignRefitDb
+           || std::abs(now.attackDb - fitted.attackDb) > autoAlignRefitDb
+           || std::abs(now.probeLevelDb - fitted.probeLevelDb) > 0.01;
+}
+
+UmbrielProcessor::AlignInputs UmbrielProcessor::alignInputsNow() const
+{
+    const auto p = currentParameters();
+    AlignInputs inputs;
+    inputs.driveDb = p.split.driveDb;
+    inputs.gruntDb = p.split.gruntDb;
+    inputs.attackDb = p.split.attackDb;
+    inputs.cabKey = alignCabKey;
+    inputs.cabInPath = p.cabEnabled && ir != nullptr;
+    inputs.cabWholeRig = p.split.cabWholeRig;
+    inputs.cabProbed = inputs.cabInPath && !inputs.cabWholeRig && alignCabSource.has_value();
+    inputs.probeLevelDb = alignmentProbeLevelDb();
+    return inputs;
+}
+
+void UmbrielProcessor::setAlignTableLocked(const engine::autoalign::Table& table, const juce::String& reason)
+{
+    alignTable = table;
+    alignReason = reason;
+    engine.setAlignTable(table);
+}
+
+void UmbrielProcessor::submitAutoAlign(const AlignInputs& inputs)
+{
+    ++alignGeneration;
+    alignSubmitted = inputs;
+    alignHasSubmitted = true;
+    alignDirty = false;
+    alignMeasuring = true;
+
+    const auto p = currentParameters();
+    engine::autoalign::Worker::Job job;
+    job.generation = alignGeneration;
+    job.capture = alignCaptureSource;
+    job.capture.slimmableSize = appliedQuality == qualityFull ? 1.0 : 0.0;
+    if (inputs.cabInPath && !inputs.cabWholeRig && alignCabSource.has_value())
+        job.cab = *alignCabSource;
+    auto& f = job.inputs;
+    f.driveDb = p.split.driveDb;
+    f.gruntDb = p.split.gruntDb;
+    f.attackDb = p.split.attackDb;
+    f.overlapOct = p.split.overlapOct;
+    f.fizzAuto = p.split.fizzAuto;
+    f.fizzHz = p.split.fizzHz;
+    f.cabInPath = inputs.cabInPath;
+    f.cabOnHighBand = inputs.cabInPath && !inputs.cabWholeRig;
+    f.probeLevelDb = inputs.probeLevelDb;
+    // The level match the fit weighs the bands with: Split's band balance at the current Blend, the band levels and the
+    // capture's normalisation (Drive is compensated inside the path).
+    const float t = (p.split.blend - 0.5f) / 0.5f;
+    const float clean = p.split.cleanGain * engine::ModeMix::splitCut(t);
+    const float amp = p.split.ampGain * engine::ModeMix::splitCut(-t) * (p.normalize ? alignCaptureGain : 1.0f);
+    f.ampGain = clean > 0.0f && amp > 0.0f ? (double) (amp / clean) : 1.0;
+    job.sampleRate = engine.getSpec().sampleRate;
+    job.timeoutSeconds = alignTimeoutSeconds;
+    job.fitTimeoutSeconds = alignFitTimeoutSeconds;
+    alignWorker->request(std::move(job));
+}
+
+void UmbrielProcessor::startAutoAlign(const NamModel& installed, std::unique_ptr<NamModel> shadow)
+{
+    const std::lock_guard<std::mutex> lock(alignMutex);
+    ++alignGeneration;
+    alignWorker->cancel();
+    alignCaptureSource = {};
+    alignCaptureSource.key = ++alignKeys;
+    alignCaptureSource.file = installed.getFile();
+    alignCaptureSource.provided = std::move(shadow);
+    alignHasCapture = true;
+    alignCanMeasure = alignCaptureSource.provided != nullptr || installed.getFile().existsAsFile();
+    alignCaptureGain = installed.hasLoudness()
+                           ? juce::Decibels::decibelsToGain(targetLoudnessDb - (float) installed.getLoudness())
+                           : 1.0f;
+    alignHasSubmitted = alignDirty = alignMeasuring = alignHasFitted = false;
+    // The new capture plays at once, uncorrected; its fit crossfades in when it lands.
+    setAlignTableLocked({}, {});
+    if (alignRestoring)
+        return; // finishAutoAlignRestore() plays the stored fit or measures
+    if (!alignCanMeasure)
+    {
+        setAlignTableLocked(engine::autoalign::failedTable(),
+                            "This capture can't be measured (no file to load a shadow from): playing without phase "
+                            "correction");
+        return;
+    }
+    submitAutoAlign(alignInputsNow());
+}
+
+void UmbrielProcessor::refitAutoAlignForQuality()
+{
+    const std::lock_guard<std::mutex> lock(alignMutex);
+    if (alignHasCapture && alignCanMeasure && !alignRestoring)
+        submitAutoAlign(alignInputsNow()); // the correction playing stays until the new size's fit lands
+}
+
+void UmbrielProcessor::setAutoAlignCab(const NamModel* installed, std::unique_ptr<NamModel> shadow)
+{
+    const std::lock_guard<std::mutex> lock(alignMutex);
+    if (installed == nullptr)
+    {
+        alignCabKey = 0;
+        alignCabSource.reset();
+        return;
+    }
+    engine::autoalign::Worker::Source source;
+    source.key = alignCabKey = ++alignKeys;
+    source.file = installed->getFile();
+    source.provided = std::move(shadow);
+    if (source.provided != nullptr || source.file.existsAsFile())
+        alignCabSource = std::move(source);
+    else
+        alignCabSource.reset(); // a cab with neither a file nor a shadow is left out of the probe
+}
+
+void UmbrielProcessor::resetAutoAlign()
+{
+    const std::lock_guard<std::mutex> lock(alignMutex);
+    ++alignGeneration;
+    alignWorker->cancel();
+    alignHasCapture = alignCanMeasure = alignMeasuring = alignHasSubmitted = alignDirty = alignHasFitted = false;
+    alignCaptureSource = {};
+    setAlignTableLocked({}, {});
+}
+
+void UmbrielProcessor::finishAutoAlignRestore(const juce::String& stored)
+{
+    namespace state = umbriel::state;
+    // What actually loaded (read before the locks: getSlotReference() takes loadMutex itself).
+    const auto capture = getSlotReference(Slot::model);
+    const auto cab = getSlotReference(Slot::ir);
+    std::lock_guard<std::mutex> guard(loadMutex);
+    const std::lock_guard<std::mutex> lock(alignMutex);
+    alignRestoring = false;
+    if (!alignHasCapture)
+        return;
+    // 14 §5: a session reopens with its stored coefficients verbatim, without measuring, but only on the capture (and
+    // high-band cab) they were fitted on, loaded as saved, and while the settings they depend on still hold. A
+    // different file at the path, an older build's re-save or a missing cab measures instead.
+    if (const auto fit = engine::autoalign::deserialiseStored(stored);
+        fit.has_value() && capture.status == state::SlotStatus::loaded && capture.reference.sha256 == fit->captureSha)
+    {
+        AlignInputs fitted;
+        fitted.driveDb = fit->driveDb;
+        fitted.gruntDb = fit->gruntDb;
+        fitted.attackDb = fit->attackDb;
+        fitted.cabInPath = fit->cabInPath;
+        fitted.cabWholeRig = fit->cabWholeRig;
+        fitted.probeLevelDb = fit->probeLevelDb;
+        fitted.cabKey = alignCabKey;
+        fitted.cabProbed = fit->cabSha.isNotEmpty();
+        const bool cabMatches = !fitted.cabProbed
+                                || (cab.status == state::SlotStatus::loaded && cab.reference.sha256 == fit->cabSha
+                                    && alignCabSource.has_value());
+        if (cabMatches && !alignNeedsRefit(alignInputsNow(), fitted))
+        {
+            setAlignTableLocked(fit->table, "Restored with the session");
+            alignSubmitted = alignFitted = fitted;
+            alignHasSubmitted = alignHasFitted = true;
+            alignMeasuring = alignDirty = false;
+            return;
+        }
+    }
+    if (alignCanMeasure)
+        submitAutoAlign(alignInputsNow());
+    else
+        setAlignTableLocked(engine::autoalign::failedTable(),
+                            "This capture can't be measured: playing without phase correction");
+}
+
+void UmbrielProcessor::updateAutoAlign(bool immediate)
+{
+    std::lock_guard<std::mutex> guard(loadMutex);
+    const std::lock_guard<std::mutex> lock(alignMutex);
+    if (!alignHasCapture || !alignCanMeasure || alignRestoring)
+        return;
+    const auto now = alignInputsNow();
+    if (alignHasSubmitted && !alignNeedsRefit(now, alignSubmitted))
+    {
+        alignDirty = false;
+        return;
+    }
+    if (!immediate)
+    {
+        // Debounced: the inputs must hold still for autoAlignDebounceMs (a drag re-fits once).
+        const auto ms = juce::Time::getMillisecondCounter();
+        if (!alignDirty || !sameAlignInputs(now, alignPending))
+        {
+            alignDirty = true;
+            alignPending = now;
+            alignDirtySince = ms;
+            return;
+        }
+        if (ms - alignDirtySince < (juce::uint32) autoAlignDebounceMs)
+            return;
+    }
+    submitAutoAlign(now);
+}
+
+void UmbrielProcessor::setParameterValue(const char* id, float physical)
+{
+    if (auto* parameter = parameters.getParameter(id))
+        parameter->setValueNotifyingHost(parameter->convertTo0to1(physical));
+}
+
+UmbrielProcessor::AlignAutoValues UmbrielProcessor::getAutoAlignValues()
+{
+    const auto p = currentParameters();
+    const auto fitted = getAutoAlignment();
+    const bool blend = p.split.mode == engine::Mode::blend;
+    AlignAutoValues values;
+    values.inverted = fitted.invertAmp;
+    values.rotateDeg = (float) engine::autoalign::rotationDegrees(
+        fitted, engine::autoalign::rotationHz(p.split.splitHz, blend), engine.getSpec().sampleRate);
+    values.delayMs = (float) juce::jlimit(0.0, engine::autoalign::maxDelayMs, fitted.cleanDelayMs);
+    return values;
+}
+
+void UmbrielProcessor::touchAlignControl(AlignControl control)
+{
+    namespace ids = umbriel::params;
+    const auto seed = getAutoAlignValues();
+    switch (control)
+    {
+        case AlignControl::polarity:
+            if (juce::roundToInt(value(at(ids::alignPolarity))) == ids::alignPolarityAuto)
+                setParameterValue(ids::alignPolarity,
+                                  (float) (seed.inverted ? ids::alignPolarityInverted : ids::alignPolarityNormal));
+            break;
+        case AlignControl::rotate:
+            if (flag(at(ids::alignRotateAuto)))
+            {
+                // The value first, then Manual: the audio thread never plays Manual with a stale value.
+                setParameterValue(ids::alignRotate, seed.rotateDeg);
+                setParameterValue(ids::alignRotateAuto, 0.0f);
+            }
+            break;
+        case AlignControl::delay:
+            if (flag(at(ids::alignDelayAuto)))
+            {
+                setParameterValue(ids::alignDelay, seed.delayMs);
+                setParameterValue(ids::alignDelayAuto, 0.0f);
+            }
+            break;
+    }
+}
+
+void UmbrielProcessor::alignAutoChanged(const juce::String& id, float newValue)
+{
+    namespace ids = umbriel::params;
+    // Turned Manual on the message thread (the Auto toggle, a test, a preset): the parameter takes the auto value now, so
+    // a value written after it plays, and the engine takes the flags as they are. On the audio thread (automation) the
+    // engine latches the seed itself and syncAlignSeeds() writes it.
+    if (newValue >= 0.5f || alignStateRestoring || !juce::MessageManager::existsAndIsCurrentThread())
+        return;
+    const bool rotate = id == ids::alignRotateAuto;
+    if (rotate || id == ids::alignDelayAuto)
+    {
+        // A value that changed with the flag (a host or control surface writing Rotate, then Auto) differs from what the
+        // audio thread last saw: it is explicit and plays as set.
+        const char* valueId = rotate ? ids::alignRotate : ids::alignDelay;
+        auto* parameter = parameters.getParameter(valueId);
+        const float current = parameter->convertFrom0to1(parameter->getValue());
+        if (std::abs(current - engine.getAlignParameterSeen(rotate))
+            <= 0.5f * parameter->getNormalisableRange().interval)
+        {
+            const auto seed = getAutoAlignValues();
+            setParameterIfChanged(valueId, rotate ? seed.rotateDeg : seed.delayMs);
+        }
+    }
+    engine.resyncAlignManual();
+}
+
+bool UmbrielProcessor::setParameterIfChanged(const char* id, float physical)
+{
+    auto* parameter = parameters.getParameter(id);
+    if (parameter == nullptr)
+        return false;
+    // Compared as the parameter would hold it (snapped to its step): an equal value is never re-sent to the host.
+    const float target = parameter->convertFrom0to1(parameter->convertTo0to1(physical));
+    const float current = parameter->convertFrom0to1(parameter->getValue());
+    if (std::abs(target - current) <= 0.5f * parameter->getNormalisableRange().interval)
+        return false;
+    parameter->setValueNotifyingHost(parameter->convertTo0to1(physical));
+    return true;
+}
+
+void UmbrielProcessor::syncAlignSeeds()
+{
+    namespace ids = umbriel::params;
+    // A seed the engine latched when Rotate or Delay turned Manual goes into the parameter (then the parameter plays),
+    // once: a parameter that already holds it (after snapping) isn't written again.
+    const auto sync = [this](bool rotate, bool isAuto, const char* id)
+    {
+        const auto seed = engine.getAlignSeed(rotate);
+        if (seed.pending && seed.generation == engine.getAlignManualGeneration() && !isAuto)
+            setParameterIfChanged(id, seed.value);
+    };
+    sync(true, flag(at(ids::alignRotateAuto)), ids::alignRotate);
+    sync(false, flag(at(ids::alignDelayAuto)), ids::alignDelay);
+}
+
+void UmbrielProcessor::realign()
+{
+    namespace ids = umbriel::params;
+    setParameterValue(ids::alignPolarity, (float) ids::alignPolarityAuto);
+    setParameterValue(ids::alignRotateAuto, 1.0f);
+    setParameterValue(ids::alignDelayAuto, 1.0f);
+    std::lock_guard<std::mutex> guard(loadMutex);
+    const std::lock_guard<std::mutex> lock(alignMutex);
+    if (alignHasCapture && alignCanMeasure && !alignRestoring)
+        submitAutoAlign(alignInputsNow());
+}
+
+bool UmbrielProcessor::waitForAutoAlign(int timeoutMs)
+{
+    return alignWorker->waitUntilIdle(timeoutMs);
+}
+
+bool UmbrielProcessor::isAutoAlignBusy()
+{
+    return alignWorker->isBusy();
+}
+
+int UmbrielProcessor::getAlignProbeCount() const
+{
+    return alignWorker->getProbeCount();
+}
+
+void UmbrielProcessor::setAutoAlignTimeoutForTesting(double seconds)
+{
+    const std::lock_guard<std::mutex> lock(alignMutex);
+    alignTimeoutSeconds = seconds;
+}
+
+void UmbrielProcessor::setAutoAlignFitTimeoutForTesting(double seconds)
+{
+    const std::lock_guard<std::mutex> lock(alignMutex);
+    alignFitTimeoutSeconds = seconds;
+}
+
+engine::autoalign::Table UmbrielProcessor::getAlignTable()
+{
+    const std::lock_guard<std::mutex> lock(alignMutex);
+    return alignTable;
+}
+
+engine::autoalign::Correction UmbrielProcessor::getAutoAlignment()
+{
+    const auto p = currentParameters();
+    const std::lock_guard<std::mutex> lock(alignMutex);
+    return engine::autoalign::select(alignTable, p.split.splitHz, p.split.lr4, p.split.mode == engine::Mode::blend)
+        .correction;
+}
+
+UmbrielProcessor::AlignChipInfo UmbrielProcessor::getAlignChip()
+{
+    const auto p = currentParameters();
+    const std::lock_guard<std::mutex> lock(alignMutex);
+    if (!alignHasCapture)
+        return { AlignChip::off, "Phase", "Phase alignment: load a capture" };
+    if (p.split.align.any())
+        return { AlignChip::manual, "Manual",
+                 "A Phase control is manual. Re-align returns Polarity, Phase rotate and Fine delay to Auto" };
+    if (alignMeasuring || !alignTable.valid)
+        return { AlignChip::measuring, juce::String::fromUTF8("Measuring\xe2\x80\xa6"), "Locking phase..." };
+    const bool blend = p.split.mode == engine::Mode::blend;
+    const auto selection = engine::autoalign::select(alignTable, p.split.splitHz, p.split.lr4, blend);
+    const auto where = blend ? juce::String("in Blend") : "at " + juce::String(juce::roundToInt(p.split.splitHz)) + " Hz";
+    switch (selection.status)
+    {
+        case engine::autoalign::FitStatus::locked:
+            return { AlignChip::locked, juce::String::fromUTF8("Locked \xe2\x9c\x93"), "Phase locked " + where };
+        case engine::autoalign::FitStatus::ok:
+            return { AlignChip::ok, "OK",
+                     "Small dip (" + juce::String(selection.notchDb, 1) + " dB) " + where + ". Try X-ray to hear it" };
+        case engine::autoalign::FitStatus::check:
+            break;
+    }
+    auto detail = alignReason.isNotEmpty() && !alignTable.measured
+                      ? alignReason
+                      : juce::String("This capture shifts phase with level. Try Overlap -0.3, a higher Split, or Blend "
+                                     "mode.");
+    return { AlignChip::check, juce::String::fromUTF8("Check \xe2\x9a\xa0"), detail };
+}
+
+juce::String UmbrielProcessor::storedAutoAlign(const std::array<umbriel::state::SlotReference, umbriel::state::numSlots>& slots)
+{
+    namespace state = umbriel::state;
+    const auto& capture = slots[(size_t) state::ampSlot];
+    const auto& cab = slots[(size_t) state::cabSlot];
+    const std::lock_guard<std::mutex> lock(alignMutex);
+    // Only a fit that was measured for what plays now and isn't being replaced: a fit pending or running (Drive, a cab,
+    // a Quality switch moved) or a failure is measured again on reopen. A capture that isn't loaded as its reference
+    // says (a different file at the path) has no hash to tie the fit to.
+    if (!alignHasCapture || !alignHasFitted || !alignTable.valid || !alignTable.measured || alignMeasuring || alignDirty
+        || capture.status != state::SlotStatus::loaded || !state::ModelStore::isValidSha256(capture.reference.sha256))
+        return {};
+    engine::autoalign::StoredFit fit;
+    fit.table = alignTable;
+    fit.captureSha = capture.reference.sha256;
+    if (alignFitted.cabProbed)
+    {
+        if (alignFitted.cabKey != alignCabKey || cab.status != state::SlotStatus::loaded
+            || !state::ModelStore::isValidSha256(cab.reference.sha256))
+            return {};
+        fit.cabSha = cab.reference.sha256;
+    }
+    fit.driveDb = alignFitted.driveDb;
+    fit.gruntDb = alignFitted.gruntDb;
+    fit.attackDb = alignFitted.attackDb;
+    fit.cabInPath = alignFitted.cabInPath;
+    fit.cabWholeRig = alignFitted.cabWholeRig;
+    fit.probeLevelDb = alignFitted.probeLevelDb;
+    return engine::autoalign::serialise(fit);
+}
+
+// ---- end N13 ------------------------------------------------------------------------------------------------------
+
 void UmbrielProcessor::clear(Slot slot)
 {
     std::lock_guard<std::mutex> guard(loadMutex);
@@ -535,6 +1038,10 @@ void UmbrielProcessor::publish(Slot slot, std::unique_ptr<NamModel> newModel, co
         const std::lock_guard<std::mutex> lock(levelLockMutex);
         levelLockCab.reset(); // N11b: no cab for Level lock to render (the timer recomputes)
     }
+    if (slot == Slot::model && newModel == nullptr)
+        resetAutoAlign(); // N13: no capture, nothing to align
+    if (slot == Slot::ir && newModel == nullptr)
+        setAutoAlignCab(nullptr, nullptr); // N13: the timer re-fits if the cab was in the amp path
 
     // A fresh instance of the file already playing (a Quality switch) keeps the slot's reference if the file still
     // holds the same bytes; a load records its own (pending); anything else drops it.
@@ -586,6 +1093,18 @@ void UmbrielProcessor::timerCallback()
     syncQualityToModel();
     analyseTuner();
     updateLevelLock();
+
+    // N14b: follow the store when another instance changes the selection or the profile (about once a second), and
+    // re-measure LN-low when Split has moved.
+    if (++profilePollTicks >= 30)
+    {
+        profilePollTicks = 0;
+        if (profileFilesStamp() != lastProfileStamp)
+            reloadBassProfile();
+    }
+    updateCalibration();
+    updateAutoAlign(); // N13
+    syncAlignSeeds(); // N13
 }
 
 umbriel::analysis::TunerReading UmbrielProcessor::analyseTuner()
@@ -670,6 +1189,7 @@ void UmbrielProcessor::syncQualityToModel()
             applyQuality(*next);
             publish(Slot::model, std::move(next));
             resizeLevelLockShadow(); // the shadow follows the new size; the gains stay until its own arrive
+            refitAutoAlignForQuality(); // N13: the fit follows too; the correction playing stays until it lands
             return;
         }
         catch (const std::exception& e)
@@ -755,7 +1275,8 @@ void UmbrielProcessor::getStateInformation(juce::MemoryBlock& destData)
         if (file.existsAsFile() && file.getSize() <= (juce::int64) embedding.capBytes)
             file.loadFileAsData(embedding.bytes[(size_t) index]);
     }
-    state::writeBlob(state::writeSession(values, slots, embedding), destData);
+    const auto alignment = storedAutoAlign(slots); // N13
+    state::writeBlob(state::writeSession(values, slots, embedding, alignment), destData);
 }
 
 void UmbrielProcessor::setStateInformation(const void* data, int sizeInBytes)
@@ -775,12 +1296,20 @@ void UmbrielProcessor::setStateInformation(const void* data, int sizeInBytes)
         param.setProperty("value", session.params[i], nullptr);
         paramTree.appendChild(param, nullptr);
     }
+    alignStateRestoring = true; // N13: restored Manual Phase values play as saved (no seeding)
     parameters.replaceState(paramTree);
+    alignStateRestoring = false;
+    engine.resyncAlignManual();
 
     setEmbedModelsInSession(session.embedModels);
     // N11b: a session that refers to a capture (even a missing one) keeps its mode when that capture loads; one
     // without a capture switches DI -> Split at its first load, as a fresh instance does.
     captureEverLoaded.store(!session.slots[(size_t) umbriel::state::ampSlot].isEmpty());
+    // N13: while the slots load, a capture isn't measured; finishAutoAlignRestore() plays the stored fit or measures.
+    {
+        const std::lock_guard<std::mutex> lock(alignMutex);
+        alignRestoring = true;
+    }
     for (const auto slot : { Slot::model, Slot::ir })
     {
         const auto index = (size_t) slotIndex(slot);
@@ -792,6 +1321,7 @@ void UmbrielProcessor::setStateInformation(const void* data, int sizeInBytes)
                                    state::sources::local, reference.sha256);
         loadReference(slot, reference);
     }
+    finishAutoAlignRestore(session.alignment); // N13
 }
 
 // ---- N16 ----------------------------------------------------------------------------------------------------------
@@ -909,6 +1439,234 @@ UmbrielProcessor::SlotStatusInfo UmbrielProcessor::getSlotStatus(Slot slot)
     if (info.displayName.isEmpty() && state::ModelStore::isValidSha256(info.sha256))
         info.displayName = modelStore.info(info.sha256).originalName;
     return info;
+}
+
+// ---- N14b: bass profiles and calibration ----------------------------------------------------------------------
+
+void UmbrielProcessor::applyCalibrationLevels(const ActiveCalibration& c)
+{
+    // Uncalibrated stays exactly the engine defaults (unity, -12, -18, -12), so the output is bit-identical.
+    calibrationGainLinear.store(c.calibrated ? juce::Decibels::decibelsToGain((float) c.gainDb) : 1.0f);
+    for (size_t i = 0; i < calibratedLoudestDb.size(); ++i)
+    {
+        calibratedLoudestDb[i].store(c.calibrated ? (float) c.loudestNoteDb[i] : -12.0f);
+        calibratedTypicalDb[i].store(c.calibrated ? (float) c.typicalDb[i] : -18.0f);
+    }
+    calibratedLowDb.store(c.calibrated ? (float) c.loudestNoteLowDb : -12.0f);
+    calibratedPeakDb.store(c.calibrated ? c.loudestPeakDb : umbriel::analysis::CalibrationResult::referencePeakDb);
+    ++calibrationChanges;
+}
+
+void UmbrielProcessor::applyBassProfile(const umbriel::state::BassProfile& profile)
+{
+    using umbriel::analysis::calibrationStyles;
+    ActiveCalibration c;
+    c.profileId = profile.id;
+    c.profileName = profile.id.isNotEmpty() ? profile.name : juce::String();
+    std::vector<float> snippet;
+    if (profile.calibrated)
+    {
+        c.calibrated = true;
+        c.gainDb = profile.gainDb;
+        c.loudestPeakDb = profile.peakDb + profile.gainDb;
+        for (size_t i = 0; i < calibrationStyles.size(); ++i)
+        {
+            c.loudestNoteDb[i] = profile.calibratedLoudestNoteDb(calibrationStyles[i]);
+            c.typicalDb[i] = profile.calibratedTypicalDb(calibrationStyles[i]);
+        }
+        c.loudestNoteLowDb = profile.calibratedLoudestNoteLowDb();
+        c.lowPassHz = profile.lowPassHz;
+        double rate = 0.0;
+        if (!profileStore.loadSnippet(profile, snippet, rate) || std::abs(rate - calibrationSampleRate) > 0.5)
+            snippet.clear(); // no re-measure without a snippet at the engine rate; LN-low stays as stored
+    }
+    {
+        const std::lock_guard<std::mutex> lock(calibrationMutex);
+        activeCalibration = c;
+        activeSnippet = std::move(snippet);
+        ++profileGeneration; // a re-measure still running for the previous profile is dropped
+        lowLastSplitHz = 0.0f; // re-check Split against where this profile measured LN-low
+    }
+    applyCalibrationLevels(c);
+}
+
+void UmbrielProcessor::reloadBassProfile()
+{
+    lastProfileStamp = profileFilesStamp();
+    applyBassProfile(profileStore.getSelected());
+}
+
+juce::String UmbrielProcessor::profileFilesStamp() const
+{
+    // The selection file and the selected profile's file: their sizes and modification times.
+    const auto stamp = [](const juce::File& f)
+    {
+        return f.existsAsFile() ? juce::String(f.getSize()) + "@" + juce::String(f.getLastModificationTime().toMilliseconds())
+                                : juce::String("-");
+    };
+    const auto id = profileStore.getSelectedId();
+    return stamp(profileStore.getSelectionFile()) + "|" + id + "|"
+           + (id.isNotEmpty() ? stamp(profileStore.fileFor(id)) : juce::String("-"));
+}
+
+UmbrielProcessor::ActiveCalibration UmbrielProcessor::getActiveCalibration() const
+{
+    const std::lock_guard<std::mutex> lock(calibrationMutex);
+    return activeCalibration;
+}
+
+juce::Array<umbriel::state::BassProfile> UmbrielProcessor::listProfiles()
+{
+    return profileStore.list();
+}
+
+juce::Result UmbrielProcessor::selectProfile(const juce::String& id)
+{
+    const auto result = id.isEmpty() ? profileStore.clearSelection() : profileStore.select(id);
+    reloadBassProfile();
+    return result;
+}
+
+juce::Result UmbrielProcessor::renameProfile(const juce::String& id, const juce::String& newName)
+{
+    const auto result = profileStore.rename(id, newName);
+    reloadBassProfile();
+    return result;
+}
+
+juce::Result UmbrielProcessor::deleteProfile(const juce::String& id)
+{
+    const auto result = profileStore.remove(id);
+    reloadBassProfile();
+    return result;
+}
+
+juce::Result UmbrielProcessor::saveCalibratedProfile(const juce::String& name, umbriel::state::Pickups pickups,
+                                                     const umbriel::analysis::CalibrationResult& result,
+                                                     const std::vector<float>& loudestNote, juce::String* newId)
+{
+    if (!result.isUsable())
+        return juce::Result::fail("This calibration can't be used: " + result.statusText());
+    auto profile = profileStore.create(name.trim().isNotEmpty() ? name : juce::String("My bass"), pickups);
+    if (profile.id.isEmpty())
+        return juce::Result::fail("Couldn't create the profile in " + profileStore.getDirectory().getFullPathName());
+    profile.applyCalibration(result);
+    juce::Result saved = profileStore.saveSnippet(profile, loudestNote, calibrationSampleRate);
+    if (saved.wasOk())
+        saved = profileStore.save(profile);
+    if (saved.wasOk())
+        saved = profileStore.select(profile.id);
+    if (saved.failed())
+    {
+        profileStore.remove(profile.id);
+        reloadBassProfile();
+        return saved;
+    }
+    reloadBassProfile();
+    if (newId != nullptr)
+        *newId = profile.id;
+    return juce::Result::ok();
+}
+
+void UmbrielProcessor::startCalibrationRecording(double seconds)
+{
+    std::lock_guard<std::mutex> guard(loadMutex); // prepareToPlay re-prepares the recorder under the same lock
+    engine.getCalibrationRecorder().start(seconds);
+}
+
+UmbrielProcessor::CalibrationRecording UmbrielProcessor::drainCalibrationRecording()
+{
+    std::lock_guard<std::mutex> guard(loadMutex);
+    auto& recorder = engine.getCalibrationRecorder();
+    CalibrationRecording r;
+    r.complete = recorder.drain();
+    r.progress = recorder.getProgress();
+    r.peakDb = juce::jmax(engine::Engine::meterFloorDb, juce::Decibels::gainToDecibels(recorder.takeDrainedPeak(), -200.0f));
+    r.droppedSamples = recorder.getDroppedSamples();
+    return r;
+}
+
+std::vector<float> UmbrielProcessor::getCalibrationTake()
+{
+    std::lock_guard<std::mutex> guard(loadMutex);
+    return engine.getCalibrationRecorder().getTake();
+}
+
+void UmbrielProcessor::stopCalibrationRecording()
+{
+    std::lock_guard<std::mutex> guard(loadMutex);
+    engine.getCalibrationRecorder().stop();
+}
+
+umbriel::analysis::CalibrationAnalyser::Options UmbrielProcessor::calibrationAnalysisOptions() const
+{
+    umbriel::analysis::CalibrationAnalyser::Options o;
+    o.sampleRate = calibrationSampleRate;
+    o.lowPassHz = value(at(umbriel::params::splitFreq));
+    o.lowGuardOn = flag(at(umbriel::params::compLowGuard));
+    o.lowGuardHz = value(at(umbriel::params::compLowGuardHz));
+    return o;
+}
+
+void UmbrielProcessor::updateCalibration(bool immediate)
+{
+    using umbriel::analysis::CalibrationAnalyser;
+    // A finished re-measure: apply it unless the profile changed meanwhile.
+    if (lowJob.valid())
+    {
+        if (lowJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            return;
+        const double lowDb = lowJob.get();
+        ActiveCalibration c;
+        {
+            const std::lock_guard<std::mutex> lock(calibrationMutex);
+            if (lowJobGeneration != profileGeneration || !activeCalibration.calibrated || !std::isfinite(lowDb))
+                return;
+            activeCalibration.loudestNoteLowDb = lowDb + activeCalibration.gainDb;
+            activeCalibration.lowPassHz = lowJobHz;
+            c = activeCalibration;
+        }
+        ++lowRecomputes;
+        applyCalibrationLevels(c);
+        return;
+    }
+
+    const float splitHz = value(at(umbriel::params::splitFreq));
+    const auto now = juce::Time::getMillisecondCounter();
+    const std::lock_guard<std::mutex> lock(calibrationMutex);
+    if (!activeCalibration.calibrated || activeSnippet.empty())
+        return;
+    if (splitHz != lowLastSplitHz)
+    {
+        lowLastSplitHz = splitHz;
+        lowSplitChangedAt = now;
+        if (!immediate)
+            return;
+    }
+    if (!immediate && now - lowSplitChangedAt < (juce::uint32) lowRecomputeDebounceMs)
+        return;
+    if (!CalibrationAnalyser::needsLowRecompute(activeCalibration.lowPassHz, splitHz))
+        return;
+
+    lowJobGeneration = profileGeneration;
+    lowJobHz = juce::jlimit(umbriel::dsp::LinkwitzRileyCrossover::minSplitHz,
+                            umbriel::dsp::LinkwitzRileyCrossover::maxSplitHz, (double) splitHz);
+    lowJob = std::async(std::launch::async,
+                        [snippet = activeSnippet, hz = lowJobHz]
+                        {
+                            umbriel::analysis::CalibrationResult r;
+                            CalibrationAnalyser::recomputeLow(r, snippet, hz, calibrationSampleRate);
+                            return r.loudestNoteLowDb;
+                        });
+}
+
+bool UmbrielProcessor::waitForCalibrationIdle(int timeoutMs)
+{
+    if (lowJob.valid() && lowJob.wait_for(std::chrono::milliseconds(timeoutMs)) != std::future_status::ready)
+        return false;
+    if (lowJob.valid())
+        updateCalibration();
+    return !lowJob.valid();
 }
 
 juce::AudioProcessorEditor* UmbrielProcessor::createEditor()

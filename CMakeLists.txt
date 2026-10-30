@@ -436,3 +436,14 @@ target_sources(UmbrielBassTests PRIVATE Source/ui/UiSettings.cpp Source/standalo
 # ---- Modes and Level lock (N11b): Split / Blend / Amp / DI on the always-running split path, Level lock -------
 target_sources(UmbrielBass PRIVATE Source/engine/LevelLock.cpp)
 target_sources(UmbrielBassTests PRIVATE Source/engine/LevelLock.cpp Tests/ModeTests.cpp)
+# ---- Translate + phone preview blocks (N25): header-only in Source/dsp/Translate.h and PhonePreview.h, not wired yet --
+target_sources(UmbrielBassTests PRIVATE Tests/TranslateTests.cpp)
+# ---- Calibration wiring (N14b): bass profile -> engine levels, Calibrate dialog, header profile picker ----------
+# CalibrationFlow is the dialog's UI-free logic (the tests drive it headlessly); CalibrationDialog shows it.
+target_sources(UmbrielBass PRIVATE Source/ui/CalibrationFlow.cpp Source/ui/CalibrationDialog.cpp)
+target_sources(UmbrielBassTests PRIVATE Source/ui/CalibrationFlow.cpp Source/ui/CalibrationDialog.cpp
+    Tests/CalibrationWiringTests.cpp)
+# ---- Auto-align (N13): phase fit on capture load off the audio thread, correction in the split path -----------
+# The alignment utility (N12) now ships: the processor fits on a worker thread and the split path applies the result.
+target_sources(UmbrielBass PRIVATE Source/analysis/Alignment.cpp Source/engine/AutoAlign.cpp)
+target_sources(UmbrielBassTests PRIVATE Source/engine/AutoAlign.cpp Tests/AutoAlignTests.cpp)

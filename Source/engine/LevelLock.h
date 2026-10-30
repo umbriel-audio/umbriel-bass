@@ -44,6 +44,9 @@ struct Inputs
     // leave the cab out. It is rendered as its impulse response, at its placement (split.cabWholeRig): on the DI and
     // the amp band (High band) or on the sum (Whole rig), as the engine places it.
     std::shared_ptr<NamModel> cab;
+    // N13: the fitted phase corrections, so each mode renders with the correction it plays with (split.align carries
+    // the manual Phase controls).
+    autoalign::Table alignment;
 
     // Whether two sets of inputs give the same gains (Mode, Blend and Level lock itself don't change the table).
     bool sameTableAs(const Inputs& other) const noexcept;

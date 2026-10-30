@@ -3,8 +3,10 @@
 
 #pragma once
 
+#include <atomic>
 #include <complex>
 #include <functional>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -74,6 +76,15 @@ struct ProbeSettings
     double sweepEndHz = 0.0;     // 0: 0.45 fs
     int blockSize = 512;
     double timeoutSeconds = 5.0; // probe + fit; exceeded -> fallback with status Check
+    // N13: raised from another thread -> the probe and the grid stop at the next block or grid point and fall back
+    // (status Check, "cancelled"), so a newer request never waits for a stale fit. Null: never cancelled.
+    const std::atomic<bool>* cancel = nullptr;
+    // N13: a delay of the path that the engine matches on the clean band (a capture's or cab's inner resampler), in
+    // samples: removed from the measured responses and the bulk delay, so the fit corrects only what remains.
+    double pathDelaySamples = 0.0;
+    // N13: the grid's own budget once the probe has measured (also within timeoutSeconds); exceeded -> the polarity +
+    // delay fallback from the measurement. Infinity: only timeoutSeconds applies.
+    double fitTimeoutSeconds = std::numeric_limits<double>::infinity();
 };
 
 struct FitSettings
@@ -115,6 +126,9 @@ struct Correction
     bool allpassOnAmp = false; // else on the clean path
     double allpassHz = 0.0;
     double allpassQ = 0.0;
+    // N13: the band carrying the allpass is also polarity-inverted. Never fitted; only manual Phase rotate sets it, so
+    // a 1st-order allpass covers a full turn on one band without changing sides at 180 degrees (engine/AutoAlign.h).
+    bool allpassInvert = false;
 
     bool operator==(const Correction&) const = default;
 
@@ -122,7 +136,8 @@ struct Correction
     bool sameStructure(const Correction& other) const
     {
         return invertAmp == other.invertAmp && allpass == other.allpass
-               && (allpass == AllpassType::none || allpassOnAmp == other.allpassOnAmp);
+               && (allpass == AllpassType::none
+                   || (allpassOnAmp == other.allpassOnAmp && allpassInvert == other.allpassInvert));
     }
 };
 

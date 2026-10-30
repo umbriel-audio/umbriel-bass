@@ -22,7 +22,8 @@ blend it in with **Mix**. It's off in a fresh instance, so the first thing you h
 - **Before the amp.** Peter's own board: "i have empress first in the chain". Compressing before the capture
   means Amount sets how evenly the capture is driven.
 - **Amount means dB on your loudest note**, the "8 dB on your loudest" recipe, automated: the threshold follows
-  from Amount, Ratio and Knee. Until per-bass calibration exists, the loudest note is assumed at -12 dBFS.
+  from Amount, Ratio and Knee. The loudest note comes from the selected bass profile ([calibration](calibration.md));
+  uncalibrated, it is assumed at -12 dBFS.
 - **Style picks the detector law; the advanced controls stay yours.** A host can automate Style without
   overwriting a hand-set attack or ratio. The **Style defaults** button writes the style's ratio, knee, attack and
   release into the advanced controls when you want its starting point.
@@ -41,7 +42,7 @@ blend it in with **Mix**. It's off in a fresh instance, so the first thing you h
   under Safe DI (the detector keeps running then, so engaging Comp never grabs).
 - **Safe DI** bypasses Comp along with the capture.
 - The tuner and the gate listen before Comp, so compression never changes tuning or gating.
-- Not yet: Threshold as its own control (Amount sets it), Post position (1.x), presets in the UI, calibration.
+- Not yet: Threshold as its own control (Amount sets it), Post position (1.x), presets in the UI.
 
 ## Proof
 
@@ -65,3 +66,4 @@ pending
 ## Changelog
 
 - 2026-10-23 — Comp wired into the plugin before the amp, with simple and advanced controls (`c396a23`).
+- 2026-10-30 — Amount follows the selected bass profile's loudest note per Style (calibration wiring, uncommitted).

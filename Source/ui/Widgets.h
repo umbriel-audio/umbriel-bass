@@ -36,6 +36,12 @@ inline constexpr const char* blend = "blend";
 inline constexpr const char* levelLock = "levelLock";
 inline constexpr const char* cleanLpf = "cleanLpf";
 inline constexpr const char* ampHpf = "ampHpf";
+// N13: auto-align's Phase controls.
+inline constexpr const char* alignPolarity = "alignPolarity";
+inline constexpr const char* alignRotateAuto = "alignRotateAuto";
+inline constexpr const char* alignRotate = "alignRotate";
+inline constexpr const char* alignDelayAuto = "alignDelayAuto";
+inline constexpr const char* alignDelay = "alignDelay";
 } // namespace ids
 
 namespace layout

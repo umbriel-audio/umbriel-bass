@@ -6,8 +6,8 @@
     with CMake + Ninja into build/<config>. Uses Visual Studio's bundled CMake/Ninja when they're not on PATH.
     Works even when the VS install is flagged "reboot required".
 .EXAMPLE
-    ./build.ps1                  # Release build
-    ./build.ps1 -Test            # Release build + tests
+    ./build.ps1                  # Release build (formats, tests, bench)
+    ./build.ps1 -Test            # Release build + tests (what CI's Windows job runs)
     ./build.ps1 -Gates           # Release build (formats, tests, bench) + tests, then Debug tests (CLAUDE.md gates)
     ./build.ps1 -Test -Category Realtime   # Release build + one test category (Model, Audio, Realtime, State, Shipped)
     ./build.ps1 -Bench           # Release build + CPU benchmark (not a gate)
@@ -95,17 +95,17 @@ if ($Soak) {
     return
 }
 
+# The shipped formats, the tests and the bench; the never-shipped UI spike (D1 decided) only builds with -Spike.
+$shippedTargets = @('UmbrielBass_VST3', 'UmbrielBass_Standalone', 'UmbrielBass_CLAP', 'UmbrielBassTests', 'UmbrielBassBench')
+
 if ($Gates) {
-    # The shipped formats, the tests and the bench; the never-shipped UI spike (D1 decided) only builds with -Spike.
-    $release = Invoke-Build 'Release' @('UmbrielBass_VST3', 'UmbrielBass_Standalone', 'UmbrielBass_CLAP',
-                                        'UmbrielBassTests', 'UmbrielBassBench')
-    Invoke-Tests $release
+    Invoke-Tests (Invoke-Build 'Release' $shippedTargets)
     Invoke-Tests (Invoke-Build 'Debug' @('UmbrielBassTests'))
     Write-Host 'ALL GATES PASSED' -ForegroundColor Green
     return
 }
 
-$dir = Invoke-Build $Config @()
+$dir = Invoke-Build $Config $(if ($Spike) { @() } else { $shippedTargets })
 if ($Test) { Invoke-Tests $dir $Category }
 if ($Spike) { Invoke-SpikeTests $dir @('--measure') }
 if ($Bench) {

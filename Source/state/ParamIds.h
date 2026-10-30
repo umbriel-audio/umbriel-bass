@@ -101,6 +101,13 @@ inline constexpr const char* levelLock = "levelLock";
 inline constexpr const char* cleanLpf = "cleanLpf";
 inline constexpr const char* ampHpf = "ampHpf";
 
+// Auto-align's manual Phase controls (N13, version hint 5; 15 §4.3): each Auto or Manual over the fitted correction.
+inline constexpr const char* alignPolarity = "alignPolarity";
+inline constexpr const char* alignRotateAuto = "alignRotateAuto";
+inline constexpr const char* alignRotate = "alignRotate";
+inline constexpr const char* alignDelayAuto = "alignDelayAuto";
+inline constexpr const char* alignDelay = "alignDelay";
+
 inline constexpr int qualityFull = 0;
 // Sub HPF choices, in Hz.
 inline constexpr std::array<float, 4> subHpfHz { 20.0f, 24.0f, 30.0f, 35.0f };
@@ -112,6 +119,8 @@ inline constexpr float bandLevelMinusInfinity = -36.95f;
 inline constexpr float fizzOffHz = 20000.0f;
 // Mode choices, in order (engine::Mode). Init is DI (15 §6).
 inline constexpr int modeSplit = 0, modeBlend = 1, modeAmp = 2, modeDi = 3;
+// alignPolarity choices, in order (autoalign::Manual::polarity).
+inline constexpr int alignPolarityAuto = 0, alignPolarityNormal = 1, alignPolarityInverted = 2;
 // Clean LPF above this is Off (the range ends at 1050 Hz, so Off plus 60-1000 Hz); Amp HPF below this is Off (the
 // range starts at 25 Hz, so Off plus 30-500 Hz). Both act in Blend mode only.
 inline constexpr float cleanLpfOffHz = 1000.5f;
@@ -123,7 +132,7 @@ inline float bandLevelGain(float db)
 }
 
 // Append only.
-inline constexpr std::array<Spec, 58> registry { {
+inline constexpr std::array<Spec, 63> registry { {
     { input, 1, "Input", Kind::floating, -24.0f, 24.0f, 0.1f, 0.0f, "dB", "" },
     { output, 1, "Output", Kind::floating, -40.0f, 12.0f, 0.1f, 0.0f, "dB", "" },
     { normalize, 1, "Normalize", Kind::boolean, 0.0f, 1.0f, 1.0f, 1.0f, "", "" },
@@ -185,6 +194,12 @@ inline constexpr std::array<Spec, 58> registry { {
     { levelLock, 4, "Level Lock", Kind::boolean, 0.0f, 1.0f, 1.0f, 1.0f, "", "" },
     { cleanLpf, 4, "Clean LPF", Kind::floating, 60.0f, 1050.0f, 1.0f, 1050.0f, "Hz", "", 0.42f },
     { ampHpf, 4, "Amp HPF", Kind::floating, 25.0f, 500.0f, 1.0f, 25.0f, "Hz", "", 0.4f },
+    // ---- N13: auto-align's Phase controls (15 §4.3) ----
+    { alignPolarity, 5, "Phase Polarity", Kind::choice, 0.0f, 2.0f, 1.0f, (float) alignPolarityAuto, "", "Auto|Normal|Inverted" },
+    { alignRotateAuto, 5, "Phase Rotate Auto", Kind::boolean, 0.0f, 1.0f, 1.0f, 1.0f, "", "" },
+    { alignRotate, 5, "Phase Rotate", Kind::floating, 0.0f, 360.0f, 0.01f, 0.0f, "deg", "" },
+    { alignDelayAuto, 5, "Fine Delay Auto", Kind::boolean, 0.0f, 1.0f, 1.0f, 1.0f, "", "" },
+    { alignDelay, 5, "Fine Delay", Kind::floating, 0.0f, 2.0f, 0.001f, 0.0f, "ms", "" },
 } };
 
 // Registry index of an ID, or -1. Constexpr, so lookups by ID compile to constants.

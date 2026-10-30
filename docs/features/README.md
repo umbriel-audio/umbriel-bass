@@ -10,8 +10,8 @@ the plugin) · **planned** (1.0 scope, no file yet).
 ## Rig
 
 - [Amp and cab](amp-and-cab.md) — load a NAM capture and a cab IR; A2 Full/Lite; click-free swaps; level matching; damaged files rejected with a plain reason — shipped
-- [Split amp](split-amp.md) — clean low band under any capture: crossover, Low Glue, Grunt/Attack, Drive, cab placement, Fizz; Modes (Split / Blend / Amp / DI), Blend and Level lock; auto phase-match and the display still to come — building
-- Phase alignment — measures the capture and fits the correction so the clean and amp bands add without a notch; built and tested, not yet wired into the plugin — building
+- [Split amp](split-amp.md) — clean low band under any capture: crossover, Low Glue, Grunt/Attack, Drive, cab placement, Fizz; Modes (Split / Blend / Amp / DI), Blend and Level lock, auto phase-match; the display still to come — building
+- Phase alignment — measures the capture on load and lines up the clean and amp bands so they add without a notch; Phase chip, manual Polarity / Rotate / Fine delay; part of the [split amp](split-amp.md); wired in, listening sign-off pending — building
 - Cab placement — cab on the high band only or on the whole rig; part of the [split amp](split-amp.md) — building
 - Rigs — saved and curated starting points that reference captures, never bundle them — planned
 - TONE3000 browse — optional in-app capture browser — planned
@@ -27,12 +27,12 @@ the plugin) · **planned** (1.0 scope, no file yet).
 
 - [Bass EQ](bass-eq.md) — post-amp, preamp-style 4-band EQ (Bass, Low-mid, High-mid, Treble) — shipped
 - Grunt / Attack — low and high shelves into the amp capture; in the [split amp](split-amp.md) — building
-- Translate — harmonics that make the low end audible on small speakers, with a phone preview — planned
+- [Translate](translate.md) — harmonics that make the low end audible on small speakers, with a phone preview and an "audible on phone" reading; built and tested, not yet wired into the plugin — building
 - [Envelope filter](envelope-filter.md) — 4 Sounds (Funk, Growl, Tuba, Subtle), Sweep relative to your loudest note; built and tested, not yet wired into the plugin — building
 
 ## Setup
 
-- Calibration and bass profiles — "play your loudest note" once per bass, so Comp Amount and Drive mean the same on every bass; per-bass profiles kept outside rigs; built and tested, not yet wired into the plugin — building
+- [Calibration and bass profiles](calibration.md) — "play your loudest note" once per bass, so Comp Amount, Low Glue and Drive mean the same on every bass; a Calibrate dialog and a Bass profile picker in the header; profiles kept per computer, outside rigs and sessions — shipped
 
 ## Platform
 

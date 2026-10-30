@@ -24,6 +24,8 @@
 //      ("local" | "tone3000"; absent = local), root `embedModels` (0/1) and, when embedding is on, a Slot child
 //      <Embedded sha256 ext data/> holding a user-local model's bytes (base64). Embedded bytes are only used if
 //      they hash to the slot's sha256, so a slot an older build changed never picks up stale bytes.
+//      N13 adds an optional root child <Alignment data/>: the fitted phase correction in use (an opaque, versioned
+//      string from engine::autoalign::serialise()). Older builds ignore it; without it the capture is measured on load.
 // Each schema change adds a migrate_vN_to_vN+1() and a fixture in Tests/fixtures/state/.
 // Parameters a session doesn't carry take their defaults, with one exception: a session without "mode" (saved before
 // N11b) gets Split if it refers to a capture (that's how it played) and DI if not (readSession()).
@@ -118,6 +120,10 @@ struct Session
     // empty otherwise.
     std::array<juce::MemoryBlock, numSlots> embedded;
     std::array<juce::String, numSlots> embeddedExtension;
+    // N13: the fitted phase correction in use when it was saved, with the capture (and cab) hashes and settings it was
+    // fitted for (engine::autoalign::StoredFit), empty if none. A restore plays it verbatim when they still match, else
+    // measures again.
+    juce::String alignment;
 };
 
 // What writeSession() may embed.
@@ -145,7 +151,7 @@ juce::ValueTree migrateToCurrent(juce::ValueTree tree);
 Session readSession(const juce::ValueTree& currentSchemaTree, size_t embedCapBytes = maxEmbeddedBytes);
 // Loaded (and changed) slots are also mirrored into modelPath/irPath, which is all older builds read.
 juce::ValueTree writeSession(const ParamValues& params, const std::array<SlotReference, numSlots>& slots,
-                             const EmbeddedModels& embedding = {});
+                             const EmbeddedModels& embedding = {}, const juce::String& alignment = {});
 
 // ---- Blob ----------------------------------------------------------------------------------------
 // Returns an invalid tree for anything that isn't an Umbriel Bass state blob (corrupt, truncated, foreign).

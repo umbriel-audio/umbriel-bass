@@ -26,7 +26,7 @@ NeuralAmpModelerCore (NAM), including A2 models with Full/Lite sizes. Open sourc
   Realtime, State, Shipped; `UmbrielBassTests <category>` runs one); `AllocationTracker` for real-time safety;
   `UmbrielBassBench` (CPU benchmark, not a gate: `./build.ps1 -Bench`); `UmbrielBassSoak` (soak, lifecycle, perf; nightly
   CI and `./build.ps1 -Soak`, not a gate).
-- `tools/pluginval.ps1` — pinned pluginval at strictness 10 against the Release VST3 (CI runs it after the gates).
+- `tools/pluginval.ps1` — pinned pluginval at strictness 10 against the Release VST3 (CI runs it after the Release tests).
 - `THIRD_PARTY_NOTICES.md`, `REUSE.toml`, `LICENSES/` — licence hygiene; update the notices with any dependency change.
 - `third_party/NeuralAmpModelerCore` — submodule pinned at v0.6.0. Don't edit it; its `example_models/` feed the tests.
 
@@ -35,11 +35,16 @@ NeuralAmpModelerCore (NAM), including A2 models with Full/Lite sizes. Open sourc
 ```powershell
 ./build.ps1 -Gates     # Release build (plugin, standalone, tests) + Release tests + Debug tests
 ./build.ps1            # Release build only;  ./build.ps1 -Test  adds the Release tests
+./tools/pluginval.ps1; ./tools/clap-validator.ps1   # before committing a batch (CI runs them only on demand)
 ```
 
 `build.ps1` loads the MSVC x64 environment via `vswhere` + `vcvars64.bat` and builds with CMake + Ninja into
-`build/release` and `build/debug`, using Visual Studio's bundled CMake/Ninja. Debug tests matter: only they catch
-`malloc` (e.g. Eigen) in the real-time allocation test.
+`build/release` and `build/debug`, using Visual Studio's bundled CMake/Ninja. Debug tests matter: on Windows only they
+catch `malloc` (e.g. Eigen) in the real-time allocation test.
+**CI is on demand** while the repo is private (Actions minutes are limited): run it once per batch after the commit
+(Actions tab or `gh workflow run ci.yml`). It runs clang + ASan/UBSan and RTSan on Linux over the whole suite (RTSan
+catches `malloc` in every real-time context) and REUSE; the Windows job (Release tests, pluginval, clap-validator) is
+opt-in (`-f windows=true`) and runs for release tags. The nightly soak is manual too.
 Don't use the Visual Studio generator directly: while VS is flagged "reboot required", CMake can't find the
 instance, and JUCE's `juceaide` sub-build can't be pointed at it.
 Don't skip, weaken or delete tests to get green. A gate failing for an unrelated reason → stop and ask the maintainer.

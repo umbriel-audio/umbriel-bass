@@ -95,7 +95,52 @@ public:
     bool isQualityAvailable() const; // only A2 (slimmable) models have a Lite size
     juce::String getQualityError() const;
 
+    // ---- Phase alignment (N13) ---------------------------------------------------------------------------------
+    // The Phase chip: Measuring / Locked / OK / Check / Manual, with its tooltip text.
+    UmbrielProcessor::AlignChipInfo getPhaseChip() const { return processor.getAlignChip(); }
+    // Re-align: every Phase control back to Auto and the capture measured again (the chip's click).
+    void realign() { processor.realign(); }
+    // A Phase control grabbed while Auto takes the auto value and turns Manual (no jump).
+    void touchAlignControl(UmbrielProcessor::AlignControl control) { processor.touchAlignControl(control); }
+    // The auto values (shown on the Rotate and Fine delay knobs while they are Auto).
+    UmbrielProcessor::AlignAutoValues getAutoAlignValues() const { return processor.getAutoAlignValues(); }
+
     static juce::String formatDb(float db);
+
+    // ---- Bass profiles and calibration (N14b) ------------------------------------------------------------------
+    // Profiles are per machine (never in sessions or rigs). Errors come back as text, empty on success.
+    struct ProfileEntry
+    {
+        juce::String id, name;
+        bool calibrated = false;
+    };
+    std::vector<ProfileEntry> listProfiles() const;
+    juce::String getActiveProfileId() const;
+    juce::String getActiveProfileName() const; // "No bass profile" when none is selected
+    bool isCalibrated() const;                 // false: show the gentle "Calibrate" hint
+    juce::String selectProfile(const juce::String& id); // empty id: no profile (uncalibrated)
+    juce::String renameProfile(const juce::String& id, const juce::String& newName);
+    juce::String deleteProfile(const juce::String& id);
+    // The Input module's Calibrate button and the header's "Calibrate new bass..." call this; the header opens the
+    // Calibrate dialog.
+    std::function<void()> onCalibrateRequested;
+    void requestCalibration()
+    {
+        if (onCalibrateRequested)
+            onCalibrateRequested();
+    }
+    // The Calibrate dialog's door to the recorder, the analysis settings and the store.
+    void startCalibrationRecording(double seconds) { processor.startCalibrationRecording(seconds); }
+    UmbrielProcessor::CalibrationRecording drainCalibrationRecording() { return processor.drainCalibrationRecording(); }
+    std::vector<float> getCalibrationTake() { return processor.getCalibrationTake(); }
+    void stopCalibrationRecording() { processor.stopCalibrationRecording(); }
+    umbriel::analysis::CalibrationAnalyser::Options calibrationAnalysisOptions() const
+    {
+        return processor.calibrationAnalysisOptions();
+    }
+    juce::String saveCalibratedProfile(const juce::String& name, umbriel::state::Pickups pickups,
+                                       const umbriel::analysis::CalibrationResult& result,
+                                       const std::vector<float>& loudestNote, juce::String* newId = nullptr);
 
 private:
     UmbrielProcessor& processor;

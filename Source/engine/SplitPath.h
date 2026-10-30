@@ -15,6 +15,7 @@
 #include "../dsp/MatchedDelay.h"
 #include "../dsp/ModeFilters.h"
 #include "../dsp/Safety.h"
+#include "AutoAlign.h"
 
 namespace engine
 {
@@ -47,6 +48,8 @@ struct SplitParameters
     float cleanLpfHz = 1000.0f;
     bool ampHpfOn = false; // Blend mode: high-pass the full-range amp path before the capture
     float ampHpfHz = 30.0f;
+    // N13: the manual Phase controls, laid over the fitted correction (autoalign::applyManual).
+    autoalign::Manual align;
 };
 
 // Level lock's per-mode makeup gains (linear), relative to Split at Blend 50 % (1 by definition). Split and Blend
@@ -144,10 +147,10 @@ struct ModeMix
 // processPost() on ampBand() in place:
 //   DI:    the full-range signal through the crossover's allpass (CrossoverAllpass) -> matched delay
 //   CLEAN: LR low-pass at Split (+ Overlap/2), or the full-range signal (-> Clean LPF in Blend) -> Low Glue
-//          -> Align (matched delay + fine delay; allpass slot for N13) -> Clean level
+//          -> matched delay -> Align (N13: fine delay, allpass) -> Clean level
 //   AMP:   LR high-pass at Split (- Overlap/2; inverted at LR2), or the full-range signal (-> Amp HPF in Blend)
 //          -> Grunt (low shelf 250 Hz) -> Attack (high shelf 2.5 kHz) -> Drive -> [capture] -> DC block (5 Hz)
-//          -> Fizz LPF -> Drive compensation -> Amp level
+//          -> Fizz LPF -> Align (N13: polarity, allpass) -> Drive compensation -> Amp level
 // Every path runs all the time; the mode only sets the weights of the three outputs and the band input shapes, each
 // ramped linearly (40 ms for a mode change; the engine picks 20 ms for a capture load or Safe DI), so a mode change
 // never cold-starts a filter or the capture. The "full-range" signal is the crossover's own allpass, so it sums with
@@ -176,7 +179,7 @@ public:
     static constexpr double modeFadeSeconds = 0.04; // mode changes (15 §3)
 
     void prepare(double rate, int maxBlockSize, int maxMatchDelaySamples, const SplitParameters& initial, bool cabInPath,
-                 const ModeMix& initialMix = {})
+                 const ModeMix& initialMix = {}, const autoalign::Correction& initialAlignment = {})
     {
         sampleRate = rate;
         lr2.setSlope(umbriel::dsp::LinkwitzRileyCrossover::Slope::lr2);
@@ -200,8 +203,7 @@ public:
         attack.prepare(rate, maxBlockSize);
         matchDelay.prepare(maxMatchDelaySamples);
         diDelay.prepare(maxMatchDelaySamples);
-        fineDelay.setDelayMsImmediate(0.0);
-        fineDelay.prepare(rate, maxBlockSize);
+        alignStage.prepare(rate, maxBlockSize, initialAlignment);
         fizz.prepare(rate, maxBlockSize);
         ampDcBlocker.prepare(rate, maxBlockSize);
         drive.prepare(rate, driveSmoothingSeconds, 1.0e-4);
@@ -240,7 +242,7 @@ public:
         attack.reset();
         matchDelay.reset();
         diDelay.reset();
-        fineDelay.reset();
+        alignStage.reset();
         ampDcBlocker.reset();
         fizz.reset();
     }
@@ -251,7 +253,8 @@ public:
     bool isPostCaptureSane(int numSamples) const noexcept
     {
         const auto last = (size_t) std::max(0, numSamples - 1);
-        return umbriel::dsp::NanGuard::isSane(postCaptureLast) && umbriel::dsp::NanGuard::isSane(fizzed[last]);
+        return umbriel::dsp::NanGuard::isSane(postCaptureLast) && umbriel::dsp::NanGuard::isSane(fizzed[last])
+               && umbriel::dsp::NanGuard::isSane(alignStage.getLastAmpOut());
     }
 
     // Audio thread: clears what an insane capture output left behind after the capture.
@@ -259,7 +262,14 @@ public:
     {
         ampDcBlocker.reset();
         fizz.reset();
+        alignStage.reset();
     }
+
+    // N13, audio thread, once per block: the phase correction to play (Stage glides within a structure and crossfades
+    // between structures).
+    void setAlignment(const autoalign::Correction& correction) noexcept { alignStage.setTarget(correction); }
+    const autoalign::Correction& getAlignment() const noexcept { return alignStage.getTarget(); }
+    bool isAlignmentFading() const noexcept { return alignStage.isFading(); }
 
     // Audio thread, once per block. Fizz Auto takes effect at the next setCabInPath().
     void setParameters(const SplitParameters& p) noexcept
@@ -394,7 +404,6 @@ public:
     void processPost(int numSamples, const umbriel::dsp::MatchedDelay::Fade& slotFade) noexcept
     {
         matchDelay.process(clean.data(), numSamples, slotFade);
-        fineDelay.process(clean.data(), numSamples);
         diDelay.process(di.data(), numSamples, slotFade);
 
         ampDcBlocker.process(amp.data(), numSamples);
@@ -408,6 +417,9 @@ public:
                 const auto n = (size_t) i;
                 amp[n] += fizzAmount.getNextValue() * (fizzed[n] - amp[n]);
             }
+
+        // N13: the phase correction (clean delay, amp polarity, an allpass on either band).
+        alignStage.process(clean.data(), amp.data(), numSamples);
 
         // Drive compensation (-Drive dB, the same smoothed value that drove the capture), the band levels and the
         // mode weights.
@@ -427,6 +439,8 @@ public:
     const float* diOut() const noexcept { return di.data(); }
 
     float getGlueGainReductionDb() const noexcept { return glue.getBlockMaxGainReductionDb(); }
+    // N14b: LN-low from the active bass profile (detector units after the calibration gain). Audio thread.
+    void setLowGlueLoudestNoteDb(double db) noexcept { glue.setLoudestNoteDb(db); }
     bool isFizzEngaged() const noexcept { return fizzOn; }
     double getFizzCutoffHz() const noexcept { return fizz.getEffectiveCutoff(); }
 
@@ -440,7 +454,7 @@ private:
     umbriel::dsp::Shelf grunt { umbriel::dsp::Shelf::Type::low, gruntHz };
     umbriel::dsp::Shelf attack { umbriel::dsp::Shelf::Type::high, attackHz };
     umbriel::dsp::MatchedDelay matchDelay, diDelay;
-    umbriel::dsp::FractionalDelay fineDelay; // Align's fine delay: 0 until auto-fit (N13)
+    autoalign::Stage alignStage; // N13: the phase correction (Align)
     umbriel::dsp::FizzLpf fizz;
     umbriel::dsp::Smoother drive;
     juce::SmoothedValue<float> slopeAmount { 1.0f }, cleanLevel { 1.0f }, ampLevel { 1.0f }, fizzAmount { 1.0f };
