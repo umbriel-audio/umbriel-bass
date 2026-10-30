@@ -2,7 +2,7 @@
 id: calibration
 name: Calibration and bass profiles
 status: shipped
-since: 2026-10-30 (uncommitted)
+since: 2026-10-30
 last-verified: 2026-10-30
 ---
 

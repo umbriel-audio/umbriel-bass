@@ -79,4 +79,4 @@ pending (Peter: the same riff on a phone, Translate off vs on; and the defaults 
 
 ## Changelog
 
-- 2026-10-30 — Translate and phone preview DSP blocks with tests; not wired yet (uncommitted).
+- 2026-10-30 — Translate and phone preview DSP blocks with tests; not wired yet (9070d28).

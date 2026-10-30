@@ -358,12 +358,12 @@ captures; the correction fading in after a load.
 - 2026-10-30 — Auto phase-match: background fit on capture load (10 Splits x both slopes + Blend) at the calibrated
   level, interpolated while Split moves and crossfaded between structures in the split path; re-fit on cab, Drive /
   Grunt / Attack > 3 dB and calibration changes; stored in the session and restored verbatim; Phase chip; manual
-  Polarity, Rotate and Fine delay; the 2nd-order allpass's Q smoothed (uncommitted).
+  Polarity, Rotate and Fine delay; the 2nd-order allpass's Q smoothed (9070d28).
 - 2026-10-30 — Auto phase-match review fixes: Phase rotate never changes band at 180° (no dropout); a session's
   stored fit is tied to the capture's and high-band cab's SHA-256 and the settings it was fitted at; switching to
   Manual seeds from the auto value from the knob, the Auto toggles and automation; a grid timeout plays the polarity +
-  delay fallback and says so; tests for the allpass part of the correction (uncommitted).
+  delay fallback and says so; tests for the allpass part of the correction (9070d28).
 - 2026-10-30 — Manual seed latch fixes: seeds snap to the Rotate / Fine delay step, so a parameter that already holds
   the seed is never re-written (no stream of gesture-less host edits); a Rotate or Fine delay value automated in the
   same block as its Auto flag turning off (or set just before Auto on the message thread) plays as set instead of
-  being overwritten by the seed (uncommitted).
+  being overwritten by the seed (9070d28).
