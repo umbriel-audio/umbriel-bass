@@ -2,7 +2,7 @@
 id: envelope-filter
 name: Envelope filter
 status: building
-since: 2026-10-30 (uncommitted)
+since: 2026-10-30
 last-verified: 2026-10-30
 ---
 
@@ -111,7 +111,7 @@ pending. Peter's gate: Funk and Growl must do the job on two basses (active and 
 
 ## Changelog
 
-- 2026-10-30 — Envelope filter DSP block, Sounds and tests; not wired into the plugin yet (uncommitted).
+- 2026-10-30 — Envelope filter DSP block, Sounds and tests; not wired into the plugin yet (076ba0b).
 - 2026-10-30 — Review fixes: Saturation moved to a pre-shaper so it works across its range at Resonance 7. Makeup now
   accounts for the loop's feedback. Saturation range, LN-relative makeup and audioDb tests added; aliasing also
-  checked at Resonance 10. Threading contract written down; atomic meters (uncommitted).
+  checked at Resonance 10. Threading contract written down; atomic meters (076ba0b).

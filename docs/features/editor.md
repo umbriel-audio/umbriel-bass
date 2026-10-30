@@ -168,6 +168,6 @@ n/a (no change to the sound; every control drives the same parameters as before)
 - 2026-10-30 — Resizable editor (fixed aspect, 75-200 %), accessibility (names, values with units, signal-order Tab,
   keyboard knobs/toggles/choices, focus ring), 500x open/close test, EQ order fix, theme and size in ui-settings.xml,
   slot card states (changed/missing/failed with Locate..., Reconnect, Use this file), embed toggle in Settings,
-  next-batch controls bound by ID (uncommitted).
+  next-batch controls bound by ID (076ba0b).
 - 2026-10-30 — Review fixes: no false "not the session's file" note when a pre-hash session is relinked; the note
-  clears whenever the slot changes (restore, Reconnect, rig); editors merge their UI settings per field (uncommitted).
+  clears whenever the slot changes (restore, Reconnect, rig); editors merge their UI settings per field (076ba0b).

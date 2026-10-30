@@ -85,7 +85,7 @@ n/a
 - 2026-10-23 — full default chain under an every-parameter-every-block automation fuzz with zero allocations; NaN guard
   quarantines a poisoned capture on the audio thread and resets it on the message thread (`c396a23`).
 - 2026-10-30 — nightly soak (1 h of audio with automation, swaps, editor and state cycles), lifecycle (1000x / 500x)
-  and perf (C1, L5) with self-tests, plus a sanitizer soak on Linux (uncommitted).
+  and perf (C1, L5) with self-tests, plus a sanitizer soak on Linux (076ba0b).
 - 2026-10-30 — soak review fixes: self-tests judge with the nightly's tolerances; short runs scale event intervals so
   state restores and the memory verdict always happen; steady-dropout and burst glitch verdicts beside the rate
-  (uncommitted).
+  (076ba0b).

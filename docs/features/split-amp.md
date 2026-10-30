@@ -237,7 +237,7 @@ lock on (is each mode the same loudness by ear?), the Blend law in both modes, a
   split dip at Split measured and recorded as a known limit (96601fb).
 - 2026-10-30 — Modes (Split / Blend / Amp / DI) on the always-running split path with 40 ms crossfades, Blend
   law, Clean LPF / Amp HPF, Level lock, DI -> Split on the first capture, pre-Mode session migration; the DI <-> split
-  dip at Split fixed by phase-matching the DI to the crossover (uncommitted).
+  dip at Split fixed by phase-matching the DI to the crossover (076ba0b).
 - 2026-10-30 — Review fixes: LR2 feeds the capture its inverted high band, so no mode change dips at LR2; Level lock
   keeps the gains in play through capture loads and Quality switches and renders the cab; the Slope-change dip
-  bounded and documented; the True DI test compares against the raw chain again (uncommitted).
+  bounded and documented; the True DI test compares against the raw chain again (076ba0b).

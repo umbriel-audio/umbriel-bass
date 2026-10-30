@@ -56,4 +56,4 @@ pending
 - 2026-10-23 — Gate and tuner wired into the plugin (pre-compression taps, gate applied after the cab), with
   Tuner Mute, Reference A4 and a tuner readout (`c396a23`).
 - 2026-10-30 — Tuner Mute is saved with the session like Mute (maintainer ruling; hosts and CLAP state checks need
-  exact recall) (uncommitted).
+  exact recall) (076ba0b).

@@ -103,6 +103,6 @@ n/a (non-tonal feature)
 - 2026-10-29 — Device memory with a missing-device notice, autosave with crash recovery, Safe DI and Tuner Mute in
   the title bar; the running marker is cleared only after the exit teardown and settings save (96601fb).
 - 2026-10-30 — Input picker (saved with the device setup) and "no signal on this input" hint; True DI button in the
-  title bar (uncommitted).
+  title bar (076ba0b).
 - 2026-10-30 — Title-bar layout fix: the input picker and no-signal hint no longer overlap the centred window
-  title; the title is drawn in the space the controls leave (uncommitted).
+  title; the title is drawn in the space the controls leave (076ba0b).

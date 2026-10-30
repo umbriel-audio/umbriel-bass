@@ -127,4 +127,4 @@ n/a
 - 2026-10-29 — review fixes: a Full/Lite switch re-checks the file before keeping the reference; references are
   installed with their model (no save sees one without the other); TONE3000 marker files; unknown sources kept;
   non-ASCII store paths on Linux/macOS (96601fb).
-- 2026-10-30 — Tuner Mute restores as saved; the editor gained Locate… notes and Reconnect (uncommitted).
+- 2026-10-30 — Tuner Mute restores as saved; the editor gained Locate… notes and Reconnect (076ba0b).
