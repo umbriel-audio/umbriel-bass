@@ -385,3 +385,54 @@ target_sources(UmbrielBass PRIVATE Source/state/ModelStore.cpp)
 target_sources(UmbrielBassTests PRIVATE Source/state/ModelStore.cpp Tests/ModelStoreTests.cpp)
 # ---- Split amp and True DI (N11): two-band topology in the engine, True DI ------------------------------------
 target_sources(UmbrielBassTests PRIVATE Tests/SplitTests.cpp)
+# ---- Envelope filter block (N33): header-only in Source/dsp/EnvelopeFilter.h, not wired into the engine yet ---------
+target_sources(UmbrielBassTests PRIVATE Tests/EnvelopeFilterTests.cpp)
+# ---- Soak, lifecycle and perf (N30): nightly only, never part of the gates -------------------------------------
+# UmbrielBassSoak drives the real processor and editor like UmbrielBassTests does, so it compiles the same product
+# sources. It's EXCLUDE_FROM_ALL: a plain build (and so ./build.ps1 -Gates) never builds it; ./build.ps1 -Soak and
+# .github/workflows/nightly.yml build it by name. Its sources, definitions, include paths and libraries are copied
+# from UmbrielBassTests at the end of configuration (cmake_language(DEFER)), minus the test files, so sources other
+# blocks add to the test target later in this file are picked up whatever the block order.
+juce_add_console_app(UmbrielBassSoak PRODUCT_NAME "UmbrielBassSoak")
+set_target_properties(UmbrielBassSoak PROPERTIES EXCLUDE_FROM_ALL TRUE)
+target_sources(UmbrielBassSoak PRIVATE
+    Tests/SoakHarness.cpp Tests/SoakProcessMemory.cpp Tests/SoakTests.cpp Tests/PerfTests.cpp)
+# The harness pumps the message loop itself (MessageManager::runDispatchLoopUntil) while the audio thread runs.
+target_compile_definitions(UmbrielBassSoak PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1)
+function(umbriel_mirror_tests_into_soak)
+    get_target_property(test_sources UmbrielBassTests SOURCES)
+    foreach(source IN LISTS test_sources)
+        # Product sources and the allocation tracker; not the test files (UmbrielBassTests.cpp has its own main()).
+        # Nor the test target's generated objects (its version resource).
+        if(source MATCHES "UmbrielBassTests")
+            continue()
+        endif()
+        if(source MATCHES "(^|/)Tests/" AND NOT source MATCHES "(^|/)Tests/AllocationTracker[.]cpp$")
+            continue()
+        endif()
+        target_sources(UmbrielBassSoak PRIVATE "${source}")
+    endforeach()
+    foreach(property COMPILE_DEFINITIONS INCLUDE_DIRECTORIES COMPILE_OPTIONS)
+        get_target_property(values UmbrielBassTests ${property})
+        if(values)
+            set_property(TARGET UmbrielBassSoak APPEND PROPERTY ${property} ${values})
+        endif()
+    endforeach()
+    get_target_property(libraries UmbrielBassTests LINK_LIBRARIES)
+    # Not the test target's own helper libraries (JUCE's UmbrielBassTests_rc_lib version resource: one per exe).
+    list(FILTER libraries EXCLUDE REGEX "UmbrielBassTests")
+    if(libraries)
+        target_link_libraries(UmbrielBassSoak PRIVATE ${libraries})
+    endif()
+endfunction()
+cmake_language(DEFER CALL umbriel_mirror_tests_into_soak)
+# ---- Editor polish + standalone follow-ups (N20): UI settings file, input picker and no-signal hint -----------
+# UiSettings keeps theme and editor size outside sessions. The input picker and the silence watcher are plain classes
+# that the standalone window uses and the tests drive headlessly.
+target_sources(UmbrielBass PRIVATE Source/ui/UiSettings.cpp)
+target_sources(UmbrielBass_Standalone PRIVATE Source/standalone/InputPicker.cpp)
+target_sources(UmbrielBassTests PRIVATE Source/ui/UiSettings.cpp Source/standalone/InputPicker.cpp
+    Tests/AccessibilityTests.cpp)
+# ---- Modes and Level lock (N11b): Split / Blend / Amp / DI on the always-running split path, Level lock -------
+target_sources(UmbrielBass PRIVATE Source/engine/LevelLock.cpp)
+target_sources(UmbrielBassTests PRIVATE Source/engine/LevelLock.cpp Tests/ModeTests.cpp)

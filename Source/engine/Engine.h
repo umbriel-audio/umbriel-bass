@@ -27,17 +27,22 @@ namespace engine
 // was trained at another rate and so resamples itself (NamModel's inner resampler). IRs run at the engine rate.
 // Every chain block below is zero-latency, so no parameter changes the latency either.
 //
-// The signal path (15 §2; modes come with N11b):
+// The signal path (15 §2, §3):
 //   host in -> [boundary down/up] -> input trim -> calibration gain -> Sub HPF -> DC block
 //           -> taps (tuner FIFO, gate detector; both pre-compression)
-//           -> Comp (Pre) -> DI path (no capture)  or  SPLIT (a capture in the amp slot; SplitPath.h):
-//                 CLEAN: LR low-pass -> Low Glue -> Align (matched to the capture's delay) -> Clean level
-//                 AMP:   LR high-pass -> Grunt/Attack -> Drive -> amp slot (capture) -> [cab: High band]
-//                        -> Fizz LPF -> Drive compensation -> Amp level
+//           -> Comp (Pre) -> SPLIT PATH (SplitPath.h; every path always runs, the mode sets their weights):
+//                 DI:    full range through the crossover's allpass (phase-matched to the band sum)
+//                 CLEAN: LR low-pass (Split) or full range (+ Clean LPF in Blend) -> Low Glue -> Align -> Clean level
+//                 AMP:   LR high-pass (Split) or full range (+ Amp HPF in Blend) -> Grunt/Attack -> Drive
+//                        -> amp slot (capture) -> [cab: High band] -> Fizz LPF -> Drive compensation -> Amp level
 //           -> sum -> [cab slot: DI path, or Whole rig] -> gate gain -> Bass EQ -> limiter (-1 dBFS) -> NaN guard
 //           -> output gain -> mute -> [boundary back] -> out
-// Loading or clearing a capture crossfades DI <-> split (20 ms; the slot crossfades the capture itself over 30 ms).
-// With no capture the split path runs (warm) but isn't heard: the output is exactly the DI path.
+// Modes (15 §3): Split (both bands), Blend (both full range, linear mix), Amp (amp path alone), DI (the DI path alone;
+// the capture keeps running). A mode change crossfades for 40 ms; Level lock's makeup gains (LevelLockGains, computed
+// off the audio thread and handed over lock-free) ride on the same weights. With no capture, or in Safe DI, any mode
+// plays as DI at unity gain (the stored mode is kept). Loading or clearing a capture crossfades DI <-> the mode (20 ms;
+// the slot crossfades the capture itself over 30 ms). With no capture the output is the DI path: flat magnitude, with
+// the crossover allpass's phase (that phase match is what keeps every crossfade from cancelling at Split).
 // Safe DI crossfades to the DI path (no capture) and bypasses Comp, keeping everything else.
 // True DI crossfades (20 ms) to the signal right after the DC block, bypassing Comp, split, capture, cab, gate and
 // EQ; the limiter, NaN guard, output gain and mute stay. It wins over Safe DI. Its dry path is delayed by the
@@ -124,7 +129,7 @@ public:
         std::atomic<bool> gateOpen { true };
     };
 
-    Engine() = default;
+    Engine() { setLevelLockGains({}); }
     ~Engine();
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
@@ -163,6 +168,11 @@ public:
     // NaN/Inf guard trips since construction, plus the hidden-path resets (True DI fully on) that quarantined a model
     // (any thread). The editor flags any increase.
     int getNanTripCount() const { return nanGuard.getTripCount() + hiddenQuarantines.load(std::memory_order_relaxed); }
+
+    // Level lock's makeup gains (any thread; each value is its own atomic, so a reader mid-update sees a mix of old and
+    // new values for one block at worst, which the weight ramps smooth). The audio thread reads them once per block.
+    void setLevelLockGains(const LevelLockGains& gains) noexcept;
+    LevelLockGains getLevelLockGains() const noexcept;
 
 private:
     // What the NaN guard resets on a trip (it calls reset() on what it is given).
@@ -203,6 +213,12 @@ private:
     bool limiterEnabled = true, bypassInputFilters = false, compActive = false, safeDi = false,
          captureFullRange = false;
     std::vector<float> dry, trueDry, cleanBypass, gateGains;
+    // Modes (N11b): the split settings of this block and what decided the last mix (a change of capture presence or
+    // Safe DI ramps over safeDiFadeSeconds, any other change over SplitPath::modeFadeSeconds).
+    SplitParameters splitSettings;
+    bool lastCapturePresent = false, lastSafeDi = false;
+    std::array<std::atomic<float>, 2 * LevelLockGains::points + 2> levelLockGains;
+    ModeMix mixFor(bool capturePresent) const noexcept;
     Meters meters;
 
     RealtimeResampler boundary;

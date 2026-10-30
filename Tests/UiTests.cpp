@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Native UI foundation (N18): the real editor on the real processor, created headless (and briefly on screen for the
-// timer lifecycle): open/close cycling, every main-panel control bound to the parameter its ID names, placeholders
-// for absent IDs, the generated Dev panel's completeness, the theme switch, the missing-file "Locate..." path.
+// timer lifecycle): open/close cycling (500x), every main-panel control bound to the parameter its ID names, placeholders
+// for absent IDs, the generated Dev panel's completeness, the theme switch, the missing-file "Locate..." path. N20: the
+// slot card's states (changed, missing, located), the EQ order, the UI settings file (round trip, damage, atomic write)
+// and its use for theme and size, resizing at a fixed aspect ratio, and the "embed my capture files" setting.
 
 #include <map>
 
@@ -11,6 +13,7 @@
 
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
+#include "ui/UiSettings.h"
 
 namespace
 {
@@ -48,6 +51,15 @@ public:
         addParameter(splitFreq = new juce::AudioParameterFloat(juce::ParameterID { "splitFreq", 3 }, "Split",
                                                                juce::NormalisableRange<float>(50.0f, 1000.0f), 150.0f));
         addParameter(trueDi = new juce::AudioParameterBool(juce::ParameterID { "trueDi", 3 }, "True DI", false));
+        addParameter(mode = new juce::AudioParameterChoice(juce::ParameterID { "mode", 4 }, "Mode",
+                                                           juce::StringArray { "Full", "Split" }, 1));
+        addParameter(blend = new juce::AudioParameterFloat(juce::ParameterID { "blend", 4 }, "Blend",
+                                                           juce::NormalisableRange<float>(0.0f, 100.0f), 50.0f));
+        addParameter(levelLock = new juce::AudioParameterBool(juce::ParameterID { "levelLock", 4 }, "Level Lock", true));
+        addParameter(cleanLpf = new juce::AudioParameterFloat(juce::ParameterID { "cleanLpf", 4 }, "Clean LPF",
+                                                              juce::NormalisableRange<float>(1000.0f, 20000.0f), 20000.0f));
+        addParameter(ampHpf = new juce::AudioParameterFloat(juce::ParameterID { "ampHpf", 4 }, "Amp HPF",
+                                                            juce::NormalisableRange<float>(20.0f, 500.0f), 20.0f));
     }
     const juce::String getName() const override { return "Future"; }
     void prepareToPlay(double, int) override {}
@@ -68,6 +80,28 @@ public:
 
     juce::AudioParameterFloat* splitFreq = nullptr;
     juce::AudioParameterBool* trueDi = nullptr;
+    juce::AudioParameterChoice* mode = nullptr;
+    juce::AudioParameterFloat* blend = nullptr;
+    juce::AudioParameterBool* levelLock = nullptr;
+    juce::AudioParameterFloat* cleanLpf = nullptr;
+    juce::AudioParameterFloat* ampHpf = nullptr;
+
+    juce::RangedAudioParameter* find(const juce::String& id) const
+    {
+        for (auto* parameter : getParameters())
+            if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(parameter); ranged != nullptr && ranged->getParameterID() == id)
+                return ranged;
+        return nullptr;
+    }
+};
+
+// A scratch folder per run for the UI settings file (never the player's real app data).
+struct ScratchDir
+{
+    juce::File dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                         .getChildFile("umbriel-ui-test-" + juce::Uuid().toString());
+    ScratchDir() { dir.createDirectory(); }
+    ~ScratchDir() { dir.deleteRecursively(); }
 };
 
 class UiTests : public juce::UnitTest
@@ -77,6 +111,8 @@ public:
 
     void runTest() override
     {
+        ScratchDir settingsDir;
+        umbriel::ui::UiSettings::setDefaultDirectoryForTesting(settingsDir.dir);
         openCloseTests();
         timerLifecycleTests();
         bindingTests();
@@ -84,17 +120,25 @@ public:
         devPanelTests();
         themeTests();
         slotTests();
+        slotCardTests();
+        eqOrderTests();
+        settingsFileTests();
+        settingsPersistenceTests();
+        settingsMergeTests();
+        resizeTests();
+        embedToggleTests();
+        umbriel::ui::UiSettings::setDefaultDirectoryForTesting({});
     }
 
 private:
     void openCloseTests()
     {
-        beginTest("Editor opens and closes 100 times on the real processor without leaking listeners");
+        beginTest("Editor opens and closes 500 times on the real processor without leaking listeners");
         {
             UmbrielProcessor processor;
             const int desktopComponents = juce::Desktop::getInstance().getNumComponents();
             int opened = 0;
-            for (int i = 0; i < 100; ++i)
+            for (int i = 0; i < 500; ++i)
             {
                 auto editor = openEditor(processor);
                 expect(editor != nullptr, "createEditor must return an UmbrielEditor");
@@ -103,18 +147,20 @@ private:
                 ++opened;
                 expect(processor.getActiveEditor() == editor.get());
                 editor->refreshNow();
-                if (i % 10 == 0)
+                if (i % 50 == 0)
                 {
                     editor->setDevPanelShown(true);
                     editor->refreshNow();
                     editor->setDevPanelShown(false);
                 }
                 if (i % 25 == 0)
+                    editor->setSizeConstrained(editor->getWidth() + (i % 2 == 0 ? 120 : -120), editor->getHeight());
+                if (i % 25 == 0)
                     editor->getMainPanel().toggleDrawer(i % editor->getMainPanel().getNumDrawers());
                 closeEditor(processor, editor);
                 expect(processor.getActiveEditor() == nullptr);
             }
-            expectEquals(opened, 100);
+            expectEquals(opened, 500);
             expectEquals(juce::Desktop::getInstance().getNumComponents(), desktopComponents);
 
             // Attachments that outlived their editor would be called here (a crash, or an ASan report on CI).
@@ -246,7 +292,7 @@ private:
             namespace ids = umbriel::ui::ids;
             for (const auto* id : { ids::splitFreq, ids::splitSlope, ids::splitOverlap, ids::cleanLevel, ids::ampLevel,
                                     ids::lowGlue, ids::drive, ids::grunt, ids::attack, ids::cabPlacement, ids::fizzAuto,
-                                    ids::fizzFreq, ids::trueDi, ids::mode, ids::blend })
+                                    ids::fizzFreq, ids::trueDi, ids::mode, ids::blend, ids::levelLock, ids::cleanLpf, ids::ampHpf })
                 expect(seen.contains(id), juce::String(id) + " (parameter contract) has no main-panel control");
             closeEditor(processor, editor);
         }
@@ -270,15 +316,15 @@ private:
             // A later build with splitFreq and trueDi: the same panel code binds them.
             umbriel::ui::UiModel with(processor, [&](const juce::String& id) -> juce::RangedAudioParameter*
                                       {
-                                          if (id == "splitFreq")
-                                              return future.splitFreq;
-                                          if (id == "trueDi")
-                                              return future.trueDi;
+                                          if (auto* parameter = future.find(id))
+                                              return parameter;
                                           return processor.parameters.getParameter(id);
                                       });
             umbriel::ui::MainPanel after(with);
             for (auto [id, parameter] : { std::pair<const char*, juce::RangedAudioParameter*> { "splitFreq", future.splitFreq },
-                                          { "trueDi", future.trueDi } })
+                                          { "trueDi", future.trueDi }, { "mode", future.mode }, { "blend", future.blend },
+                                          { "levelLock", future.levelLock }, { "cleanLpf", future.cleanLpf },
+                                          { "ampHpf", future.ampHpf } })
             {
                 auto* control = after.findControl(id);
                 expect(control != nullptr, juce::String(id) + " has no control");
@@ -298,6 +344,15 @@ private:
             expect(split != nullptr);
             if (split != nullptr)
                 expect(split->isEnabled() == (pid::find("splitFreq") != nullptr), "splitFreq is live exactly when the registry has it");
+            for (const auto* id : { "mode", "blend", "levelLock", "cleanLpf", "ampHpf" })
+            {
+                auto* control = today.findControl(id);
+                expect(control != nullptr, juce::String(id) + " has no main-panel control");
+                if (control != nullptr)
+                    expect(control->isBound() == (processor.parameters.getParameter(id) != nullptr)
+                               && control->isEnabled() == control->isBound(),
+                           juce::String(id) + ": a disabled placeholder until the parameter exists, bound once it does");
+            }
         }
     }
 
@@ -422,6 +477,417 @@ private:
         }
     }
 
+
+    static std::unique_ptr<UmbrielProcessor> preparedProcessor(const juce::File& storeRoot)
+    {
+        auto processor = std::make_unique<UmbrielProcessor>();
+        processor->getModelStore().setRoot(storeRoot);
+        processor->setRateAndBufferSizeDetails(48000.0, 512);
+        processor->prepareToPlay(48000.0, 512);
+        return processor;
+    }
+
+    void slotCardTests()
+    {
+        using State = umbriel::ui::UiModel::SlotState;
+        using umbriel::state::SlotStatus;
+        ScratchDir scratch;
+        const auto ampFile = scratch.dir.getChildFile("files").getChildFile("Amp.nam");
+        ampFile.getParentDirectory().createDirectory();
+        const auto original = exampleModels.getChildFile("A2.nam");
+        const auto other = exampleModels.getChildFile("wavenet.nam");
+        expect(original.copyFileTo(ampFile), "precondition: copy the capture");
+
+        juce::MemoryBlock blob;
+        {
+            auto first = preparedProcessor(scratch.dir.getChildFile("store-a"));
+            expectEquals(first->loadFile(Slot::model, ampFile), juce::String(), "precondition: the capture loads");
+            first->getStateInformation(blob);
+        }
+
+        beginTest("Slot card: a changed file shows the Changed badge and \"Use this file\" accepts it");
+        {
+            expect(other.copyFileTo(ampFile), "precondition: replace the file at the saved path");
+            auto processor = preparedProcessor(scratch.dir.getChildFile("store-b"));
+            processor->setStateInformation(blob.getData(), (int) blob.getSize());
+            expect(processor->getSlotStatus(Slot::model).status == SlotStatus::changed, "precondition: changed");
+            auto editor = openEditor(*processor);
+            expect(editor != nullptr);
+            if (editor == nullptr)
+                return;
+            auto& card = editor->getMainPanel().getSlotView(Slot::model);
+            expect(card.getState() == State::changed && card.isChangedBadgeShown(), "the Changed badge shows");
+            expect(card.getActionButton().isVisible(), "the contextual button shows");
+            expectEquals(card.getActionButton().getButtonText(), juce::String("Use this file"));
+            expectEquals(card.getLoadButton().getButtonText(), juce::String("Locate..."));
+            expect(card.getDetailLabel().getText().contains("changed since the session was saved"),
+                   card.getDetailLabel().getText());
+
+            editor->getMainPanel().runSlotAction(Slot::model);
+            expect(processor->getSlotStatus(Slot::model).status == SlotStatus::loaded, "Use this file relinks it");
+            expect(card.getState() == State::loaded && !card.isChangedBadgeShown(), "the badge goes away");
+            expect(!card.getActionButton().isVisible());
+            expectEquals(card.getLoadButton().getButtonText(), juce::String("Load..."));
+            closeEditor(*processor, editor);
+        }
+
+        beginTest("Slot card: Locate... says when the chosen file isn't the one the session saved");
+        {
+            auto processor = preparedProcessor(scratch.dir.getChildFile("store-c"));
+            processor->setStateInformation(blob.getData(), (int) blob.getSize()); // still changed: Amp.nam is other
+            umbriel::ui::UiModel model(*processor);
+            expect(model.getSlotInfo(Slot::model).state == State::changed, "precondition: changed");
+
+            const auto copyOfOriginal = scratch.dir.getChildFile("elsewhere").getChildFile("A2 copy.nam");
+            copyOfOriginal.getParentDirectory().createDirectory();
+            expect(original.copyFileTo(copyOfOriginal));
+            expectEquals(model.relink(Slot::model, copyOfOriginal), juce::String());
+            auto info = model.getSlotInfo(Slot::model);
+            expect(info.state == State::loaded && info.note.isEmpty(), "the session's own file: no note");
+
+            expectEquals(model.relink(Slot::model, other), juce::String());
+            info = model.getSlotInfo(Slot::model);
+            expect(info.state == State::loaded, "a different file still plays");
+            expect(info.note.contains("isn't the file the session was saved with"), "note: " + info.note);
+
+            umbriel::ui::MainPanel panel(model);
+            expect(panel.getSlotView(Slot::model).getDetailLabel().getText() == info.note,
+                   "the card shows the note");
+            expectEquals(model.loadFile(Slot::model, other), juce::String());
+            expect(model.getSlotInfo(Slot::model).note.isEmpty(), "loading a file clears the note");
+        }
+
+        beginTest("Slot card: Locate... on a session saved before hashes shows no mismatch note");
+        {
+            // Schema 0 saved only the path, so nothing can say whether the located file is the original.
+            const auto oldPath = scratch.dir.getChildFile("files").getChildFile("Old Amp.nam");
+            juce::XmlElement xml("UmbrielBass");
+            xml.setAttribute("modelPath", oldPath.getFullPathName());
+            xml.createNewChildElement("PARAM")->setAttribute("id", umbriel::params::input); // states always had one
+            juce::MemoryBlock oldBlob;
+            juce::AudioProcessor::copyXmlToBinary(xml, oldBlob);
+            auto processor = preparedProcessor(scratch.dir.getChildFile("store-old"));
+            processor->setStateInformation(oldBlob.getData(), (int) oldBlob.getSize());
+            umbriel::ui::UiModel model(*processor);
+            expect(model.getSlotInfo(Slot::model).state == State::missing, "precondition: missing");
+            expect(processor->getSlotReference(Slot::model).reference.sha256.isEmpty(), "precondition: no hash");
+
+            const auto located = scratch.dir.getChildFile("elsewhere").getChildFile("Old Amp.nam");
+            located.getParentDirectory().createDirectory();
+            expect(original.copyFileTo(located));
+            expectEquals(model.relink(Slot::model, located), juce::String());
+            const auto info = model.getSlotInfo(Slot::model);
+            expect(info.state == State::loaded, "the located file plays");
+            expect(info.note.isEmpty(), "no hash to compare: no mismatch note, got: " + info.note);
+        }
+
+        beginTest("Slot card: the Locate... note goes away when a restore or Reconnect changes the slot");
+        {
+            auto processor = preparedProcessor(scratch.dir.getChildFile("store-e"));
+            processor->setStateInformation(blob.getData(), (int) blob.getSize()); // changed: Amp.nam is other
+            umbriel::ui::UiModel model(*processor);
+            umbriel::ui::MainPanel panel(model);
+            expect(model.getSlotInfo(Slot::model).state == State::changed, "precondition: changed");
+            expectEquals(model.relink(Slot::model, other), juce::String());
+            expect(model.getSlotInfo(Slot::model).note.isNotEmpty(), "precondition: the mismatch note shows");
+
+            // A host restore behind the editor's back (not through UiModel).
+            processor->setStateInformation(blob.getData(), (int) blob.getSize());
+            const auto info = model.getSlotInfo(Slot::model);
+            expect(info.state == State::changed, "precondition: the restore applied");
+            expect(info.note.isEmpty(), "a restore drops the note, got: " + info.note);
+            panel.refresh(true);
+            const auto shown = panel.getSlotView(Slot::model).getDetailLabel().getText();
+            expect(shown == info.detail, "the card shows the status line again, got: " + shown);
+
+            expectEquals(model.relink(Slot::model, other), juce::String());
+            expect(model.getSlotInfo(Slot::model).note.isNotEmpty(), "precondition: the note is back");
+            model.reconnect(Slot::model);
+            expect(model.getSlotInfo(Slot::model).note.isEmpty(), "Reconnect drops the note");
+        }
+
+        beginTest("Slot card: a missing file offers Reconnect, which finds it once it's back");
+        {
+            expect(ampFile.deleteFile(), "precondition: the session's file goes away");
+            auto processor = preparedProcessor(scratch.dir.getChildFile("store-d"));
+            processor->setStateInformation(blob.getData(), (int) blob.getSize());
+            expect(processor->getSlotStatus(Slot::model).status == SlotStatus::missing, "precondition: missing");
+            auto editor = openEditor(*processor);
+            expect(editor != nullptr);
+            if (editor == nullptr)
+                return;
+            auto& card = editor->getMainPanel().getSlotView(Slot::model);
+            expect(card.getState() == State::missing);
+            expect(card.getActionButton().isVisible());
+            expectEquals(card.getActionButton().getButtonText(), juce::String("Reconnect"));
+            expectEquals(card.getLoadButton().getButtonText(), juce::String("Locate..."));
+            editor->getMainPanel().runSlotAction(Slot::model);
+            expect(card.getState() == State::missing, "still missing while the file is away");
+
+            expect(original.copyFileTo(ampFile), "the drive is back");
+            editor->getMainPanel().runSlotAction(Slot::model);
+            expect(processor->getSlotStatus(Slot::model).status == SlotStatus::loaded, "Reconnect resolves it");
+            expect(card.getState() == State::loaded && !card.getActionButton().isVisible());
+            closeEditor(*processor, editor);
+        }
+    }
+
+    void eqOrderTests()
+    {
+        beginTest("EQ controls read Bass, Low-mid, LM freq, High-mid, HM freq, Treble");
+        UmbrielProcessor processor;
+        auto editor = openEditor(processor);
+        expect(editor != nullptr);
+        if (editor == nullptr)
+            return;
+        namespace pid = umbriel::params;
+        const juce::StringArray expected { pid::eqBass, pid::eqLowMid, pid::eqLowMidFreq,
+                                           pid::eqHighMid, pid::eqHighMidFreq, pid::eqTreble };
+        auto& panel = editor->getMainPanel();
+        std::vector<std::pair<juce::Point<int>, juce::String>> placed;
+        for (const auto& id : expected)
+            if (auto* control = panel.findControl(id))
+                placed.push_back({ panel.getLocalArea(control, control->getLocalBounds()).getPosition(), id });
+        expectEquals((int) placed.size(), expected.size(), "precondition: every EQ control exists");
+        std::stable_sort(placed.begin(), placed.end(), [](const auto& a, const auto& b)
+                         { return std::make_pair(a.first.y, a.first.x) < std::make_pair(b.first.y, b.first.x); });
+        juce::StringArray readingOrder;
+        for (const auto& [position, id] : placed)
+            readingOrder.add(id);
+        expectEquals(readingOrder.joinIntoString(", "), expected.joinIntoString(", "));
+        closeEditor(processor, editor);
+    }
+
+    void settingsFileTests()
+    {
+        using umbriel::ui::ThemeVariant;
+        using umbriel::ui::UiSettings;
+        using umbriel::ui::UiSettingsData;
+
+        beginTest("UI settings file: round trip");
+        {
+            ScratchDir scratch;
+            UiSettings settings(scratch.dir.getChildFile("nested"));
+            expect(settings.load() == UiSettingsData {}, "no file reads as defaults");
+            const UiSettingsData data { ThemeVariant::dark, 1452 };
+            expect(settings.save(data), "save");
+            expect(settings.getFile().existsAsFile());
+            const auto back = settings.load();
+            expect(back.theme == ThemeVariant::dark, "theme survives");
+            expectEquals(back.editorWidth, 1452, "width survives");
+            expectEquals(settings.getFile().getFileName(), juce::String("ui-settings.xml"));
+            expect(UiSettings::defaultDirectory() != juce::File(), "precondition");
+        }
+
+        beginTest("UI settings file: damaged or foreign files read as defaults");
+        {
+            ScratchDir scratch;
+            UiSettings settings(scratch.dir);
+            for (const auto* text : { "", "not xml at all", "<UMBRIEL_UI_SETTINGS theme=\"dark\" editorWidth=",
+                                      "<OTHER theme=\"dark\" editorWidth=\"1400\"/>",
+                                      "<UMBRIEL_UI_SETTINGS theme=\"purple\" editorWidth=\"-5\"/>",
+                                      "<UMBRIEL_UI_SETTINGS editorWidth=\"999999999\"/>" })
+            {
+                expect(settings.getFile().replaceWithText(text));
+                const auto data = settings.load();
+                expect(data.theme == ThemeVariant::light && data.editorWidth == 0,
+                       juce::String("defaults for: ") + text);
+            }
+            expect(settings.save({ ThemeVariant::dark, 1300 }), "a damaged file is simply replaced");
+            expect(settings.load().theme == ThemeVariant::dark);
+        }
+
+        beginTest("UI settings file: a failed write leaves the old file intact and no stray files");
+        {
+            ScratchDir scratch;
+            UiSettings settings(scratch.dir);
+            expect(settings.save({ ThemeVariant::dark, 1300 }));
+            juce::MemoryBlock before;
+            expect(settings.getFile().loadFileAsData(before));
+
+            settings.simulateFailedReplaceForTesting(true);
+            expect(!settings.save({ ThemeVariant::light, 900 }), "the simulated failure is reported");
+            juce::MemoryBlock after;
+            expect(settings.getFile().loadFileAsData(after));
+            expect(after == before, "the settings file is byte-for-byte unchanged");
+            juce::Array<juce::File> leftovers;
+            scratch.dir.findChildFiles(leftovers, juce::File::findFilesAndDirectories, false, "*");
+            expectEquals(leftovers.size(), 1, "only the settings file is left (no temporary files)");
+
+            settings.simulateFailedReplaceForTesting(false);
+            expect(settings.save({ ThemeVariant::light, 900 }));
+            expectEquals(settings.load().editorWidth, 900);
+            juce::Array<juce::File> files;
+            scratch.dir.findChildFiles(files, juce::File::findFilesAndDirectories, false, "*");
+            expectEquals(files.size(), 1, "a successful save leaves only the settings file");
+        }
+    }
+
+    void settingsPersistenceTests()
+    {
+        using umbriel::ui::ThemeVariant;
+        beginTest("Theme and editor size persist in the UI settings file, per instance, and never touch the session");
+        UmbrielProcessor first, second;
+        juce::MemoryBlock stateBefore;
+        first.getStateInformation(stateBefore);
+
+        auto editor = openEditor(first);
+        expect(editor != nullptr);
+        if (editor == nullptr)
+            return;
+        editor->setThemeVariant(ThemeVariant::dark);
+        editor->setSizeConstrained(1000, 536);
+        const int firstWidth = editor->getWidth();
+        closeEditor(first, editor);
+
+        juce::MemoryBlock stateAfter;
+        first.getStateInformation(stateAfter);
+        expect(stateAfter == stateBefore, "theme and size must not change the session");
+
+        const auto saved = umbriel::ui::UiSettings(umbriel::ui::UiSettings::defaultDirectory()).load();
+        expect(saved.theme == ThemeVariant::dark, "the theme is in the settings file");
+        expectEquals(saved.editorWidth, firstWidth, "the size is in the settings file");
+
+        editor = openEditor(second);
+        expect(editor != nullptr);
+        if (editor == nullptr)
+            return;
+        expectEquals(editor->getWidth(), firstWidth, "a new instance opens at the last saved size");
+        expect(editor->getThemeVariant() == ThemeVariant::dark, "and in the saved theme");
+        editor->setSizeConstrained(1600, 857);
+        const int secondWidth = editor->getWidth();
+        expect(secondWidth != firstWidth, "precondition: a different size");
+        closeEditor(second, editor);
+
+        editor = openEditor(first);
+        expect(editor != nullptr);
+        if (editor == nullptr)
+            return;
+        expectEquals(editor->getWidth(), firstWidth, "an instance reopens at its own size");
+        editor->setThemeVariant(ThemeVariant::light);
+        closeEditor(first, editor);
+    }
+
+    void settingsMergeTests()
+    {
+        using umbriel::ui::ThemeVariant;
+        beginTest("UI settings: two open editors save only what each changed, never each other's changes");
+        {
+            const umbriel::ui::UiSettings file(umbriel::ui::UiSettings::defaultDirectory());
+            expect(file.save({ ThemeVariant::light, UmbrielEditor::baseWidth }), "precondition: a known file");
+            UmbrielProcessor a, b;
+            auto editorA = openEditor(a);
+            auto editorB = openEditor(b);
+            expect(editorA != nullptr && editorB != nullptr);
+            if (editorA == nullptr || editorB == nullptr)
+                return;
+            // Both at the saved size (a processor at a reused address could otherwise reopen at an old size).
+            editorA->setSizeConstrained(UmbrielEditor::baseWidth, UmbrielEditor::baseHeight);
+            editorB->setSizeConstrained(UmbrielEditor::baseWidth, UmbrielEditor::baseHeight);
+            expectEquals(editorB->getWidth(), (int) UmbrielEditor::baseWidth, "precondition: B at the saved size");
+
+            editorB->setThemeVariant(ThemeVariant::dark); // saved at once
+            expect(file.load().theme == ThemeVariant::dark, "precondition: B saved its theme");
+            editorA->setSizeConstrained(1000, 536);
+            const int widthA = editorA->getWidth();
+            expect(widthA != UmbrielEditor::baseWidth, "precondition: A has a new size");
+            closeEditor(a, editorA);
+            auto saved = file.load();
+            expect(saved.theme == ThemeVariant::dark, "closing A (which changed only its size) kept B's theme");
+            expectEquals(saved.editorWidth, widthA, "A's size is saved");
+
+            closeEditor(b, editorB);
+            saved = file.load();
+            expect(saved.theme == ThemeVariant::dark, "B's theme stays");
+            expectEquals(saved.editorWidth, widthA, "closing B (which changed only its theme) kept A's size");
+        }
+    }
+
+    void resizeTests()
+    {
+        beginTest("Resizing keeps the aspect ratio, the limits and every control inside the editor");
+        UmbrielProcessor processor;
+        auto editor = openEditor(processor);
+        expect(editor != nullptr);
+        if (editor == nullptr)
+            return;
+        const double aspect = (double) UmbrielEditor::baseWidth / UmbrielEditor::baseHeight;
+        const int minWidth = juce::roundToInt(UmbrielEditor::baseWidth * UmbrielEditor::minScale);
+        const int maxWidth = juce::roundToInt(UmbrielEditor::baseWidth * UmbrielEditor::maxScale);
+        for (auto [w, h] : { std::pair { 2000, 500 }, std::pair { 100, 100 }, std::pair { 5000, 5000 },
+                             std::pair { 1512, 810 }, std::pair { 1210, 648 }, std::pair { 908, 3000 } })
+        {
+            editor->setSizeConstrained(w, h);
+            const auto label = juce::String(w) + "x" + juce::String(h) + " -> " + juce::String(editor->getWidth()) + "x"
+                             + juce::String(editor->getHeight());
+            expectWithinAbsoluteError((double) editor->getWidth() / editor->getHeight(), aspect, 0.01, label + ": aspect");
+            expect(editor->getWidth() >= minWidth - 1 && editor->getWidth() <= maxWidth + 1, label + ": limits");
+            expectWithinAbsoluteError(editor->getUiScale(), (float) editor->getWidth() / UmbrielEditor::baseWidth,
+                                      0.01f, label + ": scale");
+
+            const auto bounds = editor->getLocalBounds().expanded(1);
+            int checked = 0;
+            for (auto* control : editor->getMainPanel().getControls())
+            {
+                if (!control->isShowing() && !control->getParentComponent()->isVisible())
+                    continue;
+                const auto area = editor->getLocalArea(control, control->getLocalBounds());
+                expect(bounds.contains(area), label + ": " + control->getParameterId() + " is outside the editor");
+                ++checked;
+            }
+            expectGreaterThan(checked, 20, "precondition: controls were checked");
+        }
+
+        // Text must be drawn as vectors at any scale: nothing in the editor caches itself as a bitmap.
+        std::function<int(juce::Component&)> cached = [&](juce::Component& c)
+        {
+            int n = c.getCachedComponentImage() != nullptr ? 1 : 0;
+            for (auto* child : c.getChildren())
+                n += cached(*child);
+            return n;
+        };
+        expectEquals(cached(*editor), 0, "no component is rendered through a cached bitmap");
+        closeEditor(processor, editor);
+    }
+
+    void embedToggleTests()
+    {
+        beginTest("Settings: \"Embed my capture files in sessions\" drives the processor's embedding flag");
+        UmbrielProcessor processor;
+        auto editor = openEditor(processor);
+        expect(editor != nullptr);
+        if (editor == nullptr)
+            return;
+        auto& header = editor->getHeader();
+        const auto findItem = [&header](int id, bool& ticked, juce::String& text)
+        {
+            auto menu = header.buildSettingsMenu();
+            for (juce::PopupMenu::MenuItemIterator it(menu); it.next();)
+                if (it.getItem().itemID == id)
+                {
+                    ticked = it.getItem().isTicked;
+                    text = it.getItem().text;
+                    return true;
+                }
+            return false;
+        };
+        bool ticked = true;
+        juce::String text;
+        expect(!processor.getEmbedModelsInSession(), "precondition: off by default");
+        expect(findItem(umbriel::ui::HeaderBar::embedModels, ticked, text), "the menu has the embed item");
+        expectEquals(text, juce::String("Embed my capture files in sessions"));
+        expect(!ticked, "unticked while off");
+        bool noteTicked = false;
+        juce::String note;
+        expect(findItem(99, noteTicked, note) && note.contains("TONE3000"), "the menu says TONE3000 files never embed");
+
+        header.handleSettingsChoice(umbriel::ui::HeaderBar::embedModels);
+        expect(processor.getEmbedModelsInSession(), "choosing it turns embedding on");
+        expect(findItem(umbriel::ui::HeaderBar::embedModels, ticked, text) && ticked, "ticked while on");
+        header.handleSettingsChoice(umbriel::ui::HeaderBar::embedModels);
+        expect(!processor.getEmbedModelsInSession(), "choosing it again turns it off");
+        closeEditor(processor, editor);
+    }
 };
 
 UiTests uiTests;

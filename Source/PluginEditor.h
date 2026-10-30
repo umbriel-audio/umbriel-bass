@@ -11,10 +11,15 @@
 #include "ui/MainPanel.h"
 #include "ui/ThemeLookAndFeel.h"
 #include "ui/UiModel.h"
+#include "ui/UiSettings.h"
 
 // The editor: header + the designed main panel, with the Dev panel (every parameter as a plain control) one click
 // away. Everything reaches the processor through ui::UiModel. One timer (30 Hz) drives the readouts and runs only
 // while the editor is showing.
+// The editor is resizable at a fixed aspect ratio: everything is laid out once at the base size and drawn through a
+// scale transform, which JUCE renders as vectors (text stays sharp at any size or display scale). The size and the
+// theme are remembered in the UI settings file (ui/UiSettings.h), never in the session, so they can't change the sound;
+// an instance reopens at the size it last had.
 class UmbrielEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -31,7 +36,17 @@ public:
     void setThemeVariant(umbriel::ui::ThemeVariant variant);
     umbriel::ui::ThemeVariant getThemeVariant() const noexcept { return lookAndFeel.getVariant(); }
 
-    // ---- For tests -----------------------------------------------------------------------------------------------
+    static constexpr int baseWidth = umbriel::ui::MainPanel::preferredWidth;
+    static constexpr int baseHeight = umbriel::ui::HeaderBar::height + umbriel::ui::MainPanel::preferredHeight;
+    static constexpr double minScale = 0.75, maxScale = 2.0;
+    // The scale the base layout is drawn at.
+    float getUiScale() const noexcept { return uiScale; }
+    // Resizes as a host or the corner handle does: through the constrainer (aspect ratio, min/max).
+    void setSizeConstrained(int width, int height);
+    const umbriel::ui::UiSettingsData& getUiSettings() const noexcept { return settingsData; }
+
+    // ---- For tests ---------------------------------------------------------------------------------------------
+    juce::Component& getContent() noexcept { return content; }
     umbriel::ui::HeaderBar& getHeader() noexcept { return header; }
     umbriel::ui::MainPanel& getMainPanel() noexcept { return mainPanel; }
     umbriel::ui::DevPanel* getDevPanel() noexcept { return devPanel.get(); }
@@ -63,6 +78,12 @@ private:
         UmbrielEditor& editor;
     };
 
+    void saveSettingsIfChanged();
+
+    umbriel::ui::UiSettings settings { umbriel::ui::UiSettings::defaultDirectory() };
+    umbriel::ui::UiSettingsData settingsData, savedSettings;
+    float uiScale = 1.0f;
+    juce::Component content; // header + panels at the base size, scaled to the editor
     umbriel::ui::UiModel model;
     umbriel::ui::ThemeLookAndFeel lookAndFeel;
     umbriel::ui::HeaderBar header;

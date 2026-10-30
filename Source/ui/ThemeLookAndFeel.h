@@ -21,6 +21,16 @@ public:
 
     void drawRotarySlider(juce::Graphics&, int x, int y, int width, int height, float sliderPos, float startAngle,
                           float endAngle, juce::Slider&) override;
+    // The same token focus ring on buttons, toggles and choice boxes as on knobs (keyboard focus only).
+    void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour& background, bool highlighted,
+                              bool down) override;
+    void drawToggleButton(juce::Graphics&, juce::ToggleButton&, bool highlighted, bool down) override;
+    void drawComboBox(juce::Graphics&, int width, int height, bool down, int buttonX, int buttonY, int buttonW,
+                      int buttonH, juce::ComboBox&) override;
+    void drawFocusRing(juce::Graphics&, juce::Rectangle<float> area, float corner = cornerRadius) const;
+    // Whether a control shows the focus ring (it has keyboard focus). A seam for tests, which can't count on the OS
+    // focusing a window on a headless machine.
+    virtual bool showsFocusRing(juce::Component& component) const { return component.hasKeyboardFocus(true); }
 
 private:
     ThemeVariant variant;

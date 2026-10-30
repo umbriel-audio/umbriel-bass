@@ -54,6 +54,9 @@ void HeroDisplay::paint(juce::Graphics& g)
 // ---- MainPanel -----------------------------------------------------------------------------------------------
 MainPanel::MainPanel(UiModel& m) : model(m), loader(m)
 {
+    inputMeter.setTitle("Input level");
+    outputMeter.setTitle("Output level");
+    grMeter.setTitle("Comp gain reduction");
     // Input: trim + meter, Calibrate (placeholder until calibration is wired in).
     inputModule.setColumns(2);
     add(inputModule, pid::input, "Trim");
@@ -131,6 +134,7 @@ MainPanel::MainPanel(UiModel& m) : model(m), loader(m)
             model.clear(slot);
             refresh(true);
         };
+        view.getActionButton().onClick = [this, slot] { runSlotAction(slot); };
     }
 
     // EQ: Bass, Low-mid + freq, High-mid + freq, Treble (and on/off).
@@ -138,9 +142,9 @@ MainPanel::MainPanel(UiModel& m) : model(m), loader(m)
     add(eqModule, pid::eqBass, "Bass");
     add(eqModule, pid::eqLowMid, "Low-mid");
     add(eqModule, pid::eqLowMidFreq, "LM freq");
-    add(eqModule, pid::eqTreble, "Treble");
     add(eqModule, pid::eqHighMid, "High-mid");
     add(eqModule, pid::eqHighMidFreq, "HM freq");
+    add(eqModule, pid::eqTreble, "Treble");
 
     // Advanced drawers, one open at a time.
     addDrawer(inputModule, "Advanced", "Input advanced", { { pid::subHpf, "Sub HPF", Shape::choice } });
@@ -163,7 +167,10 @@ MainPanel::MainPanel(UiModel& m) : model(m), loader(m)
                 { ids::attack, "Attack", Shape::knob },
                 { ids::cabPlacement, "Cab on", Shape::choice },
                 { ids::fizzAuto, "Fizz auto", Shape::toggle },
-                { ids::fizzFreq, "Fizz", Shape::knob } });
+                { ids::fizzFreq, "Fizz", Shape::knob },
+                { ids::levelLock, "Level lock", Shape::toggle },
+                { ids::cleanLpf, "Clean LPF", Shape::knob },
+                { ids::ampHpf, "Amp HPF", Shape::knob } });
     addDrawer(ampModule, "Advanced", "Amp advanced", { { pid::normalize, "Level match", Shape::toggle } });
     addDrawer(eqModule, "Advanced", "EQ advanced",
               { { pid::eqBassFreq, "Bass freq", Shape::choice },
@@ -186,8 +193,15 @@ MainPanel::MainPanel(UiModel& m) : model(m), loader(m)
         if (drawer->panel->getTitleText() == "Comp advanced")
             drawer->panel->addHeaderButton(styleDefaults);
 
-    for (auto* module : { &inputModule, &outputModule, &compModule, &splitModule, &ampModule, &eqModule })
+    // Tab order follows the signal: Input, Comp, Split, Amp, EQ, Output, then the open drawer.
+    int order = 0;
+    for (auto* module : { &inputModule, &compModule, &splitModule, &ampModule, &eqModule, &outputModule })
+    {
+        module->setExplicitFocusOrder(++order);
         addAndMakeVisible(*module);
+    }
+    for (auto& drawer : drawers)
+        drawer->panel->setExplicitFocusOrder(++order);
     addAndMakeVisible(hero);
 
     setSize(preferredWidth, preferredHeight);
@@ -195,6 +209,21 @@ MainPanel::MainPanel(UiModel& m) : model(m), loader(m)
 }
 
 MainPanel::~MainPanel() = default;
+
+void MainPanel::runSlotAction(UiModel::Slot slot)
+{
+    const auto state = model.getSlotInfo(slot).state;
+    if (state == UiModel::SlotState::changed)
+    {
+        if (const auto error = model.useChangedFile(slot); error.isNotEmpty())
+            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Couldn't use the file", error);
+    }
+    else if (state == UiModel::SlotState::missing || state == UiModel::SlotState::failed)
+    {
+        model.reconnect(slot);
+    }
+    refresh(true);
+}
 
 BoundControl& MainPanel::add(ModulePanel& module, const char* id, const juce::String& label, Shape placeholderShape)
 {

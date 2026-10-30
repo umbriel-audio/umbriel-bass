@@ -3,32 +3,73 @@
 
 #include "PluginEditor.h"
 
+#include <map>
+
 namespace
 {
-// The theme picked last in this process; new editors open with it. (Saving it per user comes with settings.)
-umbriel::ui::ThemeVariant lastTheme = umbriel::ui::ThemeVariant::light;
+// The width each processor's editor last had, so an instance reopens at its own size. Keyed by address: a later
+// processor at a reused address only inherits a window size, nothing that affects audio.
+std::map<const void*, int>& instanceWidths()
+{
+    static std::map<const void*, int> widths;
+    return widths;
+}
 } // namespace
 
 UmbrielEditor::UmbrielEditor(UmbrielProcessor& p)
-    : AudioProcessorEditor(p), model(p), lookAndFeel(lastTheme), header(model), mainPanel(model)
+    : AudioProcessorEditor(p),
+      settingsData(settings.load()),
+      savedSettings(settingsData),
+      model(p),
+      lookAndFeel(settingsData.theme),
+      header(model),
+      mainPanel(model)
 {
     setLookAndFeel(&lookAndFeel);
     header.onDevPanelToggled = [this](bool shown) { setDevPanelShown(shown); };
     header.onThemeChosen = [this](umbriel::ui::ThemeVariant variant) { setThemeVariant(variant); };
-    addAndMakeVisible(header);
-    addAndMakeVisible(mainPanel);
+    content.setTitle("Umbriel Bass");
+    content.addAndMakeVisible(header);
+    content.addAndMakeVisible(mainPanel);
+    content.setBounds(0, 0, baseWidth, baseHeight);
+    addAndMakeVisible(content);
+
+    // This instance's last size, else the last size saved, else the base size (read before the resize limits,
+    // which resize the still empty editor).
+    int width = baseWidth;
+    if (const auto it = instanceWidths().find(&p); it != instanceWidths().end())
+        width = it->second;
+    else if (settingsData.editorWidth > 0)
+        width = settingsData.editorWidth;
+    width = juce::jlimit(juce::roundToInt(baseWidth * minScale), juce::roundToInt(baseWidth * maxScale), width);
 
     setOpaque(true);
-    setSize(umbriel::ui::MainPanel::preferredWidth,
-            umbriel::ui::HeaderBar::height + umbriel::ui::MainPanel::preferredHeight);
+    setResizable(true, true);
+    setResizeLimits(juce::roundToInt(baseWidth * minScale), juce::roundToInt(baseHeight * minScale),
+                    juce::roundToInt(baseWidth * maxScale), juce::roundToInt(baseHeight * maxScale));
+    getConstrainer()->setFixedAspectRatio((double) baseWidth / (double) baseHeight);
+    setSize(width, juce::roundToInt(width * (double) baseHeight / (double) baseWidth));
     tick(true);
 }
 
 UmbrielEditor::~UmbrielEditor()
 {
     stopTimer();
+    saveSettingsIfChanged();
     devPanel.reset();
     setLookAndFeel(nullptr);
+}
+
+void UmbrielEditor::saveSettingsIfChanged()
+{
+    // Only the fields this editor changed: another editor may have saved its own changes since.
+    if (settingsData != savedSettings && settings.saveChanges(savedSettings, settingsData))
+        savedSettings = settingsData;
+}
+
+void UmbrielEditor::setSizeConstrained(int width, int height)
+{
+    getConstrainer()->setBoundsForComponent(this, getBounds().withSize(width, height), false, false, true, true);
 }
 
 juce::String UmbrielEditor::preferredRenderer()
@@ -59,7 +100,7 @@ void UmbrielEditor::setDevPanelShown(bool shown)
     if (shown && devPanel == nullptr)
     {
         devPanel = std::make_unique<umbriel::ui::DevPanel>(model);
-        addChildComponent(*devPanel);
+        content.addChildComponent(*devPanel);
     }
     if (devPanel != nullptr)
         devPanel->setVisible(shown);
@@ -71,7 +112,8 @@ void UmbrielEditor::setDevPanelShown(bool shown)
 
 void UmbrielEditor::setThemeVariant(umbriel::ui::ThemeVariant variant)
 {
-    lastTheme = variant;
+    settingsData.theme = variant;
+    saveSettingsIfChanged();
     lookAndFeel.setVariant(variant);
     sendLookAndFeelChange();
     tick(true); // re-colours the text the panels colour themselves
@@ -85,7 +127,16 @@ void UmbrielEditor::paint(juce::Graphics& g)
 
 void UmbrielEditor::resized()
 {
-    auto area = getLocalBounds();
+    // The base layout, scaled to fit and centred (a host that ignores the aspect ratio gets a margin, not clipping).
+    uiScale = (float) juce::jmin((double) getWidth() / baseWidth, (double) getHeight() / baseHeight);
+    if (uiScale <= 0.0f)
+        uiScale = 1.0f;
+    content.setTransform(juce::AffineTransform::scale(uiScale).translated(
+        (float) (getWidth() - baseWidth * uiScale) * 0.5f, (float) (getHeight() - baseHeight * uiScale) * 0.5f));
+    instanceWidths()[&processor] = getWidth();
+    settingsData.editorWidth = getWidth();
+
+    auto area = content.getLocalBounds();
     header.setBounds(area.removeFromTop(umbriel::ui::HeaderBar::height));
     mainPanel.setBounds(area);
     if (devPanel != nullptr)

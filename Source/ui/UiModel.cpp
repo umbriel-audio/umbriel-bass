@@ -82,7 +82,14 @@ UiModel::SlotInfo UiModel::getSlotInfo(Slot slot) const
 {
     using umbriel::state::SlotStatus;
     const auto reference = processor.getSlotReference(slot);
+    const auto savedName = reference.reference.fileHint.isNotEmpty()
+                               ? reference.reference.fileHint
+                               : umbriel::state::fileNameOfSavedPath(reference.reference.path);
     SlotInfo info;
+    auto& note = relinkNotes[(size_t) slot];
+    if (note.text.isNotEmpty() && !(note.forReference == reference))
+        note = {}; // the slot changed since Locate..., however it changed
+    info.note = note.text;
     switch (reference.status)
     {
         case SlotStatus::empty:
@@ -90,25 +97,28 @@ UiModel::SlotInfo UiModel::getSlotInfo(Slot slot) const
         case SlotStatus::loaded:
         case SlotStatus::changed: // plays the file at the saved path, which no longer matches the saved hash
         {
-            info.state = SlotState::loaded;
+            info.state = reference.status == SlotStatus::changed ? SlotState::changed : SlotState::loaded;
             const auto description = processor.getDescription(slot);
             info.name = description.upToFirstOccurrenceOf("\n", false, false);
             info.detail = description.fromFirstOccurrenceOf("\n", false, false).replaceCharacter('\n', ' ');
             if (reference.status == SlotStatus::changed)
                 info.detail = "This file changed since the session was saved. " + info.detail;
+            else if (reference.origin == umbriel::state::ModelOrigin::store)
+                info.detail = "Playing the saved copy. " + info.detail;
             if (slot == Slot::model)
                 if (const auto error = processor.getQualityError(); error.isNotEmpty())
                     info.detail << " (" << error << ")";
             break;
         }
         case SlotStatus::missing:
-        case SlotStatus::failed:
             info.state = SlotState::missing;
-            info.name = reference.reference.fileHint.isNotEmpty()
-                            ? reference.reference.fileHint
-                            : umbriel::state::fileNameOfSavedPath(reference.reference.path);
-            info.detail = reference.status == SlotStatus::missing ? "File not found: " + reference.reference.path
-                                                                  : "Didn't load: " + reference.reference.path;
+            info.name = savedName;
+            info.detail = "File not found: " + reference.reference.path;
+            break;
+        case SlotStatus::failed:
+            info.state = SlotState::failed;
+            info.name = savedName;
+            info.detail = "Didn't load: " + (reference.error.isNotEmpty() ? reference.error : reference.reference.path);
             break;
     }
     return info;
@@ -116,12 +126,58 @@ UiModel::SlotInfo UiModel::getSlotInfo(Slot slot) const
 
 juce::String UiModel::loadFile(Slot slot, const juce::File& file)
 {
-    return processor.loadFile(slot, file);
+    const auto error = processor.loadFile(slot, file);
+    if (error.isEmpty())
+        relinkNotes[(size_t) slot] = {};
+    return error;
+}
+
+juce::String UiModel::relink(Slot slot, const juce::File& file)
+{
+    // Only a reference with a hash can say the chosen file differs (relink() reports no match without one).
+    const bool hadHash = umbriel::state::ModelStore::isValidSha256(processor.getSlotReference(slot).reference.sha256);
+    const auto result = processor.relink(slot, file);
+    if (result.error.isNotEmpty())
+        return result.error;
+    auto& note = relinkNotes[(size_t) slot];
+    note = {};
+    if (hadHash && !result.matchedReference)
+        note = { "This isn't the file the session was saved with, so the tone may differ.",
+                 processor.getSlotReference(slot) };
+    return {};
+}
+
+juce::String UiModel::useChangedFile(Slot slot)
+{
+    const auto path = processor.getSlotStatus(slot).originalPath;
+    if (path.isEmpty() || !juce::File::isAbsolutePath(path))
+        return "The session's file path isn't known.";
+    const auto error = processor.relink(slot, juce::File(path)).error;
+    if (error.isEmpty())
+        relinkNotes[(size_t) slot] = {}; // the player chose this file knowingly
+    return error;
+}
+
+void UiModel::reconnect(Slot slot)
+{
+    relinkNotes[(size_t) slot] = {};
+    processor.reconnect(slot);
 }
 
 void UiModel::clear(Slot slot)
 {
+    relinkNotes[(size_t) slot] = {};
     processor.clear(slot);
+}
+
+bool UiModel::getEmbedModelsInSession() const
+{
+    return processor.getEmbedModelsInSession();
+}
+
+void UiModel::setEmbedModelsInSession(bool embed)
+{
+    processor.setEmbedModelsInSession(embed);
 }
 
 bool UiModel::isQualityAvailable() const

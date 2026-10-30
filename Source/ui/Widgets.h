@@ -15,7 +15,7 @@
 namespace umbriel::ui
 {
 // IDs of parameters other nodes add (the frozen contract): controls bind to them by ID and stay placeholders until
-// they exist. mode and blend are reserved for the next batch.
+// they exist. mode, blend, levelLock, cleanLpf and ampHpf are the next batch's.
 namespace ids
 {
 inline constexpr const char* splitFreq = "splitFreq";
@@ -33,6 +33,9 @@ inline constexpr const char* fizzFreq = "fizzFreq";
 inline constexpr const char* trueDi = "trueDi";
 inline constexpr const char* mode = "mode";
 inline constexpr const char* blend = "blend";
+inline constexpr const char* levelLock = "levelLock";
+inline constexpr const char* cleanLpf = "cleanLpf";
+inline constexpr const char* ampHpf = "ampHpf";
 } // namespace ids
 
 namespace layout
@@ -100,7 +103,9 @@ private:
     std::vector<juce::TextButton*> headerButtons;
 };
 
-// A capture or cab slot: file name, status line, Load... (Locate... when the session's file is missing), Clear.
+// A capture or cab slot card (the N16 states): file name, status line, Load... and Clear; when the session's file is
+// missing or failed, Locate... and Reconnect; when the file changed since the session was saved, a "Changed" badge,
+// Locate... and "Use this file". The status line says when a located file isn't the session's own.
 class SlotView : public juce::Component
 {
 public:
@@ -108,18 +113,24 @@ public:
     void update(const UiModel::SlotInfo& info);
     juce::TextButton& getLoadButton() noexcept { return load; }
     juce::TextButton& getClearButton() noexcept { return clear; }
+    // Reconnect (missing/failed) or "Use this file" (changed); hidden otherwise.
+    juce::TextButton& getActionButton() noexcept { return action; }
     juce::Label& getNameLabel() noexcept { return name; }
+    juce::Label& getDetailLabel() noexcept { return detail; }
+    UiModel::SlotState getState() const noexcept { return state; }
+    bool isChangedBadgeShown() const noexcept { return state == UiModel::SlotState::changed; }
     void paint(juce::Graphics&) override;
     void resized() override;
 
 private:
     juce::String caption;
     juce::Label name, detail;
-    juce::TextButton load { "Load..." }, clear { "Clear" };
+    juce::TextButton load { "Load..." }, action { "Reconnect" }, clear { "Clear" };
     UiModel::SlotState state = UiModel::SlotState::empty;
 };
 
-// Opens a file chooser for a slot and loads the choice; reports errors in an alert. Owns the chooser while open.
+// Opens a file chooser for a slot and loads the choice (relinks it when the slot is locating the session's file);
+// reports errors in an alert. Owns the chooser while open.
 class SlotLoader
 {
 public:

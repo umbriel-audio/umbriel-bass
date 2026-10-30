@@ -79,7 +79,7 @@ inline constexpr const char* tunerMute = "tunerMute";
 inline constexpr const char* tunerReference = "tunerReference";
 inline constexpr const char* safeDi = "safeDi";
 
-// Split amp and True DI (N11, version hint 3; 15 §4.3, §4.4, §4.10). "mode" and "blend" are reserved for N11b.
+// Split amp and True DI (N11, version hint 3; 15 §4.3, §4.4, §4.10).
 inline constexpr const char* splitFreq = "splitFreq";
 inline constexpr const char* splitSlope = "splitSlope";
 inline constexpr const char* splitOverlap = "splitOverlap";
@@ -94,6 +94,13 @@ inline constexpr const char* fizzAuto = "fizzAuto";
 inline constexpr const char* fizzFreq = "fizzFreq";
 inline constexpr const char* trueDi = "trueDi";
 
+// Modes and Level lock (N11b, version hint 4; 15 §3, §4.3, §6).
+inline constexpr const char* mode = "mode";
+inline constexpr const char* blend = "blend";
+inline constexpr const char* levelLock = "levelLock";
+inline constexpr const char* cleanLpf = "cleanLpf";
+inline constexpr const char* ampHpf = "ampHpf";
+
 inline constexpr int qualityFull = 0;
 // Sub HPF choices, in Hz.
 inline constexpr std::array<float, 4> subHpfHz { 20.0f, 24.0f, 30.0f, 35.0f };
@@ -103,6 +110,12 @@ inline constexpr float compRatioInfinity = 20.95f;
 inline constexpr float bandLevelMinusInfinity = -36.95f;
 // Manual Fizz at or above this is off (the range ends at 20 kHz); Fizz Auto ignores fizzFreq.
 inline constexpr float fizzOffHz = 20000.0f;
+// Mode choices, in order (engine::Mode). Init is DI (15 §6).
+inline constexpr int modeSplit = 0, modeBlend = 1, modeAmp = 2, modeDi = 3;
+// Clean LPF above this is Off (the range ends at 1050 Hz, so Off plus 60-1000 Hz); Amp HPF below this is Off (the
+// range starts at 25 Hz, so Off plus 30-500 Hz). Both act in Blend mode only.
+inline constexpr float cleanLpfOffHz = 1000.5f;
+inline constexpr float ampHpfOffHz = 29.5f;
 
 inline float bandLevelGain(float db)
 {
@@ -110,7 +123,7 @@ inline float bandLevelGain(float db)
 }
 
 // Append only.
-inline constexpr std::array<Spec, 53> registry { {
+inline constexpr std::array<Spec, 58> registry { {
     { input, 1, "Input", Kind::floating, -24.0f, 24.0f, 0.1f, 0.0f, "dB", "" },
     { output, 1, "Output", Kind::floating, -40.0f, 12.0f, 0.1f, 0.0f, "dB", "" },
     { normalize, 1, "Normalize", Kind::boolean, 0.0f, 1.0f, 1.0f, 1.0f, "", "" },
@@ -166,6 +179,12 @@ inline constexpr std::array<Spec, 53> registry { {
     { fizzAuto, 3, "Fizz Auto", Kind::boolean, 0.0f, 1.0f, 1.0f, 1.0f, "", "" },
     { fizzFreq, 3, "Fizz", Kind::floating, 2000.0f, 20000.0f, 1.0f, 5500.0f, "Hz", "", 0.486f },
     { trueDi, 3, "True DI", Kind::boolean, 0.0f, 1.0f, 1.0f, 0.0f, "", "" },
+    // ---- N11b: modes and Level lock (15 §3, §4.3; defaults §6) ----
+    { mode, 4, "Mode", Kind::choice, 0.0f, 3.0f, 1.0f, (float) modeDi, "", "Split|Blend|Amp|DI" },
+    { blend, 4, "Blend", Kind::floating, 0.0f, 100.0f, 0.1f, 50.0f, "%", "" },
+    { levelLock, 4, "Level Lock", Kind::boolean, 0.0f, 1.0f, 1.0f, 1.0f, "", "" },
+    { cleanLpf, 4, "Clean LPF", Kind::floating, 60.0f, 1050.0f, 1.0f, 1050.0f, "Hz", "", 0.42f },
+    { ampHpf, 4, "Amp HPF", Kind::floating, 25.0f, 500.0f, 1.0f, 25.0f, "Hz", "", 0.4f },
 } };
 
 // Registry index of an ID, or -1. Constexpr, so lookups by ID compile to constants.

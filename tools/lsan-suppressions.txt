@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# LeakSanitizer suppressions for the Linux CI (ASan/UBSan job). Keep each entry narrow and say why.
+
+# Xlib converts a window title through locale modules it loads once and caches for the life of the process
+# (never freed); every allocation in these reports sits under JUCE's setTitle when an editor goes on the desktop.
+leak:juce::XWindowSystem::setTitle

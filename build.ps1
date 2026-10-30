@@ -12,6 +12,8 @@
     ./build.ps1 -Test -Category Realtime   # Release build + one test category (Model, Audio, Realtime, State, Shipped)
     ./build.ps1 -Bench           # Release build + CPU benchmark (not a gate)
     ./build.ps1 -Spike           # Release build + UI spike tests with measurements (500 web cycles, CPU, memory)
+    ./build.ps1 -Soak            # soak/lifecycle/perf runner (not a gate): self-tests, lifecycle, perf, 60 s soak
+    ./build.ps1 -Soak -SoakSeconds 3600 -SoakCategory Soak   # one category, 1 h of audio (the nightly length)
 #>
 param(
     [ValidateSet('Release', 'Debug')] [string] $Config = 'Release',
@@ -19,7 +21,11 @@ param(
     [switch] $Gates,
     [string] $Category = '',
     [switch] $Bench,
-    [switch] $Spike
+    [switch] $Spike,
+    [switch] $Soak,
+    [double] $SoakSeconds = 60,
+    [string] $SoakCategory = '',
+    [string[]] $SoakArgs = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -74,6 +80,20 @@ function Invoke-SpikeTests([string] $dir, [string[]] $arguments = @()) {
 }
 
 Initialize-MsvcEnvironment
+
+# Soak, lifecycle and perf (N30): builds only UmbrielBassSoak (excluded from the default build, so the gates never build
+# or run it) and writes JSON + Markdown reports to build/soak. Timing verdicts apply in Release only.
+if ($Soak) {
+    $dir = Invoke-Build $Config @('UmbrielBassSoak')
+    $exe = Get-ChildItem $dir -Recurse -Filter 'UmbrielBassSoak.exe' | Select-Object -First 1
+    if (-not $exe) { throw "UmbrielBassSoak.exe not found under $dir" }
+    $soakArguments = @()
+    if ($SoakCategory) { $soakArguments += $SoakCategory }
+    $soakArguments += @('--seconds', $SoakSeconds.ToString([cultureinfo]::InvariantCulture),'--out', (Join-Path $root 'build\soak')) + $SoakArgs
+    & $exe.FullName @soakArguments
+    if ($LASTEXITCODE) { throw "Soak checks failed: $($exe.FullName)" }
+    return
+}
 
 if ($Gates) {
     # The shipped formats, the tests and the bench; the never-shipped UI spike (D1 decided) only builds with -Spike.

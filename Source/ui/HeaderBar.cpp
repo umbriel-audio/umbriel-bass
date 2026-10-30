@@ -19,6 +19,7 @@ HeaderBar::HeaderBar(UiModel& m) : model(m), quality(m, umbriel::params::quality
     addAndMakeVisible(rigName);
 
     bassProfile.setTextWhenNothingSelected("Bass profile");
+    bassProfile.setTitle("Bass profile");
     bassProfile.setTooltip("Bass profiles: coming with calibration");
     bassProfile.setEnabled(false);
     addAndMakeVisible(bassProfile);
@@ -67,23 +68,46 @@ void HeaderBar::refresh(bool slow)
                           tokenColour(*this, error.isNotEmpty() ? Token::warning : Token::inkMuted));
 }
 
-void HeaderBar::showSettingsMenu()
+juce::PopupMenu HeaderBar::buildSettingsMenu()
 {
     const auto* theme = themeOf(*this);
     const bool dark = theme != nullptr && theme->getVariant() == ThemeVariant::dark;
     juce::PopupMenu menu;
     menu.addSectionHeader("Theme");
-    menu.addItem(1, "Light", true, !dark);
-    menu.addItem(2, "Dark", true, dark);
+    menu.addItem(themeLight, "Light", true, !dark);
+    menu.addItem(themeDark, "Dark", true, dark);
     menu.addSeparator();
-    menu.addItem(3, "More settings: coming in a later build", false, false);
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&settingsButton),
-                       [safe = juce::Component::SafePointer<HeaderBar>(this)](int result)
-                       {
-                           if (safe == nullptr || (result != 1 && result != 2) || !safe->onThemeChosen)
-                               return;
-                           safe->onThemeChosen(result == 2 ? ThemeVariant::dark : ThemeVariant::light);
-                       });
+    menu.addSectionHeader("Sessions");
+    menu.addItem(embedModels, "Embed my capture files in sessions", true, model.getEmbedModelsInSession());
+    menu.addItem(99, "  (TONE3000 files are never embedded)", false, false);
+    return menu;
+}
+
+void HeaderBar::handleSettingsChoice(int itemId)
+{
+    switch (itemId)
+    {
+        case themeLight:
+        case themeDark:
+            if (onThemeChosen)
+                onThemeChosen(itemId == themeDark ? ThemeVariant::dark : ThemeVariant::light);
+            break;
+        case embedModels:
+            model.setEmbedModelsInSession(!model.getEmbedModelsInSession());
+            break;
+        default:
+            break;
+    }
+}
+
+void HeaderBar::showSettingsMenu()
+{
+    buildSettingsMenu().showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&settingsButton),
+                                      [safe = juce::Component::SafePointer<HeaderBar>(this)](int result)
+                                      {
+                                          if (safe != nullptr)
+                                              safe->handleSettingsChoice(result);
+                                      });
 }
 
 void HeaderBar::paint(juce::Graphics& g)

@@ -41,6 +41,7 @@ void MeterBar::paint(juce::Graphics& g)
 // ---- Lamp ----------------------------------------------------------------------------------------------------
 Lamp::Lamp(const juce::String& text, Token onToken) : caption(text), onColour(onToken)
 {
+    setTitle(text);
     setInterceptsMouseClicks(false, false);
 }
 
@@ -57,6 +58,7 @@ void Lamp::setCaption(const juce::String& text)
     if (text == caption)
         return;
     caption = text;
+    setTitle(text);
     repaint();
 }
 
@@ -83,12 +85,15 @@ ModulePanel::ModulePanel(const juce::String& text, int numColumns) : title(text)
 void ModulePanel::addCell(juce::Component& cell, int columnSpan)
 {
     cells.push_back({ &cell, columnSpan });
+    // Tab order: the cells in the order they were added, then the title-bar buttons (Advanced, ...).
+    cell.setExplicitFocusOrder((int) cells.size());
     addAndMakeVisible(cell);
 }
 
 void ModulePanel::addHeaderButton(juce::TextButton& button)
 {
     headerButtons.push_back(&button);
+    button.setExplicitFocusOrder(1000 + (int) headerButtons.size());
     addAndMakeVisible(button);
 }
 
@@ -158,7 +163,10 @@ SlotView::SlotView(const juce::String& text) : caption(text)
     }
     name.setFont(juce::FontOptions(14.0f).withStyle("Bold"));
     detail.setFont(juce::FontOptions(12.0f));
+    load.setTitle(text + ": load a file");
+    clear.setTitle(text + ": clear");
     addAndMakeVisible(load);
+    addChildComponent(action);
     addAndMakeVisible(clear);
     update({});
 }
@@ -166,35 +174,73 @@ SlotView::SlotView(const juce::String& text) : caption(text)
 void SlotView::update(const UiModel::SlotInfo& info)
 {
     using State = UiModel::SlotState;
+    const bool badgeChanged = (state == State::changed) != (info.state == State::changed);
     state = info.state;
     name.setText(info.state == State::empty ? juce::String("Empty") : info.name, juce::dontSendNotification);
-    detail.setText(info.state == State::empty ? juce::String("No file loaded") : info.detail,
-                   juce::dontSendNotification);
-    detail.setTooltip(info.detail);
-    load.setButtonText(info.state == State::missing ? "Locate..." : "Load...");
+    const auto status = info.state == State::empty ? juce::String("No file loaded") : info.detail;
+    detail.setText(info.note.isNotEmpty() ? info.note : status, juce::dontSendNotification);
+    detail.setTooltip(info.note.isNotEmpty() ? info.note + " " + status : status);
+
+    const bool locate = UiModel::needsLocate(info.state);
+    load.setButtonText(locate ? "Locate..." : "Load...");
+    load.setTitle(caption + (locate ? ": locate the session's file" : ": load a file"));
+    load.setTooltip(locate ? "Find the file this session was saved with" : juce::String());
+    const bool canReconnect = info.state == State::missing || info.state == State::failed;
+    action.setVisible(canReconnect || info.state == State::changed);
+    action.setButtonText(info.state == State::changed ? "Use this file" : "Reconnect");
+    action.setTitle(caption + ": " + action.getButtonText());
+    action.setTooltip(info.state == State::changed
+                          ? "Keep playing the file at the saved path and make it the session's file"
+                          : "Look for the session's file again (after plugging a drive back in)");
     clear.setEnabled(info.state != State::empty);
+    const bool warn = locate || info.note.isNotEmpty();
     name.setColour(juce::Label::textColourId,
-                   tokenColour(*this, info.state == State::missing ? Token::warning
-                                      : info.state == State::empty ? Token::inkMuted
-                                                                   : Token::ink));
-    detail.setColour(juce::Label::textColourId, tokenColour(*this, Token::inkMuted));
+                   tokenColour(*this, warn ? Token::warning : info.state == State::empty ? Token::inkMuted : Token::ink));
+    detail.setColour(juce::Label::textColourId, tokenColour(*this, info.note.isNotEmpty() ? Token::warning
+                                                                                            : Token::inkMuted));
+    setDescription(info.state == State::changed ? "Changed since the session was saved" : juce::String());
+    if (badgeChanged)
+    {
+        resized();
+        repaint();
+    }
 }
 
 void SlotView::paint(juce::Graphics& g)
 {
+    auto top = getLocalBounds().removeFromTop(16);
     g.setColour(tokenColour(*this, Token::inkMuted));
     g.setFont(juce::FontOptions(12.0f));
-    g.drawText(caption, getLocalBounds().removeFromTop(16), juce::Justification::centredLeft);
+    g.drawText(caption, top, juce::Justification::centredLeft);
+    if (isChangedBadgeShown())
+    {
+        const auto badge = top.withTrimmedLeft(juce::GlyphArrangement::getStringWidthInt(g.getCurrentFont(), caption) + 8)
+                               .withWidth(62)
+                               .reduced(0, 1)
+                               .toFloat();
+        g.setColour(tokenColour(*this, Token::warning));
+        g.fillRoundedRectangle(badge, 3.0f);
+        g.setColour(tokenColour(*this, Token::surfaceRaised));
+        g.setFont(juce::FontOptions(11.0f).withStyle("Bold"));
+        g.drawText("CHANGED", badge, juce::Justification::centred);
+    }
 }
 
 void SlotView::resized()
 {
     auto area = getLocalBounds();
     area.removeFromTop(16);
-    auto buttons = area.removeFromRight(76);
-    load.setBounds(buttons.removeFromTop(24));
-    buttons.removeFromTop(4);
-    clear.setBounds(buttons.removeFromTop(24));
+    auto buttons = area.removeFromRight(84);
+    const int rows = action.isVisible() ? 3 : 2;
+    const int gap = 4, rowHeight = juce::jmin(24, (buttons.getHeight() - (rows - 1) * gap) / rows);
+    load.setBounds(buttons.removeFromTop(rowHeight));
+    if (action.isVisible())
+    {
+        buttons.removeFromTop(gap);
+        action.setBounds(buttons.removeFromTop(rowHeight));
+    }
+    buttons.removeFromTop(gap);
+    clear.setBounds(buttons.removeFromTop(rowHeight));
     area.removeFromRight(6);
     name.setBounds(area.removeFromTop(22));
     detail.setBounds(area.removeFromTop(22));
@@ -204,15 +250,17 @@ void SlotView::resized()
 void SlotLoader::choose(UiModel::Slot slot, std::function<void()> onDone)
 {
     const bool isModel = slot == UiModel::Slot::model;
-    chooser = std::make_unique<juce::FileChooser>(isModel ? "Choose a NAM capture" : "Choose a cab IR", juce::File(),
-                                                  isModel ? "*.nam" : "*.wav");
+    const bool locating = UiModel::needsLocate(model.getSlotInfo(slot).state);
+    chooser = std::make_unique<juce::FileChooser>(locating ? (isModel ? "Locate the session's capture" : "Locate the session's cab IR")
+                                                           : (isModel ? "Choose a NAM capture" : "Choose a cab IR"),
+                                                  juce::File(), isModel ? "*.nam" : "*.wav");
     chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                         [this, slot, onDone = std::move(onDone)](const juce::FileChooser& fc)
+                         [this, slot, locating, onDone = std::move(onDone)](const juce::FileChooser& fc)
                          {
                              const auto file = fc.getResult();
                              if (file == juce::File())
                                  return;
-                             const auto error = model.loadFile(slot, file);
+                             const auto error = locating ? model.relink(slot, file) : model.loadFile(slot, file);
                              if (error.isNotEmpty())
                                  juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
                                                                         "Couldn't load file", error);

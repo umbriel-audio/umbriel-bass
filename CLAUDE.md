@@ -24,7 +24,8 @@ NeuralAmpModelerCore (NAM), including A2 models with Full/Lite sizes. Open sourc
 - `Source/standalone/` — custom Standalone app (device memory, autosave + crash recovery); Standalone target only.
 - `Tests/` — headless JUCE `UnitTest` suite driving the real processor, one class per category (Model, Audio,
   Realtime, State, Shipped; `UmbrielBassTests <category>` runs one); `AllocationTracker` for real-time safety;
-  `UmbrielBassBench` (CPU benchmark, not a gate: `./build.ps1 -Bench`).
+  `UmbrielBassBench` (CPU benchmark, not a gate: `./build.ps1 -Bench`); `UmbrielBassSoak` (soak, lifecycle, perf; nightly
+  CI and `./build.ps1 -Soak`, not a gate).
 - `tools/pluginval.ps1` — pinned pluginval at strictness 10 against the Release VST3 (CI runs it after the gates).
 - `THIRD_PARTY_NOTICES.md`, `REUSE.toml`, `LICENSES/` — licence hygiene; update the notices with any dependency change.
 - `third_party/NeuralAmpModelerCore` — submodule pinned at v0.6.0. Don't edit it; its `example_models/` feed the tests.

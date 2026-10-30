@@ -29,8 +29,8 @@ to drop A on a five-string. **Tuner Mute** silences the output while you tune; e
 - Gate: **Gate** on/off (default off) · **Threshold** -96 to 0 dB (default -60) · **Hysteresis** 0-24 dB (default
   6) · **Release** 100 ms-4 s (default 250 ms) · **Range** -96 to 0 dB (default -80). The readout shows open/closed.
 - Tuner: note, cents and Hz in the readout, updated about 30 times a second · **Tuner Mute** (default off) ·
-  **Reference A4** 400-480 Hz (default 440). Tuner Mute is momentary: a session saved while muted reopens
-  unmuted, so a project never opens silent.
+  **Reference A4** 400-480 Hz (default 440). Tuner Mute is saved with the session, like Mute: a session
+  saved while tuning reopens with Tuner Mute on, shown in the editor and the standalone.
 - **Mute** (Output group) silences the output the same way, for any reason.
 
 ## Proof
@@ -55,3 +55,5 @@ pending
 
 - 2026-10-23 — Gate and tuner wired into the plugin (pre-compression taps, gate applied after the cab), with
   Tuner Mute, Reference A4 and a tuner readout (`c396a23`).
+- 2026-10-30 — Tuner Mute is saved with the session like Mute (maintainer ruling; hosts and CLAP state checks need
+  exact recall) (uncommitted).

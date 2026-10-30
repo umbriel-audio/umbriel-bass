@@ -69,7 +69,7 @@ computer.
 - A session from a newer version loads what this version understands. Out-of-range values are clamped; a corrupt
   or foreign state is ignored and the current settings stay.
 - Sessions saved before the Umbriel Bass rename don't load (nothing had been released).
-- Tuner Mute is momentary: it is saved, but a session always reopens with it off.
+- Every parameter reopens exactly as saved, Tuner Mute included (like Mute).
 
 ## Proof
 
@@ -127,3 +127,4 @@ n/a
 - 2026-10-29 — review fixes: a Full/Lite switch re-checks the file before keeping the reference; references are
   installed with their model (no save sees one without the other); TONE3000 marker files; unknown sources kept;
   non-ASCII store paths on Linux/macOS (96601fb).
+- 2026-10-30 — Tuner Mute restores as saved; the editor gained Locate… notes and Reconnect (uncommitted).

@@ -88,10 +88,39 @@ void ThemeLookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wid
         g.drawLine(juce::Line<float>(centre, centre.getPointOnCircumference(capRadius * 0.85f, angle)), 2.5f);
     }
 
-    if (slider.hasKeyboardFocus(true))
+    if (showsFocusRing(slider))
     {
         g.setColour(t[Token::accentStrong]);
         g.drawEllipse(bounds, 1.5f);
     }
+}
+
+void ThemeLookAndFeel::drawFocusRing(juce::Graphics& g, juce::Rectangle<float> area, float corner) const
+{
+    g.setColour(colour(Token::accentStrong));
+    g.drawRoundedRectangle(area.reduced(1.0f), corner, 2.0f);
+}
+
+void ThemeLookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& button, const juce::Colour& background,
+                                            bool highlighted, bool down)
+{
+    LookAndFeel_V4::drawButtonBackground(g, button, background, highlighted, down);
+    if (showsFocusRing(button))
+        drawFocusRing(g, button.getLocalBounds().toFloat(), 4.0f);
+}
+
+void ThemeLookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& button, bool highlighted, bool down)
+{
+    LookAndFeel_V4::drawToggleButton(g, button, highlighted, down);
+    if (showsFocusRing(button))
+        drawFocusRing(g, button.getLocalBounds().toFloat(), 4.0f);
+}
+
+void ThemeLookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, bool down, int buttonX, int buttonY,
+                                    int buttonW, int buttonH, juce::ComboBox& box)
+{
+    LookAndFeel_V4::drawComboBox(g, width, height, down, buttonX, buttonY, buttonW, buttonH, box);
+    if (showsFocusRing(box))
+        drawFocusRing(g, juce::Rectangle<int>(width, height).toFloat(), 3.0f);
 }
 } // namespace umbriel::ui

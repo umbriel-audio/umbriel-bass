@@ -25,6 +25,8 @@
 //      <Embedded sha256 ext data/> holding a user-local model's bytes (base64). Embedded bytes are only used if
 //      they hash to the slot's sha256, so a slot an older build changed never picks up stale bytes.
 // Each schema change adds a migrate_vN_to_vN+1() and a fixture in Tests/fixtures/state/.
+// Parameters a session doesn't carry take their defaults, with one exception: a session without "mode" (saved before
+// N11b) gets Split if it refers to a capture (that's how it played) and DI if not (readSession()).
 namespace umbriel::state
 {
 inline constexpr int currentSchemaVersion = 1;

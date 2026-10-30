@@ -32,7 +32,7 @@ juce::String DevPanel::groupOf(const juce::String& id)
         return "Comp";
     if (id.startsWith("split") || id.startsWith("fizz")
         || isOneOf(id, { ids::cleanLevel, ids::ampLevel, ids::lowGlue, ids::drive, ids::grunt, ids::attack,
-                         ids::cabPlacement, ids::mode, ids::blend }))
+                         ids::cabPlacement, ids::mode, ids::blend, ids::levelLock, ids::cleanLpf, ids::ampHpf }))
         return "Split";
     if (id.startsWith("eq"))
         return "EQ";

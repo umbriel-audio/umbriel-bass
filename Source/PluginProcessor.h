@@ -13,6 +13,7 @@
 
 #include "NamModel.h"
 #include "engine/Engine.h"
+#include "engine/LevelLock.h"
 #include "state/SessionState.h"
 
 class UmbrielProcessor : public juce::AudioProcessor, private juce::Timer
@@ -130,6 +131,36 @@ public:
     // in Tests/SplitTests.cpp prove the same invariants on the shipped path. Any thread.
     void setCaptureFullRangeForTesting(bool fullRange) { captureFullRange.store(fullRange); }
 
+    // ---- N11b: modes and Level lock (message thread unless noted) ----
+    //
+    // Mode starts at DI (15 §6). The first capture loaded into an instance that never had one (a fresh instance, or a
+    // session saved with no capture) switches DI -> Split once; afterwards the mode is the user's (another load never
+    // changes it, and a session restores it verbatim). With no capture any mode plays as DI.
+    //
+    // Level lock: when a capture is installed, a shadow instance of it (loaded again from its file, or the one a test
+    // passes) renders a built-in synthetic bass phrase on a worker thread, and the resulting per-mode makeup gains are
+    // handed to the engine (which ramps to them; the audio thread never waits). The timer recomputes them, debounced
+    // (levelLockDebounceMs), when anything they depend on changes (Drive, Grunt, Attack, Split, levels, Normalize...).
+    // A capture with neither a file nor a test shadow can't be rendered: its gains stay at unity. A new capture (or a
+    // Quality switch) keeps the gains playing until its own arrive, so the level moves once, ramped. The cab, when in
+    // the path, is rendered too (a shadow of it, as its impulse response, at its placement); a cab with neither a file
+    // nor a test shadow is left out.
+    static constexpr int levelLockDebounceMs = 150;
+    static constexpr int levelLockRenderBlock = 256;
+    // Test seam: installs `loaded` with `levelLockShadow` as the shadow instance Level lock renders (unprepared); for
+    // Slot::ir, the cab's shadow.
+    juce::String loadModel(Slot slot, std::unique_ptr<NamModel> loaded, std::unique_ptr<NamModel> levelLockShadow);
+    // Recomputes the gains if their inputs changed: after the debounce, or at once with `immediate`. The timer calls it.
+    void updateLevelLock(bool immediate = false);
+    // Blocks until no Level lock render is pending or running (tests); true if idle within the timeout.
+    bool waitForLevelLock(int timeoutMs = 20000);
+    bool isLevelLockBusy();
+    // The gains the engine plays with now (any thread).
+    engine::LevelLockGains getLevelLockGains() const { return engine.getLevelLockGains(); }
+    // Whether this instance has had a capture (so the next load keeps the mode).
+    bool hasHadCapture() const { return captureEverLoaded.load(); }
+    // ---- end N11b ----
+
     juce::AudioProcessorValueTreeState parameters;
 
 private:
@@ -191,8 +222,30 @@ private:
     };
     // Loads and installs a file; with `pending`, records it as the slot's reference. Returns the error.
     juce::String installFile(Slot slot, const juce::File& file, const PendingReference* pending = nullptr);
-    juce::String installModel(Slot slot, std::unique_ptr<NamModel> loaded, const PendingReference* pending);
+    juce::String installModel(Slot slot, std::unique_ptr<NamModel> loaded, const PendingReference* pending,
+                              std::unique_ptr<NamModel> levelLockShadow = nullptr);
     void publish(Slot slot, std::unique_ptr<NamModel> newModel, const PendingReference* pending);
+
+    // N11b: Level lock state. The shadow, inputs and generation are guarded by levelLockMutex (taken after loadMutex,
+    // and alone by the worker's delivery); a delivery whose generation is stale is dropped.
+    void startLevelLock(const NamModel& installed, std::unique_ptr<NamModel> shadow); // under loadMutex
+    void resizeLevelLockShadow(); // under loadMutex: a Quality switch (the shadow follows; the gains are kept)
+    void setLevelLockCab(const NamModel& installed, std::unique_ptr<NamModel> shadow); // under loadMutex
+    void resetLevelLock();                                                             // under loadMutex
+    engine::levellock::Inputs levelLockInputsNow() const; // under loadMutex and levelLockMutex
+    void submitLevelLock(const engine::levellock::Inputs& inputs);                    // under both
+    void switchToSplitOnFirstCapture();
+    std::mutex levelLockMutex;
+    std::shared_ptr<NamModel> levelLockShadow;
+    std::shared_ptr<NamModel> levelLockCab; // a shadow of the cab: Level lock renders its impulse response
+    float captureNormalisationGain = 1.0f;
+    engine::levellock::Inputs levelLockSubmitted, levelLockPending;
+    bool levelLockHasSubmitted = false, levelLockDirty = false;
+    juce::uint32 levelLockDirtySince = 0;
+    int levelLockGeneration = 0;
+    std::atomic<bool> captureEverLoaded { false };
+    // Declared last: destroyed first, so a delivery never outlives what it writes to.
+    std::unique_ptr<engine::levellock::Worker> levelLockWorker;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(UmbrielProcessor)
 };

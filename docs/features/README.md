@@ -10,7 +10,7 @@ the plugin) · **planned** (1.0 scope, no file yet).
 ## Rig
 
 - [Amp and cab](amp-and-cab.md) — load a NAM capture and a cab IR; A2 Full/Lite; click-free swaps; level matching; damaged files rejected with a plain reason — shipped
-- [Split amp](split-amp.md) — clean low band under any capture: crossover, Low Glue, Grunt/Attack, Drive, cab placement, Fizz; modes, auto phase-match and the display still to come — building
+- [Split amp](split-amp.md) — clean low band under any capture: crossover, Low Glue, Grunt/Attack, Drive, cab placement, Fizz; Modes (Split / Blend / Amp / DI), Blend and Level lock; auto phase-match and the display still to come — building
 - Phase alignment — measures the capture and fits the correction so the clean and amp bands add without a notch; built and tested, not yet wired into the plugin — building
 - Cab placement — cab on the high band only or on the whole rig; part of the [split amp](split-amp.md) — building
 - Rigs — saved and curated starting points that reference captures, never bundle them — planned
@@ -28,7 +28,7 @@ the plugin) · **planned** (1.0 scope, no file yet).
 - [Bass EQ](bass-eq.md) — post-amp, preamp-style 4-band EQ (Bass, Low-mid, High-mid, Treble) — shipped
 - Grunt / Attack — low and high shelves into the amp capture; in the [split amp](split-amp.md) — building
 - Translate — harmonics that make the low end audible on small speakers, with a phone preview — planned
-- Envelope filter — 4 Sounds, before the split — planned
+- [Envelope filter](envelope-filter.md) — 4 Sounds (Funk, Growl, Tuba, Subtle), Sweep relative to your loudest note; built and tested, not yet wired into the plugin — building
 
 ## Setup
 
@@ -36,14 +36,14 @@ the plugin) · **planned** (1.0 scope, no file yet).
 
 ## Platform
 
-- [Editor](editor.md) — designed main panel (Input, hero display, Comp, Split, Amp, EQ, Output, Advanced drawers), light/dark themes, a Dev panel with every parameter one click away; hero display and split UI come later — building
+- [Editor](editor.md) — designed main panel (Input, hero display, Comp, Split, Amp, EQ, Output, Advanced drawers), light/dark themes, a Dev panel with every parameter one click away; resizable and sharp at any scale, keyboard and screen-reader accessible, theme and size remembered, slot cards with Locate…, Reconnect and Use this file; hero display and split UI come later — building
 - [Formats, CPU and ASIO](formats-and-platform.md) — VST3, CLAP and standalone on Windows, ASIO, AVX2 requirement, CPU cost — shipped
-- [Standalone practice rig](standalone.md) — remembers your interface (with a notice if it's missing), autosave and crash recovery, one-click Safe DI and Tuner Mute — shipped
+- [Standalone practice rig](standalone.md) — remembers your interface (with a notice if it's missing), an input picker with a "no signal" hint, autosave and crash recovery, one-click Safe DI, True DI and Tuner Mute — shipped
 - DSP block library — internal building blocks (crossover, filters, limiter) for the features above; not user-facing — building
 - UI technology spike — a separate, never-shipped test plugin comparing a WebView editor with a native one; not user-facing; results in [ui-spike-results.md](../ui-spike-results.md) — building
 
 ## Trust
 
 - [Latency and sample rates](latency-and-sample-rates.md) — truthful latency, fixed 48 kHz engine, no aliasing at high host rates — shipped
-- [Session recall](session-recall.md) — sessions reopen exactly; a local model store finds moved files; missing files keep their reference and the editor offers Locate… (Reconnect is in the API, its button comes later); opt-in embedding of your own files — shipped
+- [Session recall](session-recall.md) — sessions reopen exactly; a local model store finds moved files; missing files keep their reference and the editor offers Locate… and Reconnect; opt-in embedding of your own files — shipped
 - [Real-time safety](realtime-safety.md) — no dropouts from memory or locking on the audio thread, proven in CI — shipped

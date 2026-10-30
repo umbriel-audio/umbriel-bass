@@ -180,6 +180,7 @@ Session readSession(const juce::ValueTree& tree, size_t embedCapBytes)
     session.loadedSchemaVersion = schemaVersionOf(tree);
     session.embedModels = (bool) tree.getProperty(embedModelsId, false);
     size_t embeddedTotal = 0;
+    bool modeSaved = false;
 
     for (const auto& child : tree)
     {
@@ -188,7 +189,10 @@ Session readSession(const juce::ValueTree& tree, size_t embedCapBytes)
             const auto id = child.getProperty(idId).toString();
             for (size_t i = 0; i < params::registry.size(); ++i)
                 if (id == params::registry[i].id && child.hasProperty(valueId))
+                {
                     session.params[i] = params::sanitise(params::registry[i], (double) child.getProperty(valueId));
+                    modeSaved |= id == params::mode;
+                }
         }
         else if (child.hasType(slotType))
         {
@@ -222,6 +226,12 @@ Session readSession(const juce::ValueTree& tree, size_t embedCapBytes)
             }
         }
     }
+
+    // Sessions from before Mode (N11b) played a loaded capture as a split and nothing else as the DI: they reopen in
+    // that mode (Split with an amp-slot reference, even a missing one; DI without), not in Init's DI.
+    if (!modeSaved)
+        session.params[(size_t) params::indexOf(params::mode)] =
+            (float) (session.slots[ampSlot].isEmpty() ? params::modeDi : params::modeSplit);
     return session;
 }
 

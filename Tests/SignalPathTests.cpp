@@ -665,6 +665,8 @@ public:
             for (size_t i = 5; i < ids::registry.size(); ++i)
             {
                 const auto& spec = ids::registry[i];
+                if (juce::String(spec.id) == ids::mode)
+                    continue; // N11b: migrated from whether the session has a capture (checked below)
                 expectWithinAbsoluteError(parameterValue(processor, spec.id), spec.defaultValue, 1.0e-4f,
                                           what + ": " + spec.id);
             }
@@ -681,6 +683,8 @@ public:
             processor->setStateInformation(schema0.getData(), (int) schema0.getSize());
             expectWithinAbsoluteError(parameterValue(*processor, ids::input), 6.0f, 1.0e-4f, "old values still load");
             expectNewAtDefaults(*processor, "schema 0");
+            expectEquals(parameterValue(*processor, ids::mode), (float) ids::modeSplit,
+                         "schema 0 with a capture reopens in Split (as it played)");
 
             // A v1 session from before N10: the current schema, holding only the first five parameters.
             juce::MemoryBlock blob;
@@ -705,6 +709,7 @@ public:
             setAllNew(*restored);
             restored->setStateInformation(v1.getData(), (int) v1.getSize());
             expectNewAtDefaults(*restored, "v1 session");
+            expectEquals(parameterValue(*restored, ids::mode), (float) ids::modeDi, "a session with no capture: DI");
 
             // And a current session round-trips the new parameters.
             auto source = makeProcessor(48000.0, 512);
@@ -714,25 +719,32 @@ public:
             auto target = makeProcessor(48000.0, 512);
             target->setStateInformation(current.getData(), (int) current.getSize());
             for (size_t i = 5; i < ids::registry.size(); ++i)
-                if (juce::String(ids::registry[i].id) != ids::tunerMute) // momentary: next test
-                    expectWithinAbsoluteError(parameterValue(*target, ids::registry[i].id),
-                                              parameterValue(*source, ids::registry[i].id), 1.0e-3f, ids::registry[i].id);
+                expectWithinAbsoluteError(parameterValue(*target, ids::registry[i].id),
+                                          parameterValue(*source, ids::registry[i].id), 1.0e-3f, ids::registry[i].id);
         }
 
-        beginTest("A session saved while Tuner Mute was on reopens unmuted");
+        // Ruled 2026-10-30: Tuner Mute is saved like Mute (hosts and CLAP's state-reproducibility checks need exact
+        // recall); the editor and the standalone show it.
+        beginTest("Tuner Mute restores as saved, both ways, and a restored mute silences the output");
         {
-            auto source = makeProcessor(48000.0, 512);
-            setParameter(*source, ids::tunerMute, 1.0f);
-            setParameter(*source, ids::input, 6.0f);
-            juce::MemoryBlock saved;
-            source->getStateInformation(saved);
-            auto target = makeProcessor(48000.0, 512);
-            setParameter(*target, ids::tunerMute, 1.0f);
-            target->setStateInformation(saved.getData(), (int) saved.getSize());
-            expectWithinAbsoluteError(parameterValue(*target, ids::input), 6.0f, 1.0e-4f, "precondition: the session loaded");
-            expectEquals(parameterValue(*target, ids::tunerMute), 0.0f, "reopened muted");
-            const auto out = render(*target, bassSignal(48000.0, 0.5)).output;
-            expectGreaterThan(rms(out, 4800), 1.0e-2, "the restored session is silent");
+            for (const float saved : { 1.0f, 0.0f })
+            {
+                auto source = makeProcessor(48000.0, 512);
+                setParameter(*source, ids::tunerMute, saved);
+                setParameter(*source, ids::input, 6.0f);
+                juce::MemoryBlock state;
+                source->getStateInformation(state);
+                auto target = makeProcessor(48000.0, 512);
+                setParameter(*target, ids::tunerMute, 1.0f - saved);
+                target->setStateInformation(state.getData(), (int) state.getSize());
+                expectWithinAbsoluteError(parameterValue(*target, ids::input), 6.0f, 1.0e-4f, "precondition: the session loaded");
+                expectEquals(parameterValue(*target, ids::tunerMute), saved, "Tuner Mute restores as saved");
+                const auto out = render(*target, bassSignal(48000.0, 0.5)).output;
+                if (saved > 0.5f)
+                    expectLessThan(rms(out, 4800), 1.0e-4, "a restored Tuner Mute silences the output");
+                else
+                    expectGreaterThan(rms(out, 4800), 1.0e-2, "unmuted session plays");
+            }
         }
     }
 };

@@ -28,6 +28,16 @@ public:
     juce::TextButton& getDevPanelButton() noexcept { return devPanelButton; }
     juce::TextButton& getSettingsButton() noexcept { return settingsButton; }
     std::vector<juce::Component*> getPlaceholders();
+    // The Settings menu: theme, and "Embed my capture files in sessions" (saved with the session). Built fresh each
+    // time it opens; handleSettingsChoice() acts on the item picked.
+    juce::PopupMenu buildSettingsMenu();
+    void handleSettingsChoice(int itemId);
+    enum SettingsItem
+    {
+        themeLight = 1,
+        themeDark,
+        embedModels,
+    };
 
     void paint(juce::Graphics&) override;
     void resized() override;

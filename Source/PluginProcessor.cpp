@@ -36,6 +36,15 @@ UmbrielProcessor::UmbrielProcessor()
     scratch.assign((size_t) currentBlockSize, 0.0f);
     engine.prepare(currentSampleRate, currentBlockSize, currentParameters());
 
+    // N11b: Level lock renders on its own thread; a result for a capture (or settings) since replaced is dropped.
+    levelLockWorker = std::make_unique<engine::levellock::Worker>(
+        [this](const engine::LevelLockGains& gains, int generation)
+        {
+            const std::lock_guard<std::mutex> lock(levelLockMutex);
+            if (generation == levelLockGeneration)
+                engine.setLevelLockGains(gains);
+        });
+
     // Slimmable size changes and model resets after a NaN aren't real-time safe, so they're applied from the
     // message thread, which also deletes the instances the audio thread has retired and runs the tuner (~30 Hz).
     startTimerHz(30);
@@ -179,6 +188,17 @@ engine::Engine::Parameters UmbrielProcessor::currentParameters() const
     s.fizzHz = value(at(ids::fizzFreq));
     p.trueDi = flag(at(ids::trueDi));
     p.captureFullRange = captureFullRange.load();
+
+    // N11b: modes and Level lock.
+    s.mode = static_cast<engine::Mode>(juce::jlimit(0, 3, juce::roundToInt(value(at(ids::mode)))));
+    s.blend = 0.01f * value(at(ids::blend));
+    s.levelLock = flag(at(ids::levelLock));
+    const float lpfHz = value(at(ids::cleanLpf));
+    s.cleanLpfOn = lpfHz < ids::cleanLpfOffHz;
+    s.cleanLpfHz = juce::jmin(lpfHz, 1000.0f);
+    const float hpfHz = value(at(ids::ampHpf));
+    s.ampHpfOn = hpfHz > ids::ampHpfOffHz;
+    s.ampHpfHz = juce::jmax(hpfHz, 30.0f);
     return p;
 }
 
@@ -260,28 +280,239 @@ juce::String UmbrielProcessor::loadModel(Slot slot, std::unique_ptr<NamModel> lo
     return installModel(slot, std::move(loaded), nullptr);
 }
 
-juce::String UmbrielProcessor::installModel(Slot slot, std::unique_ptr<NamModel> loaded, const PendingReference* pending)
+juce::String UmbrielProcessor::loadModel(Slot slot, std::unique_ptr<NamModel> loaded,
+                                         std::unique_ptr<NamModel> shadow)
+{
+    return installModel(slot, std::move(loaded), nullptr, std::move(shadow));
+}
+
+juce::String UmbrielProcessor::installModel(Slot slot, std::unique_ptr<NamModel> loaded, const PendingReference* pending,
+                                            std::unique_ptr<NamModel> shadow)
 {
     if (loaded == nullptr)
         return "No model";
 
-    std::lock_guard<std::mutex> guard(loadMutex);
-    engine.reapRetired();
-    try
     {
-        const auto& spec = engine.getSpec();
-        loaded->prepare(spec.sampleRate, spec.maxBlockSize);
-        if (slot == Slot::model)
-            applyQuality(*loaded);
-    }
-    catch (const std::exception& e)
-    {
-        return loaded->getFile().getFileName() + ": " + e.what();
-    }
+        std::lock_guard<std::mutex> guard(loadMutex);
+        engine.reapRetired();
+        try
+        {
+            const auto& spec = engine.getSpec();
+            loaded->prepare(spec.sampleRate, spec.maxBlockSize);
+            if (slot == Slot::model)
+                applyQuality(*loaded);
+        }
+        catch (const std::exception& e)
+        {
+            return loaded->getFile().getFileName() + ": " + e.what();
+        }
 
-    publish(slot, std::move(loaded), pending);
+        const auto* installed = loaded.get();
+        publish(slot, std::move(loaded), pending);
+        if (slot == Slot::model)
+            startLevelLock(*installed, std::move(shadow));
+        else
+            setLevelLockCab(*installed, std::move(shadow));
+    }
+    // Outside loadMutex: the parameter change notifies listeners (the editor), which may call back in.
+    if (slot == Slot::model)
+        switchToSplitOnFirstCapture();
     return {};
 }
+
+// ---- N11b: modes and Level lock ----------------------------------------------------------------------------------
+
+void UmbrielProcessor::switchToSplitOnFirstCapture()
+{
+    if (captureEverLoaded.exchange(true))
+        return;
+    auto* mode = parameters.getParameter(umbriel::params::mode);
+    if (mode != nullptr && juce::roundToInt(value(at(umbriel::params::mode))) == umbriel::params::modeDi)
+        mode->setValueNotifyingHost(mode->convertTo0to1((float) umbriel::params::modeSplit));
+}
+
+void UmbrielProcessor::startLevelLock(const NamModel& installed, std::unique_ptr<NamModel> shadow)
+{
+    // The capture's normalisation gain as publish() gives the slot.
+    captureNormalisationGain = installed.hasLoudness()
+                                   ? juce::Decibels::decibelsToGain(targetLoudnessDb - (float) installed.getLoudness())
+                                   : 1.0f;
+    if (shadow == nullptr && installed.getFile().existsAsFile())
+    {
+        try
+        {
+            shadow = NamModel::load(installed.getFile());
+        }
+        catch (const std::exception&)
+        {
+            shadow.reset(); // Level lock stays at unity for this capture
+        }
+    }
+    if (shadow != nullptr)
+    {
+        try
+        {
+            shadow->prepare(engine.getSpec().sampleRate, levelLockRenderBlock);
+            // The shadow plays at the size the capture plays at (Quality).
+            if (auto* slimmable = shadow->getSlimmable())
+                slimmable->SetSlimmableSize(appliedQuality == qualityFull ? 1.0 : 0.0);
+        }
+        catch (const std::exception&)
+        {
+            shadow.reset();
+        }
+    }
+
+    const std::lock_guard<std::mutex> lock(levelLockMutex);
+    ++levelLockGeneration;
+    levelLockShadow = std::move(shadow);
+    levelLockDirty = false;
+    levelLockHasSubmitted = false;
+    if (levelLockShadow != nullptr)
+    {
+        // The gains playing now stay until this capture's arrive (a render later), so the level moves once, ramped,
+        // instead of dropping to unity first and jumping again when the render lands.
+        submitLevelLock(levelLockInputsNow());
+    }
+    else
+    {
+        // Nothing can render this capture: unity (Split, the reference, is 1 either way).
+        levelLockWorker->cancel();
+        engine.setLevelLockGains({});
+    }
+}
+
+void UmbrielProcessor::resizeLevelLockShadow()
+{
+    std::shared_ptr<NamModel> shadow;
+    {
+        const std::lock_guard<std::mutex> lock(levelLockMutex);
+        if (levelLockShadow == nullptr || levelLockShadow->getSlimmable() == nullptr)
+            return;
+        // A result rendered at the old size is dropped; the gains playing now stay until the new size's arrive (the
+        // same capture at the other size is within about 1 dB, so nothing jumps meanwhile).
+        ++levelLockGeneration;
+        levelLockWorker->cancel();
+        shadow = levelLockShadow;
+    }
+    // Outside levelLockMutex (a delivery in flight takes it). A cancelled render stops within one render block, and
+    // under loadMutex nothing can submit another, so once idle the worker no longer touches the shadow.
+    if (!levelLockWorker->waitUntilIdle(5000))
+        return; // can't happen short of a hung worker; the gains stay as they are
+    try
+    {
+        shadow->getSlimmable()->SetSlimmableSize(appliedQuality == qualityFull ? 1.0 : 0.0);
+    }
+    catch (const std::exception&)
+    {
+        return;
+    }
+    const std::lock_guard<std::mutex> lock(levelLockMutex);
+    submitLevelLock(levelLockInputsNow());
+}
+
+void UmbrielProcessor::setLevelLockCab(const NamModel& installed, std::unique_ptr<NamModel> shadow)
+{
+    if (shadow == nullptr && installed.getFile().existsAsFile())
+    {
+        try
+        {
+            shadow = NamModel::load(installed.getFile());
+        }
+        catch (const std::exception&)
+        {
+            shadow.reset(); // Level lock renders without this cab
+        }
+    }
+    if (shadow != nullptr)
+    {
+        try
+        {
+            shadow->prepare(engine.getSpec().sampleRate, levelLockRenderBlock);
+        }
+        catch (const std::exception&)
+        {
+            shadow.reset();
+        }
+    }
+    // The timer sees the changed inputs (the cab is one of them) and recomputes.
+    const std::lock_guard<std::mutex> lock(levelLockMutex);
+    levelLockCab = std::move(shadow);
+}
+
+void UmbrielProcessor::resetLevelLock()
+{
+    const std::lock_guard<std::mutex> lock(levelLockMutex);
+    ++levelLockGeneration;
+    levelLockWorker->cancel();
+    levelLockShadow.reset();
+    levelLockDirty = levelLockHasSubmitted = false;
+    engine.setLevelLockGains({});
+}
+
+engine::levellock::Inputs UmbrielProcessor::levelLockInputsNow() const
+{
+    const auto p = currentParameters();
+    engine::levellock::Inputs inputs;
+    inputs.split = p.split;
+    inputs.inputGain = p.inputGain * p.calibrationGain;
+    inputs.captureGain = p.normalize ? captureNormalisationGain : 1.0f;
+    inputs.cabInPath = p.cabEnabled && ir != nullptr;
+    inputs.cab = inputs.cabInPath ? levelLockCab : nullptr;
+    return inputs;
+}
+
+void UmbrielProcessor::submitLevelLock(const engine::levellock::Inputs& inputs)
+{
+    levelLockSubmitted = inputs;
+    levelLockHasSubmitted = true;
+    levelLockDirty = false;
+    levelLockWorker->request(levelLockShadow, inputs, engine.getSpec().sampleRate, levelLockRenderBlock,
+                             levelLockGeneration);
+}
+
+void UmbrielProcessor::updateLevelLock(bool immediate)
+{
+    std::lock_guard<std::mutex> guard(loadMutex);
+    const std::lock_guard<std::mutex> lock(levelLockMutex);
+    if (levelLockShadow == nullptr)
+        return;
+    const auto now = levelLockInputsNow();
+    if (levelLockHasSubmitted && now.sameTableAs(levelLockSubmitted))
+    {
+        levelLockDirty = false;
+        return;
+    }
+    if (!immediate)
+    {
+        // Debounced: wait until the inputs have held still for levelLockDebounceMs (a drag recomputes once).
+        const auto ms = juce::Time::getMillisecondCounter();
+        if (!levelLockDirty || !now.sameTableAs(levelLockPending))
+        {
+            levelLockDirty = true;
+            levelLockPending = now;
+            levelLockDirtySince = ms;
+            return;
+        }
+        if (ms - levelLockDirtySince < (juce::uint32) levelLockDebounceMs)
+            return;
+    }
+    // The generation is kept: these gains are for the same capture, so a result still on its way may land first;
+    // this newer request replaces it when it arrives.
+    submitLevelLock(now);
+}
+
+bool UmbrielProcessor::waitForLevelLock(int timeoutMs)
+{
+    return levelLockWorker->waitUntilIdle(timeoutMs);
+}
+
+bool UmbrielProcessor::isLevelLockBusy()
+{
+    return levelLockWorker->isBusy();
+}
+
+// ---- end N11b -----------------------------------------------------------------------------------------------------
 
 void UmbrielProcessor::clear(Slot slot)
 {
@@ -297,6 +528,14 @@ void UmbrielProcessor::publish(Slot slot, std::unique_ptr<NamModel> newModel)
 
 void UmbrielProcessor::publish(Slot slot, std::unique_ptr<NamModel> newModel, const PendingReference* pending)
 {
+    if (slot == Slot::model && newModel == nullptr)
+        resetLevelLock(); // N11b: no capture, nothing to lock to
+    if (slot == Slot::ir && newModel == nullptr)
+    {
+        const std::lock_guard<std::mutex> lock(levelLockMutex);
+        levelLockCab.reset(); // N11b: no cab for Level lock to render (the timer recomputes)
+    }
+
     // A fresh instance of the file already playing (a Quality switch) keeps the slot's reference if the file still
     // holds the same bytes; a load records its own (pending); anything else drops it.
     const auto* previous = slotRef(slot);
@@ -346,6 +585,7 @@ void UmbrielProcessor::timerCallback()
     resetPoisonedModels();
     syncQualityToModel();
     analyseTuner();
+    updateLevelLock();
 }
 
 umbriel::analysis::TunerReading UmbrielProcessor::analyseTuner()
@@ -429,6 +669,7 @@ void UmbrielProcessor::syncQualityToModel()
             next->prepare(spec.sampleRate, spec.maxBlockSize);
             applyQuality(*next);
             publish(Slot::model, std::move(next));
+            resizeLevelLockShadow(); // the shadow follows the new size; the gains stay until its own arrive
             return;
         }
         catch (const std::exception& e)
@@ -530,14 +771,16 @@ void UmbrielProcessor::setStateInformation(const void* data, int sizeInBytes)
     {
         juce::ValueTree param(state::paramType);
         param.setProperty("id", params::registry[i].id, nullptr);
-        // Tuner Mute is momentary: a session saved while tuning must not reopen silent.
-        const bool momentary = juce::String(params::registry[i].id) == params::tunerMute;
-        param.setProperty("value", momentary ? params::registry[i].defaultValue : session.params[i], nullptr);
+        // Every parameter restores as saved, Tuner Mute included (like Mute): hosts and validators rely on exact recall.
+        param.setProperty("value", session.params[i], nullptr);
         paramTree.appendChild(param, nullptr);
     }
     parameters.replaceState(paramTree);
 
     setEmbedModelsInSession(session.embedModels);
+    // N11b: a session that refers to a capture (even a missing one) keeps its mode when that capture loads; one
+    // without a capture switches DI -> Split at its first load, as a fresh instance does.
+    captureEverLoaded.store(!session.slots[(size_t) umbriel::state::ampSlot].isEmpty());
     for (const auto slot : { Slot::model, Slot::ir })
     {
         const auto index = (size_t) slotIndex(slot);

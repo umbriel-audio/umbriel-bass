@@ -616,6 +616,10 @@ public:
             auto reference = makeProcessor(rate, 512);
             setParameter(*reference, ids::input, 6.0f);
             setParameter(*reference, ids::eqOn, 0.0f);
+            // N11b: the DI path now carries the crossover allpass (phase only), so the reference bypasses the split path
+            // altogether: the full-range seam with an empty slot is trim, Sub HPF, DC block and limiter alone (the raw
+            // dry path, independent of True DI). True DI picking up the allpass (or any other stage) fails this.
+            reference->setCaptureFullRangeForTesting(true);
             const auto expected = render(*reference, input).output;
 
             for (const bool safeDiToo : { false, true })
@@ -836,11 +840,11 @@ public:
             expectGreaterThan(quietest, 0.02f, "silent block");
         }
 
-        beginTest("DI <-> split crossfade at the Split frequency: the dip (the LR sum is -1 there) stays inside the 20 ms fade");
+        beginTest("DI <-> split crossfade at the Split frequency: no dip beyond 3 dB (the DI is phase-matched to the LR sum)");
         {
-            // Known limit (N11b owns the mode crossfades): the LR4 sum is an allpass equal to -1 at Split, so halfway
-            // through the linear DI <-> split fade a tone at Split cancels. Theory for a linear fade s over 20 ms: the
-            // level is |1 - 2s|, below -6 dB for 10 ms and below -3 dB for 14.2 ms. The bounds hold the dip to that.
+            // The LR4 sum is an allpass equal to -1 at Split. Before N11b the raw DI was faded against it, so a tone at
+            // Split cancelled halfway through the 20 ms fade (-35 dB). The DI now runs through the same allpass, so the
+            // fade is between two equal signals: the bound is 3 dB, anywhere, and nothing below -1 dB outside the fade.
             const double splitHz = 150.0;
             auto processor = makeProcessor(rate, 256);
             setNeutral(*processor);
@@ -877,9 +881,8 @@ public:
                 logMessage("DI <-> split at Split (" + juce::String(splitHz, 0) + " Hz), " + label + ": deepest " + juce::String(toDb(deepest), 1)
                            + " dB, below -6 dB for " + juce::String(1000.0 * (double) below6 / rate, 2) + " ms, below -3 dB for "
                            + juce::String(1000.0 * (double) below3 / rate, 2) + " ms; settled " + juce::String(settled, 3) + " dB");
-                expectLessThan(toDb(deepest), -6.0, "precondition: the dip shows, " + label);
-                expectLessOrEqual(1000.0 * (double) below6 / rate, 11.0, "dip below -6 dB longer than the fade allows, " + label);
-                expectLessOrEqual(1000.0 * (double) below3 / rate, 15.0, "dip below -3 dB longer than the fade allows, " + label);
+                expectGreaterThan(toDb(deepest), -3.0, "dip at Split, " + label);
+                expectEquals((int) below3, 0, "below -3 dB, " + label);
                 expectEquals((int) outside, 0, "dip outside the 20 ms fade, " + label);
                 expectWithinAbsoluteError(settled, 0.0, 0.1, "level after the fade, " + label);
             }
@@ -914,6 +917,9 @@ public:
             expectLessThan(sweeping, 2.0f * steady, "zipper or click while sweeping");
         }
 
+        // N11b: the DI path is phase-matched to the crossover (its allpass at Split, so mode changes and capture loads
+        // don't cancel at Split). Split and Slope therefore set the DI's phase, never its magnitude; every other split
+        // setting must leave it bit-identical.
         beginTest("No capture: the split is inaudible, whatever its settings (the DI path is unchanged)");
         {
             std::vector<float> input = test_signals::logSweep(rate, 30.0, 12000.0, (size_t) (1.5 * rate), 0.4f);
@@ -922,7 +928,8 @@ public:
             auto moved = makeProcessor(rate, 512);
             for (const auto* id : splitIds)
             {
-                if (juce::String(id) == ids::trueDi)
+                const auto name = juce::String(id);
+                if (name == ids::trueDi || name == ids::splitFreq || name == ids::splitSlope)
                     continue;
                 const auto* spec = ids::find(id);
                 setParameter(*moved, id, spec->defaultValue == spec->maxValue ? spec->minValue : spec->maxValue);
@@ -933,6 +940,32 @@ public:
                 worst = std::max(worst, std::abs(out[i] - expected[i]));
             expectEquals(worst, 0.0f, "the split leaked into the DI path");
             expectGreaterThan(rms(out), 0.05, "precondition: signal");
+        }
+
+        beginTest("No capture: Split and Slope set only the DI's phase (the crossover allpass); its magnitude stays flat");
+        {
+            double worst = 0.0;
+            for (const float split : { 50.0f, 150.0f, 1000.0f })
+                for (const float slope : { 0.0f, 1.0f })
+                {
+                    auto processor = makeProcessor(rate, 512);
+                    setParameter(*processor, ids::limiterOn, 0.0f);
+                    setParameter(*processor, ids::splitFreq, split);
+                    setParameter(*processor, ids::splitSlope, slope);
+                    for (const double f : { 40.0, 100.0, 150.0, 400.0, 1000.0, 4000.0, 12000.0 })
+                    {
+                        const auto tone = test_signals::sine(rate, f, (size_t) (0.5 * rate), 0.25f);
+                        auto reference = makeProcessor(rate, 512); // the chain's own response (Sub HPF, DC block)
+                        setParameter(*reference, ids::limiterOn, 0.0f);
+                        setParameter(*reference, ids::splitFreq, 150.0f);
+                        const auto from = (size_t) (0.25 * rate);
+                        const auto a = toneAmplitude(render(*processor, tone).output, rate, f, from, tone.size());
+                        const auto b = toneAmplitude(render(*reference, tone).output, rate, f, from, tone.size());
+                        worst = std::max(worst, std::abs(toDb(a / b)));
+                    }
+                }
+            logMessage("DI magnitude across Split 50/150/1000 Hz, LR2/LR4: worst " + juce::String(worst, 4) + " dB");
+            expectLessThan(worst, 0.1, "the DI's magnitude doesn't depend on Split or Slope");
         }
     }
 

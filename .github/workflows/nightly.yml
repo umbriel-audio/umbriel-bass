@@ -1,0 +1,130 @@
+# Nightly soak, lifecycle and perf (N30). Never part of the per-push gates (ci.yml): UmbrielBassSoak is excluded from
+# the default build and only this workflow and ./build.ps1 -Soak build it.
+#
+# Tolerances for shared GitHub runners (the local defaults are the spec's numbers; see Tests/SoakHarness.h):
+#   --cpu-budget 16       C1 is 8% of one core on the dev desktop; runners are slower, shared vCPUs, so the nightly
+#                         fails at 2x C1. A real regression (e.g. a second capture instance, AVX2 lost) still trips it.
+#   --l5-tolerance 0.25   L5 is +-10% on the dev desktop; noisy neighbours get 25%. Denormal stalls cost 2-10x.
+#   --max-glitch-rate 0.005  blocks over the 1333 us budget, as a share of all blocks. The harness runs offline at
+#                         normal thread priority beside the message thread's loads, so a preempted block counts; a chain
+#                         that is really too slow glitches on most blocks. The rate alone can't see a periodic dropout
+#                         (one block in 200 is 0.5%), so two pattern verdicts sit beside it:
+#   --max-glitchy-seconds 0.5  at most half of the 1 s windows of audio may hold an over-budget block. Scheduler noise is
+#                         rare or bursty; a steady dropout touches every second. Random noise up to ~0.09% of blocks
+#                         (about 23x the dev desktop's 0.004%) passes; any dropout repeating more often than every 2 s
+#                         of audio fails (one in 200 blocks fills 100% of seconds). Dev default 0.10.
+#   --max-glitches-per-second 16  the most over-budget blocks in any sliding 1 s window (750 blocks). A preemption usually
+#                         costs one block, so a bad scheduler second stays in single digits; a burst of dropouts doesn't.
+#                         Dev default 8.
+# The self-tests judge their injected faults with these same tolerances, so each fault is proven to fail the nightly.
+# Timing and memory verdicts are never applied in sanitizer builds (the Linux jobs run the same harness for RTSan and
+# ASan/UBSan coverage of swaps, editor and state cycles across threads).
+name: Nightly
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      soak_seconds:
+        description: 'Seconds of audio for the Windows soak (3600 = G1''s hour)'
+        default: '3600'
+        required: false
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows-soak:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # Self-tests (each check must catch a deliberate fault), 1000x/500x lifecycle, perf, then the soak.
+      - name: Soak, lifecycle and perf (Release)
+        shell: pwsh
+        env:
+          SOAK_SECONDS: ${{ github.event.inputs.soak_seconds || '3600' }}
+        run: >
+          ./build.ps1 -Soak -SoakSeconds $env:SOAK_SECONDS
+          -SoakArgs @('--cpu-budget', '16', '--l5-tolerance', '0.25', '--max-glitch-rate', '0.005',
+          '--max-glitchy-seconds', '0.5', '--max-glitches-per-second', '16')
+
+      - name: Job summary
+        if: always()
+        shell: pwsh
+        run: |
+          "## Umbriel Bass nightly (Windows, Release)" | Add-Content $env:GITHUB_STEP_SUMMARY
+          Get-ChildItem build/soak -Filter *.md -ErrorAction SilentlyContinue | Sort-Object Name |
+            ForEach-Object { Get-Content $_.FullName | Add-Content $env:GITHUB_STEP_SUMMARY }
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-windows-reports
+          path: build/soak
+          if-no-files-found: ignore
+
+  # The same harness under sanitizers: RTSan makes every tracked processBlock a real-time context (malloc, free, locks
+  # and blocking calls abort), ASan/UBSan catch memory errors across the swap / editor / state threads. No timing here.
+  linux-sanitizer-soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [asan-ubsan, rtsan]
+    env:
+      CC: clang-21
+      CXX: clang++-21
+      LLVM_BIN: /usr/lib/llvm-21/bin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install clang and JUCE's Linux dependencies
+        run: |
+          wget -q https://apt.llvm.org/llvm.sh
+          sudo bash llvm.sh 21
+          sudo apt-get install -y --no-install-recommends ninja-build xvfb xauth libclang-rt-21-dev llvm-21 \
+            libasound2-dev libjack-jackd2-dev ladspa-sdk libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev \
+            libxi-dev libglu1-mesa-dev mesa-common-dev libegl-dev
+
+      - name: Build UmbrielBassSoak (${{ matrix.sanitizer }})
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DUMBRIEL_SANITIZE=${{ matrix.sanitizer }}
+          cmake --build build/linux --target UmbrielBassSoak
+          echo "SOAK_EXE=$(find build/linux -type f -name UmbrielBassSoak -perm -u+x | head -n 1)" >> "$GITHUB_ENV"
+
+      - name: Self-tests, lifecycle and a 15-minute soak (${{ matrix.sanitizer }})
+        env:
+          ASAN_OPTIONS: halt_on_error=1:detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          RTSAN_OPTIONS: halt_on_error=1
+        run: |
+          export PATH="$LLVM_BIN:$PATH"
+          xvfb-run -a "$SOAK_EXE" SelfTest Lifecycle Soak --seconds 900 --lifecycle-instances 300 \
+            --lifecycle-editors 150 --out build/soak
+
+      - name: Job summary
+        if: always()
+        run: |
+          echo "## Umbriel Bass nightly (Linux, ${{ matrix.sanitizer }})" >> "$GITHUB_STEP_SUMMARY"
+          cat build/soak/*.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-linux-${{ matrix.sanitizer }}-reports
+          path: build/soak
+          if-no-files-found: ignore

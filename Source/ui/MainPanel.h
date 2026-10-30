@@ -48,6 +48,8 @@ public:
     juce::String getDrawerTitle(int index) const;
     SlotView& getSlotView(UiModel::Slot slot) noexcept { return slot == UiModel::Slot::model ? captureSlot : cabSlot; }
     juce::Component& getHero() noexcept { return hero; }
+    // The slot card's contextual button: Reconnect (missing/failed) or "Use this file" (changed).
+    void runSlotAction(UiModel::Slot slot);
 
 private:
     struct Drawer

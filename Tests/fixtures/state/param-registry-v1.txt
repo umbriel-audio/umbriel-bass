@@ -56,3 +56,8 @@ cabPlacement v3 choice "Cab Placement" range=[0.000, 1.000] step=1.000 default=0
 fizzAuto v3 bool "Fizz Auto" range=[0.000, 1.000] step=1.000 default=1.000 unit=""
 fizzFreq v3 float "Fizz" range=[2000.000, 20000.000] step=1.000 default=5500.000 unit="Hz" skew=0.486
 trueDi v3 bool "True DI" range=[0.000, 1.000] step=1.000 default=0.000 unit=""
+mode v4 choice "Mode" range=[0.000, 3.000] step=1.000 default=3.000 unit="" choices="Split|Blend|Amp|DI"
+blend v4 float "Blend" range=[0.000, 100.000] step=0.100 default=50.000 unit="%"
+levelLock v4 bool "Level Lock" range=[0.000, 1.000] step=1.000 default=1.000 unit=""
+cleanLpf v4 float "Clean LPF" range=[60.000, 1050.000] step=1.000 default=1050.000 unit="Hz" skew=0.420
+ampHpf v4 float "Amp HPF" range=[25.000, 500.000] step=1.000 default=25.000 unit="Hz" skew=0.400

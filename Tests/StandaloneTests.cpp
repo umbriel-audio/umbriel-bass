@@ -3,16 +3,20 @@
 
 // Standalone practice rig (Source/standalone/): autosave cadence and atomic writes, crash recovery's choice of
 // autosave (newest valid, previous copy, defaults, crash-loop guard), clean exits, device-setup XML and the
-// missing-device decision, and the Safe DI / Tuner Mute switches. All headless, in a scratch folder per test.
+// missing-device decision, the Safe DI / True DI / Tuner Mute switches and the title-bar layout. All headless, in a
+// scratch folder per test.
 
 #include <optional>
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "PluginEditor.h"
 #include "PluginProcessor.h"
 #include "standalone/DeviceMemory.h"
+#include "standalone/InputPicker.h"
 #include "standalone/ParameterToggle.h"
 #include "standalone/SessionAutosave.h"
+#include "standalone/TitleBarLayout.h"
 #include "state/ParamIds.h"
 
 namespace
@@ -74,6 +78,9 @@ public:
         crashLoopGuard();
         deviceMemory();
         switches();
+        inputPicker();
+        trueDiSwitch();
+        titleBarLayout();
     }
 
 private:
@@ -409,6 +416,164 @@ private:
             expect(raw->load() < 0.5f && !isSwitchOn(processor, id), juce::String(id) + " is off after two");
         }
         expect(!toggleSwitch(processor, "noSuchParameter"), "an unknown ID does nothing");
+    }
+
+    void inputPicker()
+    {
+        using Setup = juce::AudioDeviceManager::AudioDeviceSetup;
+        beginTest("Input picker: one item per device input, named Input 1, Input 2, ...");
+        {
+            const auto items = InputPicker::itemsFor({ "Input 1", "2", "Hi-Z", "" });
+            expectEquals(items.joinIntoString("|"), juce::String("Input 1|Input 2|Input 3 (Hi-Z)|Input 4"));
+            expect(InputPicker::itemsFor({}).isEmpty(), "no device: no items");
+        }
+
+        beginTest("Input picker: the selection goes into the device setup and survives its saved XML");
+        {
+            Setup setup; // JUCE's default: the first input channel
+            expect(setup.useDefaultInputChannels);
+            expectEquals(InputPicker::selectedChannel(setup, 2), 0, "default channels play Input 1");
+            expectEquals(InputPicker::selectedChannel(setup, 0), -1, "a device without inputs selects nothing");
+
+            expect(InputPicker::select(setup, 1, 2), "Input 2 is selectable on a 2-input device");
+            expect(!setup.useDefaultInputChannels, "an explicit choice, not JUCE's default");
+            expectEquals(setup.inputChannels.countNumberOfSetBits(), 1, "exactly one input (the plugin is mono)");
+            expect(setup.inputChannels[1], "Input 2's channel is the one opened");
+            expectEquals(InputPicker::selectedChannel(setup, 2), 1);
+
+            const auto before = setup;
+            expect(!InputPicker::select(setup, 2, 2), "out of range");
+            expect(!InputPicker::select(setup, -1, 2), "negative");
+            expect(setup.inputChannels == before.inputChannels, "a refused choice leaves the setup alone");
+
+            // As AudioDeviceManager saves the setup (audioDeviceInChans: the mask in binary) and reads it back.
+            juce::XmlElement xml("DEVICESETUP");
+            xml.setAttribute("deviceType", "ASIO");
+            xml.setAttribute("audioDeviceInChans", setup.inputChannels.toString(2));
+            expectEquals(InputPicker::savedChannel(xml), 1, "the saved setup records Input 2");
+            juce::BigInteger restored;
+            restored.parseString(xml.getStringAttribute("audioDeviceInChans"), 2);
+            expect(restored == setup.inputChannels, "the mask round-trips as JUCE parses it");
+            expectEquals(InputPicker::savedChannel(juce::XmlElement("DEVICESETUP")), -1, "no saved choice");
+
+            expect(InputPicker::select(setup, 0, 4));
+            expect(setup.inputChannels[0] && !setup.inputChannels[1], "switching back clears Input 2");
+        }
+
+        beginTest("No-signal hint: shown after a few seconds of silence while the device runs, gone with signal");
+        {
+            SilenceWatcher watcher(-60.0, 4000);
+            const double quiet = juce::Decibels::decibelsToGain(-80.0), playing = juce::Decibels::decibelsToGain(-20.0);
+            expect(!watcher.update(quiet, true, 0), "not straight away");
+            expect(!watcher.update(quiet, true, 3999), "not before the wait");
+            expect(watcher.update(quiet, true, 4000), "after 4 s of silence");
+            expect(!watcher.update(playing, true, 4100), "a note hides it at once");
+            expect(!watcher.update(quiet, true, 7000), "silence starts the wait again");
+            expect(watcher.update(quiet, true, 11000), "after 4 s of silence again");
+            expect(!watcher.update(quiet, false, 12000), "no hint while the device is stopped");
+            expect(!watcher.update(quiet, true, 12100), "a restarted device waits again");
+            expect(!watcher.update(quiet, true, 16099));
+            expect(watcher.update(quiet, true, 16100));
+            watcher.reset();
+            expect(!watcher.update(quiet, true, 16200), "a new input waits again");
+            expect(SilenceWatcher::hintFor(1).contains("Input 2"), SilenceWatcher::hintFor(1));
+        }
+    }
+
+    void trueDiSwitch()
+    {
+        beginTest("Title bar: Safe DI, True DI and Tuner Mute switches, True DI flips trueDi");
+        juce::StringArray ids;
+        for (const auto& spec : titleBarSwitches)
+            ids.add(spec.id);
+        expectEquals(ids.joinIntoString(","), juce::String("safeDi,trueDi,tunerMute"));
+        UmbrielProcessor processor;
+        const auto* raw = processor.parameters.getRawParameterValue("trueDi");
+        expect(raw != nullptr, "precondition: the build has trueDi");
+        if (raw == nullptr)
+            return;
+        expect(raw->load() < 0.5f, "True DI starts off");
+        expect(toggleSwitch(processor, "trueDi"));
+        expect(raw->load() > 0.5f && isSwitchOn(processor, "trueDi"), "one click turns True DI on");
+        expect(toggleSwitch(processor, "trueDi"));
+        expect(raw->load() < 0.5f, "a second click turns it off");
+    }
+
+    void titleBarLayout()
+    {
+        beginTest("Title bar: switches, input picker, hint, title and window buttons never overlap, at any width");
+        // A real DocumentWindow (never put on screen) places the window buttons and sizes the bar as the app's does.
+        const juce::String title("Umbriel Bass");
+        juce::DocumentWindow window(title, juce::Colours::black,
+                                    juce::DocumentWindow::minimiseButton | juce::DocumentWindow::closeButton, false);
+        window.setTitleBarButtonsRequired(juce::DocumentWindow::minimiseButton | juce::DocumentWindow::closeButton,
+                                          false); // as StandaloneFilterWindow does: on the right
+        const int minWidth = juce::roundToInt(UmbrielEditor::baseWidth * UmbrielEditor::minScale);
+        const int maxWidth = juce::roundToInt(UmbrielEditor::baseWidth * UmbrielEditor::maxScale);
+        std::vector<std::unique_ptr<juce::TextButton>> buttons;
+        for (const auto& spec : titleBarSwitches)
+            buttons.push_back(std::make_unique<juce::TextButton>(spec.text));
+
+        int checked = 0;
+        for (int width = minWidth; width <= maxWidth; width += 53)
+            for (const int hintChannel : { -1, 0, 31 }) // no hint, "Input 1", "Input 32"
+            {
+                window.setBounds(0, 0, width, 700);
+                TitleBarInput in;
+                in.windowWidth = width;
+                in.titleBarHeight = window.getTitleBarHeight();
+                const int buttonHeight = in.titleBarHeight - 8;
+                for (auto& button : buttons)
+                    in.switchWidths.push_back(button->getBestWidthForHeight(buttonHeight) + 4);
+                in.windowButtonsLeft = width;
+                for (auto* button : { window.getCloseButton(), window.getMinimiseButton() })
+                    if (button != nullptr && button->getX() > width / 2)
+                        in.windowButtonsLeft = juce::jmin(in.windowButtonsLeft, button->getX());
+                in.titleTextWidth = titleTextWidthFor(title, in.titleBarHeight);
+                in.hintShown = hintChannel >= 0;
+                in.hintWidth = in.hintShown ? hintWidthFor(SilenceWatcher::hintFor(hintChannel)) : 0;
+                const auto layout = layoutTitleBar(in);
+
+                const auto label = juce::String(width) + " px, hint " + juce::String(hintChannel) + ": ";
+                std::vector<std::pair<juce::String, juce::Rectangle<int>>> parts {
+                    { "Options", { 8, 6, 60, buttonHeight } }, // JUCE's own button
+                    { "picker", layout.picker },
+                };
+                for (size_t i = 0; i < layout.switches.size(); ++i)
+                    parts.emplace_back(titleBarSwitches[i].text, layout.switches[i]);
+                if (in.hintShown)
+                    parts.emplace_back("hint", layout.hint);
+                if (layout.titleShown)
+                    parts.emplace_back("title", layout.titleSpace);
+                for (auto* button : { window.getCloseButton(), window.getMinimiseButton() })
+                    if (button != nullptr)
+                        parts.emplace_back("window button", button->getBounds());
+
+                for (size_t i = 0; i < parts.size(); ++i)
+                {
+                    expect(parts[i].second.getX() >= 0 && parts[i].second.getRight() <= width,
+                           label + parts[i].first + " is outside the window: " + parts[i].second.toString());
+                    for (size_t j = i + 1; j < parts.size(); ++j)
+                        expect(!parts[i].second.intersects(parts[j].second),
+                               label + parts[i].first + " " + parts[i].second.toString() + " overlaps "
+                                   + parts[j].first + " " + parts[j].second.toString());
+                }
+                if (layout.titleShown && in.hintShown)
+                    expect(layout.titleSpace.getWidth() >= in.titleTextWidth, label + "the title fits beside the hint");
+                if (width == minWidth)
+                {
+                    expectEquals(layout.picker.getWidth(), in.pickerWidth, label + "the picker keeps its width");
+                    if (!in.hintShown)
+                        expect(layout.titleShown && layout.titleSpace.getWidth() >= in.titleTextWidth,
+                               label + "the whole title fits: " + layout.titleSpace.toString());
+                    else
+                        expect(layout.hint.getWidth() * 10 >= in.hintWidth * 7,
+                               label + "the hint is readable (at most squeezed to 70 %): "
+                                   + juce::String(layout.hint.getWidth()) + " of " + juce::String(in.hintWidth));
+                }
+                ++checked;
+            }
+        expectGreaterThan(checked, 30, "precondition: widths were checked");
     }
 };
 

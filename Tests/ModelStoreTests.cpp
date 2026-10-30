@@ -9,6 +9,7 @@
 #include <map>
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_cryptography/juce_cryptography.h>
 
 #include "PluginProcessor.h"
 #include "state/ModelStore.h"
@@ -63,6 +64,21 @@ const juce::File& scratch()
 
 // A store folder that doesn't exist yet.
 juce::File freshRoot() { return scratch().getChildFile("store-" + juce::Uuid().toDashedString()); }
+
+// session-schema1.bin was recorded against A2.nam checked out with CRLF line endings (its SHA-256 below). Checkouts
+// differ by platform, so rebuild exactly those bytes rather than depend on how A2.nam was checked out here.
+const juce::String a2RecordedSha { "27852034f4d6fb2923f4b9cc40a1bf79f7c0c5f6745156f25886f06edcd808e9" };
+juce::File a2AsRecorded()
+{
+    const auto file = scratch().getChildFile("recorded").getChildFile("A2.nam");
+    if (!file.existsAsFile())
+    {
+        file.getParentDirectory().createDirectory();
+        const auto text = a2Model().loadFileAsString().replace("\r\n", "\n").replace("\n", "\r\n");
+        file.replaceWithData(text.toRawUTF8(), text.getNumBytesAsUTF8());
+    }
+    return file;
+}
 
 juce::File copyTo(const juce::File& source, const juce::String& name)
 {
@@ -209,7 +225,10 @@ private:
             expectEquals(info.originalName, juce::String("vector.nam"), "the first name is kept");
             expectEquals(info.source, juce::String(state::sources::local));
             expect(info.imported.toMilliseconds() > 0, "import time recorded");
-            expectEquals(ModelStore::hashFile(a2Model()), juce::String("27852034f4d6fb2923f4b9cc40a1bf79f7c0c5f6745156f25886f06edcd808e9"));
+            // A2.nam's bytes depend on the checkout's line endings, so compare with the hash of the bytes as read.
+            juce::MemoryBlock a2Bytes;
+            expect(a2Model().loadFileAsData(a2Bytes) && a2Bytes.getSize() > 1000, "precondition: A2.nam readable");
+            expectEquals(ModelStore::hashFile(a2Model()), juce::SHA256(a2Bytes).toHexString());
         }
 
         beginTest("Import refuses other file types, empty and oversized files; find refuses malformed hashes");
@@ -726,14 +745,15 @@ private:
             restoreState(*v1, schema1);
             const auto amp = v1->getSlotStatus(Slot::model);
             expect(amp.status == SlotStatus::missing, "v1 fixture paths never exist");
-            expectEquals(amp.sha256, ModelStore::hashFile(a2Model()), "v1 fixture references A2.nam by hash");
+            expectEquals(ModelStore::hashFile(a2AsRecorded()), a2RecordedSha, "precondition: the recorded A2.nam bytes");
+            expectEquals(amp.sha256, a2RecordedSha, "v1 fixture references A2.nam by hash");
             expectEquals(amp.displayName, juce::String("A2.nam"));
             expectWithinAbsoluteError(v1->parameters.getRawParameterValue(params::input)->load(), 6.0f, 1.0e-4f);
             expectWithinAbsoluteError(v1->parameters.getRawParameterValue(params::compOn)->load(), 1.0f, 1.0e-4f);
             expectWithinAbsoluteError(v1->parameters.getRawParameterValue(params::eqBass)->load(), 3.0f, 1.0e-4f);
 
             ModelStore store(root);
-            expect(store.importFile(a2Model()).ok() && store.importFile(fixtureIr()).ok());
+            expect(store.importFile(a2AsRecorded()).ok() && store.importFile(fixtureIr()).ok());
             auto again = makeProcessor(root);
             restoreState(*again, schema1);
             expect(again->getSlotStatus(Slot::model).status == SlotStatus::loaded, "amp from the store");

@@ -9,6 +9,9 @@ namespace umbriel::ui
 {
 // One parameter, found by ID through the UiModel: a knob, toggle or choice box (by the parameter's type) with its
 // label, attached to the host parameter. If the ID is absent, it's a disabled placeholder in the given shape.
+// Keyboard: knobs take arrows (1 % of the range; Shift for fine), Page Up/Down (10 %), Home/End; toggles take Space or
+// Return; choices take the arrows. Screen readers get the parameter's full name, a description and the value with its
+// unit (the value text comes from the parameter itself).
 class BoundControl : public juce::Component, public juce::SettableTooltipClient
 {
 public:
@@ -31,17 +34,40 @@ public:
     juce::Slider& getSlider() noexcept { return slider; }
     juce::ToggleButton& getToggle() noexcept { return toggle; }
     juce::ComboBox& getCombo() noexcept { return combo; }
+    // The widget that takes keyboard focus and speaks for this control.
+    juce::Component& getFocusTarget() noexcept;
 
     void resized() override;
 
 private:
+    // Wraps a keyboard change in a host gesture, as a mouse drag is.
+    class Knob : public juce::Slider
+    {
+    public:
+        explicit Knob(BoundControl& owner) : owner(owner) {}
+        bool keyPressed(const juce::KeyPress&) override;
+
+    private:
+        BoundControl& owner;
+    };
+    class Toggle : public juce::ToggleButton
+    {
+    public:
+        bool keyPressed(const juce::KeyPress&) override;
+    };
+    class Choice : public juce::ComboBox
+    {
+    public:
+        bool keyPressed(const juce::KeyPress&) override;
+    };
+
     juce::String parameterId;
     juce::RangedAudioParameter* parameter = nullptr;
     Shape shape;
     juce::Label label;
-    juce::Slider slider;
-    juce::ToggleButton toggle;
-    juce::ComboBox combo;
+    Knob slider { *this };
+    Toggle toggle;
+    Choice combo;
     std::unique_ptr<juce::SliderParameterAttachment> sliderAttachment;
     std::unique_ptr<juce::ButtonParameterAttachment> buttonAttachment;
     std::unique_ptr<juce::ComboBoxParameterAttachment> comboAttachment;

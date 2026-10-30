@@ -36,4 +36,18 @@ inline bool toggleSwitch(juce::AudioProcessor& processor, const juce::String& id
     parameter->endChangeGesture();
     return true;
 }
+
+// The title bar's one-click switches, in order. trueDi is disabled while the build has no such parameter.
+struct TitleBarSwitch
+{
+    const char* id;
+    const char* text;
+    const char* tooltip;
+    char shortcut; // with Ctrl (Cmd on macOS)
+};
+inline constexpr TitleBarSwitch titleBarSwitches[] = {
+    { "safeDi", "Safe DI", "Safe DI: bypass Comp and the amp capture (Ctrl+D)", 'd' },
+    { "trueDi", "True DI", "True DI: your bass through trim, sub filter and limiter only (Ctrl+I)", 'i' },
+    { "tunerMute", "Tuner Mute", "Mute the output while tuning (Ctrl+T)", 't' },
+};
 } // namespace umbriel::standalone

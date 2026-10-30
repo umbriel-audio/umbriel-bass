@@ -8,6 +8,7 @@
 // build adds the parameter. Readings (meters, gain reduction, limiter, gate, tuner, NaN flag) come from the
 // processor's existing atomics. Message thread only.
 
+#include <array>
 #include <functional>
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -52,22 +53,43 @@ public:
     const Readings& getReadings() const noexcept { return readings; }
 
     // ---- Slots -------------------------------------------------------------------------------------------------
+    // The slot card's states (the processor's SlotStatus, as the N16 API describes them).
     enum class SlotState
     {
         empty,
         loaded,
-        missing, // a session refers to a file that isn't there (or didn't load): offer "Locate..."
+        missing, // a session refers to a file that isn't there: offer "Locate..." and "Reconnect"
+        failed,  // the session's file is there but didn't load: the reason, "Locate..." and "Reconnect"
+        changed, // the file at the saved path plays, but it isn't the one the session saved: "Use this file"
     };
     struct SlotInfo
     {
         SlotState state = SlotState::empty;
         juce::String name;   // file name, or the saved file name when missing
-        juce::String detail; // model description, or the saved path when missing
+        juce::String detail; // model description, the saved path when missing, or why it failed
+        juce::String note;   // after Locate...: says when the chosen file isn't the one the session saved
     };
     SlotInfo getSlotInfo(Slot slot) const;
-    // Loads (or locates) a file into a slot; returns an error message, empty on success.
+    // Loads a file into a slot; returns an error message, empty on success.
     juce::String loadFile(Slot slot, const juce::File& file);
+    // Locate...: loads a player-chosen file in place of the session's (UmbrielProcessor::relink) and keeps a note
+    // when it isn't the file the session was saved with. A session saved before hashes can't tell, so it gets no
+    // note. Returns the error, empty on success.
+    juce::String relink(Slot slot, const juce::File& file);
+    // "Use this file": accepts the changed file at the saved path as the session's file.
+    juce::String useChangedFile(Slot slot);
+    // Reconnect: resolves the session's reference again (after plugging a drive back in).
+    void reconnect(Slot slot);
     void clear(Slot slot);
+    // Whether a slot card offers Locate... rather than Load...
+    static bool needsLocate(SlotState state) noexcept
+    {
+        return state == SlotState::missing || state == SlotState::failed || state == SlotState::changed;
+    }
+
+    // ---- Settings saved with the session (not host parameters) ----------------------------------------------
+    bool getEmbedModelsInSession() const;
+    void setEmbedModelsInSession(bool embed);
 
     // ---- Quality (A2 Full/Lite) --------------------------------------------------------------------------------
     bool isQualityAvailable() const; // only A2 (slimmable) models have a Lite size
@@ -79,6 +101,14 @@ private:
     UmbrielProcessor& processor;
     Lookup lookup;
     Readings readings;
+    // Per slot: the note and the slot reference it was written for. It shows only while the slot still holds that
+    // reference, so a restore, Reconnect or rig load (anything that changes the reference or status) drops it.
+    struct RelinkNote
+    {
+        juce::String text;
+        umbriel::state::SlotReference forReference;
+    };
+    mutable std::array<RelinkNote, 2> relinkNotes;
     int lastNanTrips = 0;
     double nanFlagUntil = 0.0;
 };

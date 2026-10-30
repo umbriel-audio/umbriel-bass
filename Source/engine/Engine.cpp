@@ -104,7 +104,10 @@ bool Engine::prepare(double hostSampleRate, int maxHostBlockSize, const Paramete
     nanGuard.prepare(rate, block);
     gateDetector.reset(); // settings jump to the initial ones
 
-    split.prepare(rate, block, maxGateDelaySamples, initial.split, cab.isEnabled() && cab.hasActiveModel());
+    lastCapturePresent = amp.hasActiveModel();
+    lastSafeDi = initial.safeDi;
+    split.prepare(rate, block, maxGateDelaySamples, initial.split, cab.isEnabled() && cab.hasActiveModel(),
+                  mixFor(lastCapturePresent));
     trueDiDelay.prepare(2 * maxGateDelaySamples);
     const double installedDelay = amp.getInstalledDelay() + cab.getInstalledDelay();
     trueDiFade = { installedDelay, installedDelay, false, 0, amp.getFadeLength() };
@@ -191,6 +194,7 @@ void Engine::applyParameters(const Parameters& p)
     eq.setSettings(p.eq);
     safeDi = p.safeDi;
     split.setParameters(p.split);
+    splitSettings = p.split;
     wholeRigAmount.setTargetValue(p.split.cabWholeRig ? 1.0f : 0.0f);
     trueDiAmount.setTargetValue(p.trueDi ? 1.0f : 0.0f);
     limiterEnabled = p.limiterEnabled;
@@ -315,57 +319,86 @@ void Engine::processAtEngineRate(float* io, int numSamples)
     muteGain.process(io, numSamples);
 }
 
-// Runs the split around the amp slot and mixes it into io (the DI path) for the cab, and leaves the clean band's
-// cab bypass in cleanBypass (zero while the split isn't heard) for after the cab.
+// Runs the split path around the amp slot and mixes its DI, amp band and (Whole rig) clean band into io for the cab,
+// and leaves the clean band's cab bypass in cleanBypass (zero while the clean band isn't heard) for after the cab.
 void Engine::processSplit(float* io, int numSamples)
 {
-    // The split always runs, with the capture, so loading one or leaving Safe DI crossfades into a warm path. io
-    // itself stays the DI path until the split is mixed in.
+    // Every path always runs, with the capture, so loading one, leaving Safe DI or changing mode crossfades into a warm
+    // path.
     cab.beginBlock(); // Fizz Auto follows this block's cab
     split.setCabInPath(cab.isEnabled() && cab.hasActiveModel());
+    // This block's slot occupant decides the mix (beginBlock() takes a posted capture now, so the mix and every ramp
+    // start at this block's first sample however the host chunks): a capture load or clear (or Safe DI) ramps over
+    // 20 ms, a mode, Blend or Level lock change over 40 ms.
+    amp.beginBlock();
+    const bool capturePresent = amp.hasActiveModel();
+    const bool presenceChanged = capturePresent != lastCapturePresent || safeDi != lastSafeDi;
+    lastCapturePresent = capturePresent;
+    lastSafeDi = safeDi;
+    const double rampSeconds = presenceChanged ? safeDiFadeSeconds : SplitPath::modeFadeSeconds;
+    split.setMix(mixFor(capturePresent), (int) std::lround(rampSeconds * spec.sampleRate));
     split.processPre(io, numSamples);
     amp.process(split.ampBand(), numSamples);
     split.processPost(numSamples, amp.getBlockFade());
-    splitAmount.setTargetValue(amp.hasActiveModel() && !safeDi ? 1.0f : 0.0f);
 
-    // Mix. The cab is linear, so with s = split amount and w = Whole rig amount:
-    //   cab((1 - s) DI + s (amp + w clean)) + s (1 - w) clean
-    // is the DI path through the cab at s = 0, the cab on the amp band at w = 0 and after the sum at w = 1, and every
-    // crossfade between them on one cab instance.
-    const bool splitHeard = splitAmount.isSmoothing() || splitAmount.getTargetValue() > 0.0f;
-    if (splitHeard)
+    // Mix. The cab is linear, so with w = Whole rig amount:
+    //   cab(DI + amp + w clean) + (1 - w) clean
+    // is the cab on the DI and the amp band at w = 0 and after the sum at w = 1, and every crossfade between them on one
+    // cab instance. Each output already carries its mode weight, and a band at weight 0 is exactly 0.
+    const float* di = split.diOut();
+    const float* clean = split.cleanBand();
+    const float* ampOut = split.ampOut();
+    for (int i = 0; i < numSamples; ++i)
     {
-        const float* clean = split.cleanBand();
-        const float* ampOut = split.ampOut();
-        for (int i = 0; i < numSamples; ++i)
-        {
-            const auto n = (size_t) i;
-            const float s = splitAmount.getNextValue();
-            const float w = wholeRigAmount.getNextValue();
-            // Fully out means the DI alone: 0 * NaN is NaN, so a capture that blew up must not reach the mix.
-            if (s > 0.0f)
-            {
-                io[i] = dry[n] + s * (ampOut[n] + w * clean[n] - dry[n]);
-                cleanBypass[n] = s * (1.0f - w) * clean[n];
-            }
-            else
-            {
-                io[i] = dry[n];
-                cleanBypass[n] = 0.0f;
-            }
-        }
+        const auto n = (size_t) i;
+        const float w = wholeRigAmount.getNextValue();
+        io[i] = di[n] + ampOut[n] + w * clean[n];
+        cleanBypass[n] = (1.0f - w) * clean[n];
+    }
+    if (split.isCleanHeard())
         raise(meters.lowGlueGainReductionDb, split.getGlueGainReductionDb());
-    }
-    else
+    // Amp band not heard (DI, Safe DI, no capture): a capture that went non-finite (or ran away) must not leave it in
+    // the amp band's filters, to trip the guard (and quarantine a healthy capture) when the band is heard again. The
+    // capture itself stays: if it is still broken when the band returns, the NaN guard quarantines it then.
+    if (!split.isAmpHeard() && !split.isPostCaptureSane(numSamples))
+        split.resetPostCapture();
+}
+
+ModeMix Engine::mixFor(bool capturePresent) const noexcept
+{
+    const bool heard = capturePresent && !safeDi;
+    const auto mode = heard ? splitSettings.mode : Mode::di;
+    const float gain = heard && splitSettings.levelLock
+                           ? getLevelLockGains().gainFor(splitSettings.mode, splitSettings.blend)
+                           : 1.0f;
+    return ModeMix::make(mode, splitSettings.blend, splitSettings, gain, split.getMix());
+}
+
+void Engine::setLevelLockGains(const LevelLockGains& gains) noexcept
+{
+    constexpr auto points = (size_t) LevelLockGains::points;
+    const auto sane = [](float g) { return std::isfinite(g) ? std::clamp(g, 0.0f, 16.0f) : 1.0f; };
+    for (size_t i = 0; i < points; ++i)
     {
-        wholeRigAmount.skip(numSamples);
-        std::fill(cleanBypass.begin(), cleanBypass.begin() + numSamples, 0.0f);
-        // Not heard (Safe DI, or no capture): a capture that went non-finite (or ran away) must not leave it in the amp
-        // band's filters, to trip the guard (and quarantine a healthy capture) when the split is heard again. The
-        // capture itself stays: if it is still broken when the split returns, the NaN guard quarantines it then.
-        if (!split.isPostCaptureSane(numSamples))
-            split.resetPostCapture();
+        levelLockGains[i].store(sane(gains.split[i]), std::memory_order_relaxed);
+        levelLockGains[points + i].store(sane(gains.blend[i]), std::memory_order_relaxed);
     }
+    levelLockGains[2 * points].store(sane(gains.amp), std::memory_order_relaxed);
+    levelLockGains[2 * points + 1].store(sane(gains.di), std::memory_order_relaxed);
+}
+
+LevelLockGains Engine::getLevelLockGains() const noexcept
+{
+    constexpr auto points = (size_t) LevelLockGains::points;
+    LevelLockGains gains;
+    for (size_t i = 0; i < points; ++i)
+    {
+        gains.split[i] = levelLockGains[i].load(std::memory_order_relaxed);
+        gains.blend[i] = levelLockGains[points + i].load(std::memory_order_relaxed);
+    }
+    gains.amp = levelLockGains[2 * points].load(std::memory_order_relaxed);
+    gains.di = levelLockGains[2 * points + 1].load(std::memory_order_relaxed);
+    return gains;
 }
 
 // Fully in True DI: what the NaN guard's chain reset does to the processed path (Comp, split, slots, EQ), leaving

@@ -4,7 +4,8 @@
 // The Standalone's application (compiled into the Standalone format only, via JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP).
 // It is JUCE's StandaloneFilterApp plus the practice-rig parts (market G1): settings and autosaves in one folder,
 // crash recovery, a notice when the saved audio device is missing, the device saved as soon as it changes, and
-// one-click Safe DI and Tuner Mute in the title bar. The processor and editor are the same as the plugin's.
+// one-click Safe DI, True DI and Tuner Mute in the title bar, and an input picker with a "no signal on this input"
+// hint, laid out around the window title (TitleBarLayout.h). The processor and editor are the same as the plugin's.
 
 #include <juce_audio_plugin_client/juce_audio_plugin_client.h>
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -12,8 +13,10 @@
 #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
 
 #include "standalone/DeviceMemory.h"
+#include "standalone/InputPicker.h"
 #include "standalone/ParameterToggle.h"
 #include "standalone/SessionAutosave.h"
+#include "standalone/TitleBarLayout.h"
 #include "state/ParamIds.h"
 #include "state/SessionState.h"
 
@@ -102,7 +105,10 @@ private:
     juce::TextButton dismiss { "Dismiss" };
 };
 
-class StandaloneWindow final : public juce::StandaloneFilterWindow, private juce::Timer, private juce::KeyListener
+class StandaloneWindow final : public juce::StandaloneFilterWindow,
+                               private juce::Timer,
+                               private juce::KeyListener,
+                               private juce::ChangeListener
 {
 public:
     StandaloneWindow(const juce::String& title, std::unique_ptr<juce::StandalonePluginHolder> holder)
@@ -111,15 +117,46 @@ public:
                                      juce::ResizableWindow::backgroundColourId),
                                  std::move(holder))
     {
-        setupSwitch(safeDiButton, params::safeDi, "Safe DI: bypass Comp and the amp capture (Ctrl+D)");
-        setupSwitch(tunerMuteButton, params::tunerMute, "Mute the output while tuning (Ctrl+T)");
+        for (const auto& spec : titleBarSwitches)
+        {
+            auto button = std::make_unique<juce::TextButton>(spec.text);
+            button->setTooltip(spec.tooltip);
+            button->onClick = [this, id = spec.id]
+            {
+                if (auto* processor = getAudioProcessor())
+                    toggleSwitch(*processor, id);
+                refreshSwitches();
+            };
+            Component::addAndMakeVisible(*button);
+            switches.push_back(std::move(button));
+        }
+
+        inputPicker.setTitle("Input");
+        inputPicker.setTooltip("The interface input your bass is plugged into");
+        inputPicker.onChange = [this] { applyInputChoice(); };
+        Component::addAndMakeVisible(inputPicker);
+        signalHint.setColour(juce::Label::textColourId, juce::Colours::orange);
+        signalHint.setFont(juce::FontOptions(hintFontHeight));
+        signalHint.setMinimumHorizontalScale(0.7f); // squeezes rather than spilling when the window is narrow
+        Component::addChildComponent(signalHint);
+
         Component::addChildComponent(notices);
         addKeyListener(this);
+        if (pluginHolder != nullptr)
+            pluginHolder->deviceManager.addChangeListener(this);
         refreshSwitches();
+        refreshInputs();
+        resized(); // the base class laid out its title bar before these controls existed
         startTimerHz(10);
     }
 
-    ~StandaloneWindow() override { removeKeyListener(this); }
+    ~StandaloneWindow() override
+    {
+        stopTimer();
+        if (pluginHolder != nullptr)
+            pluginHolder->deviceManager.removeChangeListener(this);
+        removeKeyListener(this);
+    }
 
     void addNotice(const juce::String& notice)
     {
@@ -131,9 +168,7 @@ public:
     void resized() override
     {
         StandaloneFilterWindow::resized();
-        const int buttonHeight = getTitleBarHeight() - 8;
-        safeDiButton.setBounds(74, 6, 64, buttonHeight);
-        tunerMuteButton.setBounds(142, 6, 84, buttonHeight);
+        layoutTitleBarControls();
         if (auto* content = getContentComponent())
         {
             // Below JUCE's own "input is muted" strip, if it's showing: over the top of the editor.
@@ -146,49 +181,146 @@ public:
         }
     }
 
-private:
-    void setupSwitch(juce::TextButton& button, const char* id, const juce::String& tooltip)
+    // DocumentWindow::paint centres the title between the window buttons, which put it under the switches and the
+    // picker; this draws it (with the same LookAndFeel call) only in the space the title-bar layout left for it.
+    void paint(juce::Graphics& g) override
     {
-        button.setTooltip(tooltip);
-        button.onClick = [this, id]
-        {
-            if (auto* processor = getAudioProcessor())
-                toggleSwitch(*processor, id);
-            refreshSwitches();
-        };
-        Component::addAndMakeVisible(button);
+        juce::ResizableWindow::paint(g);
+        const auto bar = getTitleBarArea();
+        if (bar.isEmpty())
+            return;
+        juce::Graphics::ScopedSaveState saved(g);
+        g.reduceClipRegion(bar);
+        g.setOrigin(bar.getPosition());
+        const auto space = titleLayout.titleSpace.translated(-bar.getX(), 0);
+        // Hidden title: a title space past the bar's right edge, so the bar is filled but no text lands in the clip.
+        const int spaceX = titleLayout.titleShown ? space.getX() : bar.getWidth() + 1;
+        getLookAndFeel().drawDocumentWindowTitleBar(*this, g, bar.getWidth(), bar.getHeight(), spaceX,
+                                                    juce::jmax(1, space.getWidth()), nullptr, false);
+    }
+
+private:
+    void layoutTitleBarControls()
+    {
+        TitleBarInput in;
+        in.windowWidth = getWidth();
+        in.titleBarHeight = getTitleBarHeight();
+        const int buttonHeight = juce::jmax(0, in.titleBarHeight - 8);
+        for (auto& button : switches)
+            in.switchWidths.push_back(button->getBestWidthForHeight(buttonHeight) + 4);
+        in.windowButtonsLeft = getWidth();
+        for (auto* button : { getCloseButton(), getMinimiseButton(), getMaximiseButton() })
+            if (button != nullptr && button->getX() > getWidth() / 2)
+                in.windowButtonsLeft = juce::jmin(in.windowButtonsLeft, button->getX());
+        in.titleTextWidth = titleTextWidthFor(getName(), in.titleBarHeight);
+        in.hintShown = signalHint.isVisible();
+        in.hintWidth = hintWidthFor(signalHint.getText());
+
+        titleLayout = layoutTitleBar(in);
+        for (size_t i = 0; i < switches.size(); ++i)
+            switches[i]->setBounds(titleLayout.switches[i]);
+        inputPicker.setBounds(titleLayout.picker);
+        signalHint.setBounds(titleLayout.hint);
+        repaint(getTitleBarArea());
     }
 
     void refreshSwitches()
     {
         auto* processor = getAudioProcessor();
-        for (auto [button, id] : { std::pair { &safeDiButton, params::safeDi },
-                                   std::pair { &tunerMuteButton, params::tunerMute } })
+        for (size_t i = 0; i < switches.size(); ++i)
         {
+            const auto* id = titleBarSwitches[i].id;
             const bool exists = processor != nullptr && findParameter(*processor, id) != nullptr;
-            button->setEnabled(exists);
-            button->setToggleState(exists && isSwitchOn(*processor, id), juce::dontSendNotification);
+            switches[i]->setEnabled(exists);
+            switches[i]->setToggleState(exists && isSwitchOn(*processor, id), juce::dontSendNotification);
         }
     }
 
-    void timerCallback() override { refreshSwitches(); }
+    // The current device's input channels, with the one the plugin hears selected.
+    void refreshInputs()
+    {
+        juce::StringArray names;
+        int selected = -1;
+        if (pluginHolder != nullptr)
+            if (auto* device = pluginHolder->deviceManager.getCurrentAudioDevice())
+            {
+                names = device->getInputChannelNames();
+                selected = InputPicker::selectedChannel(pluginHolder->deviceManager.getAudioDeviceSetup(),
+                                                        names.size());
+            }
+        const auto items = InputPicker::itemsFor(names);
+        if (items != inputItems)
+        {
+            inputItems = items;
+            inputPicker.clear(juce::dontSendNotification);
+            inputPicker.addItemList(items, 1);
+        }
+        inputPicker.setEnabled(!items.isEmpty());
+        inputPicker.setTextWhenNothingSelected(items.isEmpty() ? "No input" : "Pick an input");
+        if (selected != selectedInput)
+            silence.reset();
+        selectedInput = selected;
+        inputPicker.setSelectedItemIndex(selected, juce::dontSendNotification);
+    }
+
+    void applyInputChoice()
+    {
+        if (pluginHolder == nullptr)
+            return;
+        auto& deviceManager = pluginHolder->deviceManager;
+        auto setup = deviceManager.getAudioDeviceSetup();
+        if (!InputPicker::select(setup, inputPicker.getSelectedItemIndex(), inputItems.size()))
+            return;
+        // Opens the channel; the device manager's change message makes the app save the setup with the device.
+        if (const auto error = deviceManager.setAudioDeviceSetup(setup, true); error.isNotEmpty())
+            addNotice("Couldn't switch the input: " + error);
+        silence.reset();
+        refreshInputs();
+    }
+
+    void changeListenerCallback(juce::ChangeBroadcaster*) override { refreshInputs(); }
+
+    void timerCallback() override
+    {
+        refreshSwitches();
+        if (pluginHolder == nullptr)
+            return;
+        auto& deviceManager = pluginHolder->deviceManager;
+        auto* device = deviceManager.getCurrentAudioDevice();
+        const bool running = device != nullptr && device->isPlaying() && selectedInput >= 0;
+        if (running && inputLevel == nullptr)
+            inputLevel = deviceManager.getInputLevelGetter();
+        const double level = inputLevel != nullptr ? inputLevel->getCurrentLevel() : 0.0;
+        const bool show = silence.update(level, running, juce::Time::currentTimeMillis());
+        const auto text = show ? SilenceWatcher::hintFor(selectedInput) : signalHint.getText();
+        if (signalHint.isVisible() != show || text != signalHint.getText())
+        {
+            signalHint.setText(text, juce::dontSendNotification);
+            signalHint.setVisible(show);
+            layoutTitleBarControls(); // the hint takes title space while it shows
+        }
+    }
 
     bool keyPressed(const juce::KeyPress& key, juce::Component*) override
     {
-        for (auto* button : { &safeDiButton, &tunerMuteButton })
-        {
-            const auto shortcut = button == &safeDiButton ? 'd' : 't';
-            if (key == juce::KeyPress(shortcut, juce::ModifierKeys::commandModifier, 0))
+        for (size_t i = 0; i < switches.size(); ++i)
+            if (key == juce::KeyPress(titleBarSwitches[i].shortcut, juce::ModifierKeys::commandModifier, 0))
             {
-                button->onClick();
+                if (switches[i]->isEnabled())
+                    switches[i]->onClick();
                 return true;
             }
-        }
         return false;
     }
 
-    juce::TextButton safeDiButton { "Safe DI" };
-    juce::TextButton tunerMuteButton { "Tuner Mute" };
+    std::vector<std::unique_ptr<juce::TextButton>> switches;
+    juce::ComboBox inputPicker;
+    juce::StringArray inputItems;
+    int selectedInput = -1;
+    juce::Label signalHint;
+    TitleBarLayout titleLayout;
+    SilenceWatcher silence;
+    juce::AudioDeviceManager::LevelMeter::Ptr inputLevel;
     NoticeBar notices;
     juce::TooltipWindow tooltips { this };
 };
