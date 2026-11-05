@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# UndefinedBehaviorSanitizer suppressions for the Linux CI (ASan/UBSan job). Keep each entry narrow and say why.
+
+# JUCE's MemoryBlock::operator= calls memcpy(data, other.data, 0) when both blocks are empty (null pointers), which
+# glibc declares nonnull. Zero bytes are copied, so nothing happens; it's third-party code we don't edit, and it is
+# reached from juce::URL's copy assignment (e.g. HyperlinkButton::setURL). Only that one check in that one file.
+nonnull-attribute:juce_MemoryBlock.cpp

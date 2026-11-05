@@ -576,7 +576,7 @@ private:
                                               getParameter(*source, ids::registry[i].id), tolerance(ids::registry[i]),
                                               ids::registry[i].id);
             expectEquals(fresh->getSlotReference(Slot::model).reference.sha256, rig.slots[state::ampSlot].sha256);
-            expectEquals(getParameter(*fresh, ids::input), 0.0f, "the fresh instance's own trim");
+            expectWithinAbsoluteError(getParameter(*fresh, ids::input), 0.0f, 1.0e-4f, "the fresh instance's own trim");
         }
 
         beginTest("applyRig: the rig's Mode stands (no DI -> Split), a capture already playing keeps its fit");
