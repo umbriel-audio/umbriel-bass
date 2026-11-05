@@ -118,7 +118,9 @@ struct ScriptedTransport : net::Transport
         HttpResponse r;
         r.failure = HttpResponse::Failure::none;
         r.status = status;
-        r.body = body;
+        // JUCE's MemoryBlock::operator= memcpy's from null for an empty block (UBSan); its copy constructor doesn't.
+        if (body.getSize() > 0)
+            r.body = body;
         r.headers = headers;
         return r;
     }
