@@ -2,7 +2,7 @@
 id: first-run
 name: First-run setup ("Bass-ready")
 status: building
-since: 2026-11-05 (uncommitted)
+since: 2026-11-05
 last-verified: 2026-11-05
 ---
 
@@ -103,8 +103,8 @@ n/a (non-tonal feature)
 ## Changelog
 
 - 2026-11-05 — First-run setup: five steps over the editor, Skip setup changes nothing, Settings > Set up Umbriel...,
-  `setupVersion` in the UI settings; the rig step uses the rig library (uncommitted).
+  `setupVersion` in the UI settings; the rig step uses the rig library (60c2b95).
 - 2026-11-05 — Review fixes: Finish loads the rig before saving the profile (a failed rig commits nothing; Finish
   again goes on without it); a trim change after calibrating clears the calibration; the first-open check needs a
   plugin wrapper (test and soak binaries are safe); closing the window mid-setup counts as Skip; trim meter test;
-  editor tooltips in plugin hosts (uncommitted).
+  editor tooltips in plugin hosts (60c2b95).

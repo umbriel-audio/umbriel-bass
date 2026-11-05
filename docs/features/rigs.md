@@ -2,7 +2,7 @@
 id: rigs
 name: Rigs
 status: building
-since: 2026-11-05 (uncommitted)
+since: 2026-11-05
 last-verified: 2026-11-05
 ---
 
@@ -133,7 +133,7 @@ Limiter on/off and Comp Auto Gain fades, by ear while stepping rigs)
 ## Changelog
 
 - 2026-11-05 — N23: rigs wired end to end (apply/capture, library, factory starter rigs, header controls, rig
-  browser, CI rig validator) (uncommitted).
+  browser, CI rig validator) (60c2b95).
 - 2026-11-05 — N23 review fixes: Cab IR on/off, Limiter on/off and Comp Auto Gain now fade; Safe DI is per-player;
   switch tests measure the block boundary against unswitched references, cover modes, cabs, Comp/Limiter/Sub HPF and
-  a cross-thread apply; non-ASCII rig names; accessible rig names (uncommitted).
+  a cross-thread apply; non-ASCII rig names; accessible rig names (60c2b95).

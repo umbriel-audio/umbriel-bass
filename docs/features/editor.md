@@ -215,4 +215,4 @@ n/a (no change to the sound; every control drives the same parameters as before)
   not only when nothing arrives; the Listen buttons report checkable/checked to screen readers; a double-click's
   reset lands with its second press, so JUCE's real event order gives 150 Hz in two gestures (e46c3b2).
 - 2026-11-05 — Tooltips show in plugin hosts: the editor owns a TooltipWindow (none in the standalone, whose window
-  has one); FirstRun test "Tooltips: the editor owns one TooltipWindow..." (uncommitted).
+  has one); FirstRun test "Tooltips: the editor owns one TooltipWindow..." (60c2b95).
