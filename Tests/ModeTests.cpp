@@ -557,6 +557,11 @@ private:
                                                {
                                                    ++blocksWhileBusy;
                                                    std::this_thread::sleep_for(std::chrono::microseconds(200));
+                                                   // Once the audio has shown it keeps going (200 blocks, 0.27 s), wait
+                                                   // for the render, so the change lands well before the end-level
+                                                   // window however slow the build (sanitizers render several x slower).
+                                                   while (blocksWhileBusy >= 200 && processor->isLevelLockBusy())
+                                                       std::this_thread::sleep_for(std::chrono::milliseconds(1));
                                                }
                                            });
             expect(processor->waitForLevelLock());

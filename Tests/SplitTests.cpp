@@ -1041,7 +1041,9 @@ public:
             int allocations = 0;
             bool finite = true;
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
-            while (loads.load() < 300 && std::chrono::steady_clock::now() < deadline)
+            // Until enough swaps raced AND were taken (a sanitized build renders slower, so it needs longer for the latter).
+            while ((loads.load() < 300 || processor->getEngine().getSlot(SlotId::amp).getSwapCount() <= 100)
+                   && std::chrono::steady_clock::now() < deadline)
             {
                 const auto part = render(*processor, input, { 64 });
                 quietest = std::min(quietest, minBlockRms(part.output, 0, 64));
