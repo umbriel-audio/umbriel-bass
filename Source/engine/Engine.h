@@ -97,6 +97,7 @@ public:
     static constexpr double safeDiFadeSeconds = 0.02; // capture <-> DI crossfade
     static constexpr double gateFadeSeconds = 0.02;   // gate on/off
     static constexpr double trueDiFadeSeconds = 0.02; // True DI on/off (15 §4.10)
+    static constexpr double limiterFadeSeconds = 0.02; // Limiter on/off (so a rig switch doesn't step)
     static constexpr int maxGateDelaySamples = 8192;  // detector -> applier delay (a model's inner resampler)
     static constexpr float meterFloorDb = -120.0f;
 
@@ -332,6 +333,9 @@ private:
 
     // splitAmount: DI path (0) <-> split (1); wholeRigAmount: cab on the amp band (0) or after the sum (1).
     juce::SmoothedValue<float> splitAmount { 0.0f }, wholeRigAmount { 0.0f }, trueDiAmount { 0.0f }, gateAmount { 0.0f };
+    // limiterAmount: the limiter's output (1) or its input (0); limiterDry holds the input while it fades.
+    juce::SmoothedValue<float> limiterAmount { 1.0f };
+    std::vector<float> limiterDry;
     bool limiterEnabled = true, bypassInputFilters = false, compActive = false, safeDi = false,
          captureFullRange = false;
     std::vector<float> dry, trueDry, cleanBypass, gateGains;

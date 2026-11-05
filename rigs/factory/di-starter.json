@@ -1,0 +1,21 @@
+{
+  "format": "umbriel-bass-rig",
+  "version": 1,
+  "name": "DI starter",
+  "category": "Starter",
+  "description": "The Init sound: your bass straight in, clean and flat, with the limiter as a safety net. Start here.",
+  "params": {
+    "mode": "DI",
+    "compOn": false,
+    "eqOn": true,
+    "gateOn": false,
+    "limiterOn": true,
+    "envOn": false,
+    "translateAmount": 0.0
+  },
+  "slots": {
+    "amp": { "source": "none" },
+    "cab": { "source": "none" }
+  },
+  "credits": []
+}

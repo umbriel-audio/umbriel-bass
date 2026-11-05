@@ -1,0 +1,30 @@
+{
+  "format": "umbriel-bass-rig",
+  "version": 1,
+  "name": "Growl Filter",
+  "category": "Effects",
+  "description": "A deep, saturated low-pass that growls open as you dig in: the Growl sound, fully wet.",
+  "params": {
+    "mode": "DI",
+    "compOn": true,
+    "compStyle": "Smooth",
+    "compAmount": 5.0,
+    "eqOn": true,
+    "envOn": true,
+    "envSound": "Growl",
+    "envVoice": "Low-pass",
+    "envPoles": "Deep",
+    "envResponse": "Smooth",
+    "envCutoff": 110.0,
+    "envSweep": 3.5,
+    "envResonance": 7.0,
+    "envMix": 100.0,
+    "envSaturation": 60.0,
+    "limiterOn": true
+  },
+  "slots": {
+    "amp": { "source": "none" },
+    "cab": { "source": "none" }
+  },
+  "credits": []
+}

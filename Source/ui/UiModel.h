@@ -162,9 +162,74 @@ public:
                                        const umbriel::analysis::CalibrationResult& result,
                                        const std::vector<float>& loudestNote, juce::String* newId = nullptr);
 
+    // ==== N22 TONE3000 =============================================================================================
+    // The shared TONE3000 service (nullptr when this build has no publishable key: the entry shows disabled and
+    // nothing touches the network), a slot's TONE3000 details, installing a downloaded model, and the recovery a
+    // session's missing TONE3000 model offers.
+    umbriel::net::Tone3000Service* getTone3000Service() const { return processor.getTone3000().get(); }
+    bool isTone3000Configured() const { return processor.getTone3000().isConfigured(); }
+    bool isTone3000SignedIn() const { return processor.getTone3000().isSignedIn(); }
+    // Deletes the stored tokens and stops every TONE3000 request in flight (every instance's). Never blocks.
+    void signOutOfTone3000();
+    using Tone3000Info = UmbrielProcessor::Tone3000Info;
+    Tone3000Info getTone3000Info(Slot slot) const { return processor.getTone3000Info(slot); }
+    void setTone3000Details(Slot slot, const umbriel::net::Tone& tone) { processor.setTone3000Details(slot, tone); }
+    // A slot whose session model from TONE3000 is missing: the saved ids and hash ("Download again", "Find a
+    // replacement", "Sign in to restore"). The reference itself is never dropped.
+    struct Tone3000Recovery
+    {
+        bool available = false;
+        juce::int64 toneId = 0, modelId = 0;
+        juce::String sha256, name;
+    };
+    Tone3000Recovery getTone3000Recovery(Slot slot) const;
+    // Installs a downloaded model into a slot. With `savedSha256` (a recovery or replacement), a file that isn't the
+    // one the session saved shows the "not the file the session was saved with" note. Returns the error.
+    juce::String loadTone3000(Slot slot, const juce::File& storeFile, const umbriel::net::Tone& tone,
+                              const umbriel::net::Model& model, const juce::String& savedSha256 = {});
+    // Settings: "Clear downloaded TONE3000 models", except the ones any live instance in this process uses.
+    int countTone3000Downloads() const;
+    int clearTone3000Downloads();
+    // ==== end N22 TONE3000 =========================================================================================
+    // ==== N23 rigs ==============================================================================================
+    // The rig library through the processor (which keeps the current rig, so it survives the editor closing and is
+    // saved with the session). Ids: "factory:<slug>" and "user:<file stem>"; the DI starter is "factory:di-starter".
+    // Errors come back as text, empty on success.
+    struct RigEntry
+    {
+        juce::String id, name, category, description;
+        bool factory = false;
+        bool needsCapture = false; // the rig refers to a capture or cab file (DSP-only rigs: false)
+    };
+    std::vector<RigEntry> listRigs() const;          // factory rigs first (library order), then user rigs by name
+    juce::String loadRig(const juce::String& id);    // a missing capture still loads the rest: the text says which
+    // Saves what plays as a user rig (overwriting one with the same name: the header asks first).
+    juce::String saveCurrentAsRig(const juce::String& name, juce::String* newId = nullptr);
+    juce::String deleteRig(const juce::String& id);  // user rigs only
+    juce::String stepRig(int delta);                 // header < >, wraps over listRigs()
+    juce::String getCurrentRigId() const;
+    juce::String getCurrentRigName() const;
+    bool isRigModified() const;
+    bool userRigExists(const juce::String& name) const; // a save under this name would overwrite it
+    // Tests (the first-run setup's, N24): serve these rigs instead of the library; `loader` decides what a load does
+    // (an error makes it fail; success only records the rig as current here, nothing plays). A null loader succeeds.
+    void setRigSourceForTesting(std::vector<RigEntry> rigs, std::function<juce::String(const juce::String& id)> loader)
+    {
+        testRigs = std::move(rigs);
+        testRigsSet = true;
+        testRigLoader = std::move(loader);
+        testCurrentRig = {};
+    }
+    // ==== end N23 rigs ==========================================================================================
+
 private:
     UmbrielProcessor& processor;
     Lookup lookup;
+    // N24 tests: a rig list served instead of the library (setRigSourceForTesting).
+    std::vector<RigEntry> testRigs;
+    bool testRigsSet = false;
+    std::function<juce::String(const juce::String&)> testRigLoader;
+    juce::String testCurrentRig;
     Readings readings;
     // Per slot: the note and the slot reference it was written for. It shows only while the slot still holds that
     // reference, so a restore, Reconnect or rig load (anything that changes the reference or status) drops it.

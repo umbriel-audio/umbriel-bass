@@ -43,6 +43,7 @@ changes.
   from the stored loudest-note snippet, in the background, a quarter of a second after Split stops moving.
 - Switching profiles mid-performance ramps the gain (20 ms) and glides the compressor thresholds: no click.
 - Input trim counts as part of the bass: change it after calibrating and the levels move with it.
+- The [first-run setup](first-run.md) runs these same steps after an input-trim step, on a computer's first open.
 
 ## Proof
 

@@ -92,6 +92,25 @@ struct SelectOptions
     juce::String architecture; // empty = any (our loader plays A1 and A2)
     bool preview = true;
     bool menubar = true;
+    // N22: "select_tone" (the hosted picker), "load_tone" (re-verify access to `toneId`; if the tone is private or
+    // deleted TONE3000 lets the user pick a replacement; the callback carries the tone to load), or empty (plain
+    // sign-in: no tone comes back, so the result's toneId is 0).
+    juce::String prompt { "select_tone" };
+    juce::int64 toneId = 0; // load_tone only
+
+    static SelectOptions loadTone(juce::int64 toneIdToLoad)
+    {
+        SelectOptions options;
+        options.prompt = "load_tone";
+        options.toneId = toneIdToLoad;
+        return options;
+    }
+    static SelectOptions signInOnly()
+    {
+        SelectOptions options;
+        options.prompt = {};
+        return options;
+    }
 };
 
 class RequestHandle

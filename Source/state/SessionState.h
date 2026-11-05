@@ -24,6 +24,7 @@
 //      ("local" | "tone3000"; absent = local), root `embedModels` (0/1) and, when embedding is on, a Slot child
 //      <Embedded sha256 ext data/> holding a user-local model's bytes (base64). Embedded bytes are only used if
 //      they hash to the slot's sha256, so a slot an older build changed never picks up stale bytes.
+//      N22 adds optional Slot `toneId` and `modelId` (TONE3000 ids, written only when non-zero; absent = 0).
 //      N13 adds an optional root child <Alignment data/>: the fitted phase correction in use (an opaque, versioned
 //      string from engine::autoalign::serialise()). Older builds ignore it; without it the capture is measured on load.
 // Each schema change adds a migrate_vN_to_vN+1() and a fixture in Tests/fixtures/state/.
@@ -47,6 +48,9 @@ struct ModelReference
 {
     juce::String path, sha256, fileHint;
     juce::String source = sources::local; // sources::local or sources::tone3000 (unknown values are kept)
+    // N22: the TONE3000 tone and model a downloaded file came from (0 = not from TONE3000). Saved only when non-zero,
+    // so older sessions and local files read and write exactly as before; they let a missing model be re-downloaded.
+    juce::int64 toneId = 0, modelId = 0;
 
     bool isEmpty() const { return path.isEmpty() && sha256.isEmpty(); }
     bool operator==(const ModelReference&) const = default;

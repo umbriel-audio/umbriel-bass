@@ -16,6 +16,12 @@ const juce::Identifier sourceId { "source" };
 const juce::Identifier sha256Id { "sha256" };
 const juce::Identifier fileHintId { "fileHint" };
 const juce::Identifier titleId { "title" };
+const juce::Identifier nameId { "name" };
+const juce::Identifier categoryId { "category" };
+const juce::Identifier descriptionId { "description" };
+const juce::Identifier toneIdId { "toneId" };
+const juce::Identifier modelIdId { "modelId" };
+const juce::Identifier creatorId { "creator" };
 
 bool isNumber(const juce::var& v) { return v.isInt() || v.isInt64() || v.isDouble(); }
 
@@ -75,7 +81,45 @@ juce::DynamicObject& childObject(juce::DynamicObject& parent, const juce::Identi
     parent.setProperty(key, juce::var(created));
     return *created;
 }
+
+// A whole, non-negative id (JSON numbers arrive as int, int64 or double); 0 otherwise.
+juce::int64 readId(const juce::var& v)
+{
+    if (v.isInt() || v.isInt64())
+        return juce::jmax((juce::int64) 0, (juce::int64) v);
+    if (!v.isDouble())
+        return 0;
+    const double d = (double) v;
+    if (!std::isfinite(d) || d < 0.0 || d != std::floor(d) || d > 9.0e15)
+        return 0;
+    return (juce::int64) d;
+}
+
+void setOrRemove(juce::DynamicObject& object, const juce::Identifier& key, const juce::String& text)
+{
+    if (text.isNotEmpty())
+        object.setProperty(key, text);
+    else
+        object.removeProperty(key);
+}
+
+void setOrRemove(juce::DynamicObject& object, const juce::Identifier& key, juce::int64 id)
+{
+    if (id != 0)
+        object.setProperty(key, id);
+    else
+        object.removeProperty(key);
+}
 } // namespace
+
+bool isRigParameter(size_t registryIndex)
+{
+    if (registryIndex >= params::registry.size())
+        return false;
+    const std::string_view id { params::registry[registryIndex].id };
+    return std::none_of(perPlayerParameters.begin(), perPlayerParameters.end(),
+                        [id](const char* p) { return id == std::string_view(p); });
+}
 
 juce::Result Rig::parse(const juce::String& json)
 {
@@ -98,6 +142,12 @@ juce::Result Rig::parse(const juce::String& json)
         return juce::Result::fail("Rigs reference models by hash and can't embed data");
 
     Rig result;
+    const auto topText = [object](const juce::Identifier& key)
+    { return object->getProperty(key).isString() ? object->getProperty(key).toString() : juce::String(); };
+    result.name = topText(nameId);
+    result.category = topText(categoryId);
+    result.description = topText(descriptionId);
+
     const auto paramsVar = object->getProperty(paramsId);
     for (size_t i = 0; i < params::registry.size(); ++i)
     {
@@ -117,6 +167,9 @@ juce::Result Rig::parse(const juce::String& json)
         target.sha256 = text(sha256Id, {});
         target.fileHint = text(fileHintId, {});
         target.title = text(titleId, {});
+        target.creator = text(creatorId, {});
+        target.toneId = readId(slotVar[toneIdId]);
+        target.modelId = readId(slotVar[modelIdId]);
     }
 
     if (auto* credits = object->getProperty(creditsId).getArray())
@@ -135,6 +188,9 @@ juce::String Rig::toJson() const
 
     object.setProperty(formatId, formatName);
     object.setProperty(versionId, formatVersion);
+    setOrRemove(object, nameId, name);
+    setOrRemove(object, categoryId, category);
+    setOrRemove(object, descriptionId, description);
 
     auto& paramsObject = childObject(object, paramsId);
     for (size_t i = 0; i < params::registry.size(); ++i)
@@ -149,6 +205,9 @@ juce::String Rig::toJson() const
         slotObject.setProperty(sha256Id, source.sha256);
         slotObject.setProperty(fileHintId, source.fileHint);
         slotObject.setProperty(titleId, source.title);
+        setOrRemove(slotObject, toneIdId, source.toneId);
+        setOrRemove(slotObject, modelIdId, source.modelId);
+        setOrRemove(slotObject, creatorId, source.creator);
     }
 
     object.setProperty(creditsId, juce::var(credits));

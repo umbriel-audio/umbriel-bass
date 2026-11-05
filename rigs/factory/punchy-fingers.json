@@ -1,0 +1,32 @@
+{
+  "format": "umbriel-bass-rig",
+  "version": 1,
+  "name": "Punchy Fingers",
+  "category": "DI",
+  "description": "Fingerstyle that cuts: Punch compression for an even attack, more growl around 700 Hz and some clank.",
+  "params": {
+    "mode": "DI",
+    "compOn": true,
+    "compStyle": "Punch",
+    "compAmount": 7.0,
+    "compRatio": 4.0,
+    "compKnee": 3.0,
+    "compAttack": 12.0,
+    "compRelease": 100.0,
+    "compAutoRelease": false,
+    "eqOn": true,
+    "eqBass": 1.0,
+    "eqBassFreq": "80 Hz",
+    "eqLowMid": 2.5,
+    "eqLowMidFreq": 700.0,
+    "eqLowMidQ": 0.9,
+    "eqHighMid": 2.0,
+    "eqHighMidFreq": 1500.0,
+    "limiterOn": true
+  },
+  "slots": {
+    "amp": { "source": "none" },
+    "cab": { "source": "none" }
+  },
+  "credits": []
+}

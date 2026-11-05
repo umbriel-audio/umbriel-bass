@@ -476,3 +476,47 @@ target_sources(UmbrielBassTests PRIVATE ${UMBRIEL_HERO_SOURCES} Tests/HeroDispla
 # ---- Envelope filter, Translate, phone preview, listen modes, sonar tap wired into the engine (N33W) ------------
 # The blocks stay header-only (Source/dsp/EnvelopeFilter.h, Translate.h, PhonePreview.h; Source/engine/Listen.h).
 target_sources(UmbrielBassTests PRIVATE Tests/WiringTests.cpp)
+# ---- TONE3000 in the plugin (N22): shared service, capture-slot entry, loaded-tone info, recovery, account items --
+# The N21 service now ships in the plugin, shared by every instance (Source/net/Tone3000Shared.*) and built only when a
+# publishable key is configured. Linux HTTPS still needs libcurl (JUCE_USE_CURL stays 0; see docs/features/tone3000.md).
+set(UMBRIEL_T3K_UI_SOURCES
+    Source/net/Tone3000Shared.cpp
+    Source/ui/Tone3000Brand.cpp
+    Source/ui/Tone3000Flow.cpp
+    Source/ui/Tone3000Dialog.cpp)
+target_sources(UmbrielBass PRIVATE ${UMBRIEL_NET_SOURCES} ${UMBRIEL_T3K_UI_SOURCES})
+target_include_directories(UmbrielBass PRIVATE Source)
+target_sources(UmbrielBassTests PRIVATE ${UMBRIEL_T3K_UI_SOURCES} Tests/Tone3000UiTests.cpp)
+if(UMBRIEL_T3K_PUBLISHABLE_KEY)
+    target_compile_definitions(UmbrielBass PRIVATE UMBRIEL_T3K_PUBLISHABLE_KEY="${UMBRIEL_T3K_PUBLISHABLE_KEY}")
+endif()
+if(WIN32)
+    target_link_libraries(UmbrielBass PRIVATE bcrypt advapi32)
+elseif(APPLE)
+    target_link_libraries(UmbrielBass PRIVATE "-framework Security")
+endif()
+# ---- "Bass-ready" first-run setup (N24): bass type, input trim, calibration, starting rig ----------------------
+# The editor shows it on a machine's first open (no setup done, no bass profile); Settings > Set up Umbriel... re-runs it.
+target_sources(UmbrielBass PRIVATE Source/ui/FirstRunWizard.cpp)
+target_sources(UmbrielBassTests PRIVATE Source/ui/FirstRunWizard.cpp Tests/FirstRunTests.cpp)
+# ---- Rig library (N23): factory rigs embedded from rigs/factory/*.json, user rigs, rig browser, applyRig ---------
+# RigLibrary's factory order (Source/state/RigLibrary.cpp) must list exactly these files; the "Rig" tests check it.
+juce_add_binary_data(UmbrielRigData
+    HEADER_NAME UmbrielRigData.h
+    NAMESPACE UmbrielRigData
+    SOURCES
+        rigs/factory/di-starter.json
+        rigs/factory/studio-di.json
+        rigs/factory/punchy-fingers.json
+        rigs/factory/slap.json
+        rigs/factory/round-flats.json
+        rigs/factory/funk-filter.json
+        rigs/factory/growl-filter.json
+        rigs/factory/phone-ready.json)
+# Its objects also go into the VST3 (a shared library on Linux/macOS).
+set_target_properties(UmbrielRigData PROPERTIES POSITION_INDEPENDENT_CODE ON)
+set(UMBRIEL_RIG_SOURCES Source/state/RigLibrary.cpp Source/ui/RigBrowser.cpp)
+target_sources(UmbrielBass PRIVATE ${UMBRIEL_RIG_SOURCES})
+target_link_libraries(UmbrielBass PRIVATE UmbrielRigData)
+target_sources(UmbrielBassTests PRIVATE ${UMBRIEL_RIG_SOURCES} Tests/RigTests.cpp)
+target_link_libraries(UmbrielBassTests PRIVATE UmbrielRigData)

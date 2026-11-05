@@ -315,6 +315,12 @@ static_assert(umbriel::state::ModelStore::maxFileBytes == NamModel::Limits::maxF
 
 juce::String UmbrielProcessor::loadFile(Slot slot, const juce::File& file, const juce::String& source)
 {
+    return loadFileWithIds(slot, file, source, 0, 0);
+}
+
+juce::String UmbrielProcessor::loadFileWithIds(Slot slot, const juce::File& file, const juce::String& source,
+                                               juce::int64 toneId, juce::int64 modelId)
+{
     namespace state = umbriel::state;
     // The reference is complete (hash and source) before the model is installed, and installed with it.
     const auto sha = state::ModelStore::hashFile(file);
@@ -324,6 +330,11 @@ juce::String UmbrielProcessor::loadFile(Slot slot, const juce::File& file, const
     if (const auto recorded = state::ModelStore::isValidSha256(sha) ? modelStore.info(sha).source : juce::String();
         recorded.isNotEmpty() && recorded != state::sources::local)
         reference.source = recorded;
+    if (reference.source == state::sources::tone3000) // N22: what makes the reference recoverable
+    {
+        reference.toneId = toneId;
+        reference.modelId = modelId;
+    }
 
     const PendingReference pending { { reference, state::SlotStatus::loaded, state::ModelOrigin::path, {} }, sha };
     if (const auto error = installFile(slot, file, &pending); error.isNotEmpty())
@@ -1312,7 +1323,9 @@ void UmbrielProcessor::getStateInformation(juce::MemoryBlock& destData)
             file.loadFileAsData(embedding.bytes[(size_t) index]);
     }
     const auto alignment = storedAutoAlign(slots); // N13
-    state::writeBlob(state::writeSession(values, slots, embedding, alignment), destData);
+    auto tree = state::writeSession(values, slots, embedding, alignment);
+    writeCurrentRig(tree); // N23
+    state::writeBlob(tree, destData);
 }
 
 void UmbrielProcessor::setStateInformation(const void* data, int sizeInBytes)
@@ -1362,6 +1375,7 @@ void UmbrielProcessor::setStateInformation(const void* data, int sizeInBytes)
         loadReference(slot, reference);
     }
     finishAutoAlignRestore(session.alignment); // N13
+    restoreCurrentRig(data, sizeInBytes);      // N23
 }
 
 // ---- N16 ----------------------------------------------------------------------------------------------------------
@@ -1458,7 +1472,9 @@ UmbrielProcessor::RelinkResult UmbrielProcessor::relink(Slot slot, const juce::F
     // The same bytes as a TONE3000 reference are still a TONE3000 model.
     const bool tone3000 = matches && before.source == state::sources::tone3000;
     RelinkResult result;
-    result.error = loadFile(slot, file, tone3000 ? state::sources::tone3000 : state::sources::local);
+    // N22: and keeps its toneId/modelId, so the session can still restore it from TONE3000 elsewhere.
+    result.error = tone3000 ? loadFileWithIds(slot, file, state::sources::tone3000, before.toneId, before.modelId)
+                            : loadFile(slot, file, state::sources::local);
     result.matchedReference = result.error.isEmpty() && matches;
     return result;
 }
@@ -1833,6 +1849,285 @@ void UmbrielProcessor::EnvSoundGestureListener::parameterGestureChanged(int, boo
     const juce::ScopedValueSetter<bool> guard(applying, true);
     owner.applyEnvelopeSound(juce::roundToInt(owner.value(at(umbriel::params::envSound))));
 }
+
+// ---- N22: TONE3000 in the capture slot ----------------------------------------------------------------------------
+
+juce::String UmbrielProcessor::loadTone3000(Slot slot, const juce::File& storeFile, const umbriel::net::Tone& tone,
+                                            const umbriel::net::Model& downloaded)
+{
+    namespace state = umbriel::state;
+    const auto sha = state::ModelStore::hashFile(storeFile);
+    if (!state::ModelStore::isValidSha256(sha))
+        return "The downloaded model can't be read.";
+
+    state::ModelReference reference { storeFile.getFullPathName(), sha,
+                                      downloaded.name.isNotEmpty() ? downloaded.name : storeFile.getFileName() };
+    reference.source = state::sources::tone3000;
+    reference.toneId = tone.id != 0 ? tone.id : downloaded.toneId;
+    reference.modelId = downloaded.id;
+
+    // Recorded in this instance's store as tone3000 before it plays (the service's store is the same folder in
+    // production; tests give each processor its own), so no save, however timed, can embed it.
+    modelStore.importFile(storeFile, state::sources::tone3000);
+    const PendingReference pending { { reference, state::SlotStatus::loaded, state::ModelOrigin::path, {} }, sha };
+    if (const auto error = installFile(slot, storeFile, &pending); error.isNotEmpty())
+        return error;
+
+    Tone3000Info info;
+    info.toneId = reference.toneId;
+    info.modelId = reference.modelId;
+    info.modelName = reference.fileHint;
+    {
+        const std::lock_guard<std::mutex> lock(tone3000Mutex);
+        tone3000Details[(size_t) slotIndex(slot)] = info;
+    }
+    if (tone.id != 0)
+        setTone3000Details(slot, tone);
+    return {};
+}
+
+UmbrielProcessor::Tone3000Info UmbrielProcessor::getTone3000Info(Slot slot)
+{
+    const auto reference = getSlotReference(slot).reference;
+    Tone3000Info info;
+    if (reference.source != umbriel::state::sources::tone3000 || reference.toneId == 0)
+        return info;
+    {
+        const std::lock_guard<std::mutex> lock(tone3000Mutex);
+        const auto& known = tone3000Details[(size_t) slotIndex(slot)];
+        if (known.toneId == reference.toneId)
+            info = known;
+    }
+    info.toneId = reference.toneId;
+    info.modelId = reference.modelId;
+    if (info.modelName.isEmpty())
+        info.modelName = reference.fileHint;
+    return info;
+}
+
+juce::StringArray UmbrielProcessor::modelHashesInUse()
+{
+    juce::StringArray hashes;
+    for (const auto slot : { Slot::model, Slot::ir })
+        if (const auto sha = getSlotReference(slot).reference.sha256; sha.isNotEmpty())
+            hashes.add(sha);
+    return hashes;
+}
+
+void UmbrielProcessor::setTone3000Details(Slot slot, const umbriel::net::Tone& tone)
+{
+    const std::lock_guard<std::mutex> lock(tone3000Mutex);
+    auto& info = tone3000Details[(size_t) slotIndex(slot)];
+    if (info.toneId != tone.id)
+        info = {};
+    info.toneId = tone.id;
+    info.title = tone.title;
+    info.creator = tone.creator.name();
+    info.gear = tone.gear;
+    info.format = tone.format;
+    info.license = tone.license;
+    info.url = tone.url;
+    info.hasDetails = true;
+}
+// ---- N23: rigs ------------------------------------------------------------------------------------------------------
+
+umbriel::state::ModelReference UmbrielProcessor::toModelReference(const umbriel::state::RigSlot& slot)
+{
+    namespace state = umbriel::state;
+    if (!slot.refersToModel())
+        return {};
+    // A rig's reference has a hash and no path: loadReference() finds it in the store.
+    state::ModelReference reference;
+    reference.sha256 = slot.sha256;
+    reference.fileHint = slot.fileHint;
+    reference.source = slot.source == state::rigSources::tone3000 ? juce::String(state::sources::tone3000)
+                                                                  : juce::String(state::sources::local);
+    reference.toneId = slot.toneId; // a TONE3000 model missing from the store can be downloaded again (N22)
+    reference.modelId = slot.modelId;
+    return reference;
+}
+
+umbriel::state::RigSlot UmbrielProcessor::toRigSlot(const umbriel::state::SlotReference& slot)
+{
+    namespace state = umbriel::state;
+    state::RigSlot result;
+    const auto& reference = slot.reference;
+    if (reference.isEmpty() || !state::ModelStore::isValidSha256(reference.sha256))
+        return result; // nothing, or a pre-hash reference a rig can't find again
+    result.source = reference.source == state::sources::tone3000 ? state::rigSources::tone3000 : state::rigSources::file;
+    result.sha256 = reference.sha256;
+    result.fileHint = reference.fileHint.isNotEmpty() ? reference.fileHint : state::fileNameOfSavedPath(reference.path);
+    result.title = result.fileHint.upToLastOccurrenceOf(".", false, false);
+    if (result.title.isEmpty())
+        result.title = result.fileHint;
+    result.toneId = reference.toneId;
+    result.modelId = reference.modelId;
+    return result;
+}
+
+UmbrielProcessor::RigApplyResult UmbrielProcessor::applyRig(const umbriel::state::Rig& rig)
+{
+    namespace state = umbriel::state;
+    namespace ids = umbriel::params;
+    RigApplyResult result;
+
+    // Parameters first, so a capture the rig loads is measured (auto-align) and levelled (Level lock) at the rig's
+    // settings. Values, not gestures: Sound macros and Comp Style defaults don't fire, Manual Phase values play as
+    // stored (no seeding), as in a restore.
+    alignStateRestoring = true;
+    for (size_t i = 0; i < ids::registry.size(); ++i)
+        if (state::isRigParameter(i))
+            setParameterIfChanged(ids::registry[i].id, rig.params[i]);
+    alignStateRestoring = false;
+    engine.resyncAlignManual();
+
+    // The rig's Mode stands: a capture it loads doesn't count as a first capture (no DI -> Split).
+    if (rig.slots[(size_t) state::ampSlot].refersToModel())
+        captureEverLoaded.store(true);
+
+    for (const auto slot : { Slot::model, Slot::ir })
+    {
+        const auto index = (size_t) slotIndex(slot);
+        const auto& wanted = rig.slots[index];
+        const auto current = getSlotReference(slot);
+        if (!wanted.refersToModel())
+        {
+            if (!current.reference.isEmpty() || slotRef(slot) != nullptr)
+                clear(slot);
+            result.slots[index] = state::SlotStatus::empty;
+            continue;
+        }
+        // Already playing this file: kept, with its fit and Level lock gains.
+        if (current.status == state::SlotStatus::loaded && current.reference.sha256 == wanted.sha256)
+        {
+            result.slots[index] = state::SlotStatus::loaded;
+            continue;
+        }
+        result.slots[index] = loadReference(slot, toModelReference(wanted));
+        if (result.slots[index] != state::SlotStatus::loaded)
+        {
+            const auto name = wanted.title.isNotEmpty() ? wanted.title : wanted.fileHint;
+            const auto what = slot == Slot::model ? juce::String("Capture") : juce::String("Cab IR");
+            result.error << (result.error.isEmpty() ? "" : "\n") << what << " \"" << name << "\" "
+                         << (result.slots[index] == state::SlotStatus::missing ? "isn't on this computer"
+                                                                               : "didn't load")
+                         << ": use Locate... in its slot.";
+        }
+    }
+    return result;
+}
+
+umbriel::state::Rig UmbrielProcessor::captureRig(const juce::String& name) const
+{
+    namespace state = umbriel::state;
+    namespace ids = umbriel::params;
+    state::Rig rig;
+    rig.name = name;
+    for (size_t i = 0; i < ids::registry.size(); ++i)
+        rig.params[i] = state::isRigParameter(i) ? value(i) : ids::registry[i].defaultValue;
+    // getSlotReference() takes loadMutex (it doesn't change what the slot holds).
+    auto& self = const_cast<UmbrielProcessor&>(*this);
+    rig.slots[(size_t) state::ampSlot] = toRigSlot(self.getSlotReference(Slot::model));
+    rig.slots[(size_t) state::cabSlot] = toRigSlot(self.getSlotReference(Slot::ir));
+    return rig;
+}
+
+juce::String UmbrielProcessor::loadRigById(const juce::String& id)
+{
+    umbriel::state::RigLibraryEntry entry;
+    if (!rigLibrary.find(id, entry))
+        return "This rig can't be found";
+    const auto result = applyRig(entry.rig);
+    setCurrentRig(entry.id, entry.rig);
+    return result.error;
+}
+
+void UmbrielProcessor::setCurrentRig(const juce::String& id, const umbriel::state::Rig& rig)
+{
+    const std::lock_guard<std::mutex> lock(rigMutex);
+    currentRigId = id;
+    currentRigName = rig.name;
+    currentRigSnapshot = rig;
+    currentRigHasSnapshot = true;
+}
+
+void UmbrielProcessor::clearCurrentRig()
+{
+    const std::lock_guard<std::mutex> lock(rigMutex);
+    currentRigId.clear();
+    currentRigName.clear();
+    currentRigSnapshot = {};
+    currentRigHasSnapshot = false;
+}
+
+juce::String UmbrielProcessor::getCurrentRigId() const
+{
+    const std::lock_guard<std::mutex> lock(rigMutex);
+    return currentRigId;
+}
+
+juce::String UmbrielProcessor::getCurrentRigName() const
+{
+    const std::lock_guard<std::mutex> lock(rigMutex);
+    return currentRigName;
+}
+
+bool UmbrielProcessor::isRigModified()
+{
+    namespace state = umbriel::state;
+    namespace ids = umbriel::params;
+    const std::lock_guard<std::mutex> lock(rigMutex);
+    if (currentRigId.isEmpty())
+        return false;
+    if (!currentRigHasSnapshot)
+        return true; // a session's rig that is no longer in the library: can't tell, so say so
+    for (size_t i = 0; i < ids::registry.size(); ++i)
+    {
+        if (!state::isRigParameter(i))
+            continue;
+        const auto& spec = ids::registry[i];
+        // The parameter holds the rig's value snapped to its step (and through its skew).
+        const float tolerance = 0.5f * spec.step + 1.0e-4f * (spec.maxValue - spec.minValue);
+        if (std::abs(value(i) - currentRigSnapshot.params[i]) > tolerance)
+            return true;
+    }
+    for (int slot = 0; slot < state::numSlots; ++slot)
+    {
+        const auto& wanted = currentRigSnapshot.slots[(size_t) slot];
+        const auto now = slotReferences.peek(slot).reference; // no hashing: the remembered reference
+        if (wanted.refersToModel() ? now.sha256 != wanted.sha256 : !now.isEmpty())
+            return true;
+    }
+    return false;
+}
+
+void UmbrielProcessor::writeCurrentRig(juce::ValueTree& sessionTree) const
+{
+    const std::lock_guard<std::mutex> lock(rigMutex);
+    if (currentRigId.isEmpty())
+        return;
+    sessionTree.setProperty("rigId", currentRigId, nullptr);
+    sessionTree.setProperty("rigName", currentRigName, nullptr);
+}
+
+void UmbrielProcessor::restoreCurrentRig(const void* data, int sizeInBytes)
+{
+    clearCurrentRig();
+    const auto tree = umbriel::state::parseBlob(data, sizeInBytes);
+    const auto id = tree.getProperty("rigId").toString();
+    if (!tree.isValid() || id.isEmpty())
+        return;
+    umbriel::state::RigLibraryEntry entry;
+    if (rigLibrary.find(id, entry))
+    {
+        setCurrentRig(id, entry.rig);
+        return;
+    }
+    const std::lock_guard<std::mutex> lock(rigMutex);
+    currentRigId = id; // gone from the library: the name, marked modified
+    currentRigName = tree.getProperty("rigName").toString().substring(0, umbriel::state::RigLibrary::maxNameLength);
+}
+// ---- end N23 --------------------------------------------------------------------------------------------------------
 
 juce::AudioProcessorEditor* UmbrielProcessor::createEditor()
 {

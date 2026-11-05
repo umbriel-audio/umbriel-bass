@@ -66,7 +66,9 @@ public:
     SlotInstance* takePoisoned() noexcept { return poisoned.exchange(nullptr, std::memory_order_acq_rel); }
     int getQuarantineCount() const { return quarantines.load(std::memory_order_relaxed); }
 
-    // Audio thread, before process().
+    // Audio thread, before process(). Bypassing and un-bypassing crossfade over fadeSeconds, one transition (swap or
+    // bypass fade) at a time; a requested bypass goes before a newer swap (prepare() and reset() jump to the
+    // requested state).
     void setEnabled(bool shouldBeEnabled) { enabled = shouldBeEnabled; }
     bool isEnabled() const { return enabled; }
     void setGainAmount(float target) { gainAmount.setTargetValue(target); }
@@ -108,7 +110,10 @@ private:
     bool fading = false;
     int fadePosition = 0;
     int fadeLength = 1;
-    bool enabled = true;
+    bool enabled = true;      // the requested bypass state (setEnabled())
+    bool heardEnabled = true; // the state played, or being faded to
+    bool enableFading = false;
+    int enablePosition = 0;
     bool activeSilenced = false; // quarantined while the poisoned mailbox was full
     bool blockBegun = false;     // beginBlock() ran for the coming process()
     juce::SmoothedValue<float> gainAmount { 1.0f };

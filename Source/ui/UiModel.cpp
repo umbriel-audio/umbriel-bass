@@ -265,4 +265,179 @@ int UiModel::readSonar(float* dest, int maxSamples)
     return processor.readSonar(dest, maxSamples);
 }
 // ==== end listen modes and sonar ================================================================================
+
+// ==== N22 TONE3000 =================================================================================================
+void UiModel::signOutOfTone3000()
+{
+    if (auto* service = getTone3000Service())
+        service->signOut();
+}
+
+UiModel::Tone3000Recovery UiModel::getTone3000Recovery(Slot slot) const
+{
+    using umbriel::state::SlotStatus;
+    const auto current = processor.getSlotReference(slot);
+    Tone3000Recovery recovery;
+    const auto& reference = current.reference;
+    if ((current.status != SlotStatus::missing && current.status != SlotStatus::failed)
+        || reference.source != umbriel::state::sources::tone3000 || reference.toneId <= 0)
+        return recovery;
+    recovery.available = true;
+    recovery.toneId = reference.toneId;
+    recovery.modelId = reference.modelId;
+    recovery.sha256 = reference.sha256;
+    recovery.name = reference.fileHint;
+    return recovery;
+}
+
+juce::String UiModel::loadTone3000(Slot slot, const juce::File& storeFile, const umbriel::net::Tone& tone,
+                                   const umbriel::net::Model& model, const juce::String& savedSha256)
+{
+    const auto error = processor.loadTone3000(slot, storeFile, tone, model);
+    if (error.isNotEmpty())
+        return error;
+    auto& note = relinkNotes[(size_t) slot];
+    note = {};
+    const auto now = processor.getSlotReference(slot);
+    if (savedSha256.isNotEmpty() && now.reference.sha256 != savedSha256)
+        note = { "This isn't the file the session was saved with, so the tone may differ.", now };
+    return {};
+}
+
+namespace
+{
+// Every live instance's slots, not just this one's: the store and the TONE3000 session are process-wide.
+juce::StringArray hashesInUse(UmbrielProcessor& processor)
+{
+    juce::StringArray keep = processor.getTone3000().hashesInUse();
+    for (const auto slot : { UmbrielProcessor::Slot::model, UmbrielProcessor::Slot::ir })
+        if (const auto sha = processor.getSlotReference(slot).reference.sha256; sha.isNotEmpty())
+            keep.addIfNotAlreadyThere(sha);
+    return keep;
+}
+} // namespace
+
+int UiModel::countTone3000Downloads() const
+{
+    return umbriel::net::countDownloadedModels(processor.getModelStore().getRoot(), hashesInUse(processor));
+}
+
+int UiModel::clearTone3000Downloads()
+{
+    return umbriel::net::clearDownloadedModels(processor.getModelStore().getRoot(), hashesInUse(processor));
+}
+// ==== end N22 TONE3000 =============================================================================================
+// ==== N23 rigs ==================================================================================================
+std::vector<UiModel::RigEntry> UiModel::listRigs() const
+{
+    if (testRigsSet)
+        return testRigs;
+    std::vector<RigEntry> result;
+    for (const auto& e : processor.getRigLibrary().list())
+    {
+        RigEntry entry;
+        entry.id = e.id;
+        entry.name = e.rig.name;
+        entry.category = e.rig.category;
+        entry.description = e.rig.description;
+        entry.factory = e.factory;
+        entry.needsCapture = std::any_of(e.rig.slots.begin(), e.rig.slots.end(),
+                                         [](const umbriel::state::RigSlot& s) { return s.refersToModel(); });
+        result.push_back(entry);
+    }
+    return result;
+}
+
+juce::String UiModel::loadRig(const juce::String& id)
+{
+    if (testRigsSet)
+    {
+        for (const auto& r : testRigs)
+            if (r.id == id)
+            {
+                if (testRigLoader)
+                    if (auto error = testRigLoader(id); error.isNotEmpty())
+                        return error;
+                testCurrentRig = id;
+                return {};
+            }
+        return "That rig isn't in the library.";
+    }
+    return processor.loadRigById(id);
+}
+
+juce::String UiModel::saveCurrentAsRig(const juce::String& name, juce::String* newId)
+{
+    auto rig = processor.captureRig(umbriel::state::RigLibrary::cleanName(name));
+    if (umbriel::state::RigLibrary::safeFileStem(rig.name).isEmpty())
+        return "Give the rig a name";
+    // Keeps the description and category of the user rig it overwrites.
+    umbriel::state::RigLibraryEntry existing;
+    if (processor.getRigLibrary().find(umbriel::state::RigLibrary::userIdFor(rig.name), existing))
+    {
+        rig.category = existing.rig.category;
+        rig.description = existing.rig.description;
+    }
+    juce::String id;
+    if (const auto r = processor.getRigLibrary().saveUserRig(rig, &id); r.failed())
+        return r.getErrorMessage();
+    umbriel::state::RigLibraryEntry saved;
+    processor.setCurrentRig(id, processor.getRigLibrary().find(id, saved) ? saved.rig : rig);
+    if (newId != nullptr)
+        *newId = id;
+    return {};
+}
+
+juce::String UiModel::deleteRig(const juce::String& id)
+{
+    if (const auto r = processor.getRigLibrary().deleteRig(id); r.failed())
+        return r.getErrorMessage();
+    if (processor.getCurrentRigId() == id)
+        processor.clearCurrentRig(); // the sound stays; it is no longer a saved rig
+    return {};
+}
+
+juce::String UiModel::stepRig(int delta)
+{
+    const auto rigs = listRigs();
+    if (rigs.empty())
+        return "No rigs";
+    const auto current = processor.getCurrentRigId();
+    int index = -1;
+    for (size_t i = 0; i < rigs.size(); ++i)
+        if (rigs[i].id == current)
+            index = (int) i;
+    const int count = (int) rigs.size();
+    // From no rig (or one no longer listed), > starts at the first rig and < at the last.
+    const int next = index < 0 ? (delta >= 0 ? 0 : count - 1) : ((index + delta) % count + count) % count;
+    return loadRig(rigs[(size_t) next].id);
+}
+
+juce::String UiModel::getCurrentRigId() const
+{
+    return testRigsSet ? testCurrentRig : processor.getCurrentRigId();
+}
+
+juce::String UiModel::getCurrentRigName() const
+{
+    if (testRigsSet)
+    {
+        for (const auto& r : testRigs)
+            if (r.id == testCurrentRig)
+                return r.name;
+        return "No rig";
+    }
+    return processor.getCurrentRigName();
+}
+
+bool UiModel::isRigModified() const
+{
+    return testRigsSet ? false : processor.isRigModified();
+}
+
+bool UiModel::userRigExists(const juce::String& name) const
+{
+    return processor.getRigLibrary().userRigExists(umbriel::state::RigLibrary::cleanName(name));
+}
+// ==== end N23 rigs ==============================================================================================
 } // namespace umbriel::ui

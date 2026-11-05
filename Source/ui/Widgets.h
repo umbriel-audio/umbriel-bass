@@ -10,10 +10,12 @@
 #include <vector>
 
 #include "ThemeLookAndFeel.h"
+#include "Tone3000Brand.h" // N22
 #include "UiModel.h"
 
 namespace umbriel::ui
 {
+class Tone3000Dialog; // N22
 // IDs of parameters other nodes add (the frozen contract): controls bind to them by ID and stay placeholders until
 // they exist. mode, blend, levelLock, cleanLpf and ampHpf are the next batch's.
 namespace ids
@@ -136,11 +138,40 @@ public:
     void paint(juce::Graphics&) override;
     void resized() override;
 
+    // ---- N22: TONE3000 on the capture card ----
+    // Shows the TONE3000 entry (browse; for a session's missing TONE3000 model "Download again" or "Sign in to
+    // restore"), disabled when this build has no publishable key (the reason shows in the info row, since a plugin
+    // editor has no TooltipWindow, and in the tooltip), and the loaded tone's info row (compact mark, title, creator,
+    // gear type, format, "Open on TONE3000").
+    ~SlotView() override;
+    void enableTone3000(UiModel& model, UiModel::Slot slot);
+    Tone3000Button& getTone3000Button() noexcept { return tone3000; }
+    juce::Label& getTone3000InfoLabel() noexcept { return tone3000Info; }
+    juce::HyperlinkButton& getTone3000Link() noexcept { return tone3000Link; }
+    // The open TONE3000 dialog, or null. openTone3000() is the entry button's click.
+    Tone3000Dialog* getTone3000Dialog() noexcept { return tone3000Dialog.get(); }
+    void openTone3000();
+    void closeTone3000();
+    // ---- end N22 ----
+
 private:
     juce::String caption;
     juce::Label name, detail;
     juce::TextButton load { "Load..." }, action { "Reconnect" }, clear { "Clear" };
     UiModel::SlotState state = UiModel::SlotState::empty;
+
+    // N22
+    void updateTone3000();
+    UiModel* tone3000Model = nullptr;
+    UiModel::Slot tone3000Slot = UiModel::Slot::model;
+    Tone3000Button tone3000;
+    juce::Label tone3000Info;
+    juce::HyperlinkButton tone3000Link { "Open on TONE3000", juce::URL(Tone3000Brand::homeUrl) };
+    std::unique_ptr<Tone3000Dialog> tone3000Dialog;
+    bool tone3000Mark = false; // the compact mark beside the info row
+    juce::int64 detailsRequestedFor = 0;
+    umbriel::net::RequestHandle detailsRequest;
+    std::shared_ptr<SlotView*> detailsSelf = std::make_shared<SlotView*>(this);
 };
 
 // Opens a file chooser for a slot and loads the choice (relinks it when the slot is locating the session's file);

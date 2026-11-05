@@ -70,6 +70,7 @@ computer.
   or foreign state is ignored and the current settings stay.
 - Sessions saved before the Umbriel Bass rename don't load (nothing had been released).
 - Every parameter reopens exactly as saved, Tuner Mute included (like Mute).
+- The session also remembers the current [rig](rigs.md) (its id and name), which older versions ignore.
 
 ## Proof
 

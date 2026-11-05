@@ -136,6 +136,76 @@ std::unique_ptr<engine::SlotInstance> gainInstance(float gain)
     instance->model->prepare(engine::Engine::engineRate, 4096);
     return instance;
 }
+
+// One ModelSlot on its own (the cab slot's bypass and swap mechanics), driven block by block with DC in, so the
+// output is the slot's gain at every sample: bypassed or empty it is dc, an instance of gain g plays g x dc.
+struct SlotHarness
+{
+    static constexpr int block = 64;
+    static constexpr float dc = 0.5f;
+
+    engine::RetireQueueType queue;
+    engine::ModelSlot slot { queue };
+    std::vector<float> output;
+    int allocations = 0;
+    int blocks = 0;                                 // rendered so far
+    std::vector<const engine::SlotInstance*> posted; // handed to the slot and not replaced, in order
+    std::vector<const engine::SlotInstance*> reaped; // what the slot retired, in order
+    // Reaped instances are deleted only with the harness, so no new instance can reuse an address in `posted`.
+    std::vector<std::unique_ptr<engine::SlotInstance>> graveyard;
+
+    SlotHarness() { slot.prepare({ engine::Engine::engineRate, block }); }
+
+    int fadeLength() const { return slot.getFadeLength(); }
+    int fadeBlocks() const { return fadeLength() / block + 2; } // enough blocks for one fade to finish
+    size_t at(int blockIndex) const { return (size_t) blockIndex * (size_t) block; }
+
+    // Message thread. A pending instance the slot hasn't taken is replaced (post() deletes it).
+    void post(std::unique_ptr<engine::SlotInstance> next)
+    {
+        if (slot.hasPending())
+            posted.pop_back();
+        posted.push_back(next.get());
+        slot.post(std::move(next));
+    }
+
+    void postEmpty() { post(std::make_unique<engine::SlotInstance>()); }
+
+    // Renders `count` blocks; beforeBlock(k) runs first for each (k counts blocks since construction): what the
+    // message thread posts and the audio thread's setEnabled() before process().
+    template <typename BeforeBlock>
+    void run(int count, BeforeBlock&& beforeBlock)
+    {
+        std::vector<float> io((size_t) block);
+        for (int b = 0; b < count; ++b, ++blocks)
+        {
+            beforeBlock(blocks);
+            std::fill(io.begin(), io.end(), dc);
+            alloc_tracker::begin();
+            slot.process(io.data(), block);
+            allocations += alloc_tracker::end();
+            output.insert(output.end(), io.begin(), io.end());
+        }
+    }
+
+    void run(int count)
+    {
+        run(count, [](int) {});
+    }
+
+    // Message thread: takes what the slot retired.
+    int reap()
+    {
+        int count = 0;
+        while (auto* instance = queue.pop())
+        {
+            reaped.push_back(instance);
+            graveyard.emplace_back(instance);
+            ++count;
+        }
+        return count;
+    }
+};
 } // namespace
 
 class EngineTests : public juce::UnitTest
@@ -316,7 +386,9 @@ public:
             const auto input = test_signals::sine(48000.0, 220.0, 4800);
             Render result;
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
-            while (loads.load() < 300 && std::chrono::steady_clock::now() < deadline)
+            // Until enough swaps raced AND were taken (a sanitized build renders slower, so it needs longer for the latter).
+            while ((loads.load() < 300 || processor->getEngine().getSlot(SlotId::amp).getSwapCount() <= 100)
+                   && std::chrono::steady_clock::now() < deadline)
             {
                 const auto part = renderWith(*processor, input, 64, [](int) {});
                 result.minBlockRms = std::min(result.minBlockRms, part.minBlockRms);
@@ -477,6 +549,228 @@ public:
             expectEquals(switched->getQualityError(), juce::String(), "the error clears");
             expectEquals(c.allocations, 0, "audio-thread allocations during the Full -> Lite crossfade");
             copy.deleteFile();
+        }
+
+        bypassFadeTests();
+    }
+
+private:
+    // A slot playing an instance of `gain`, settled; the precondition is that it plays.
+    void startSlot(SlotHarness& h, float gain)
+    {
+        h.post(gainInstance(gain));
+        h.run(h.fadeBlocks());
+        expectWithinAbsoluteError(h.output.back(), gain * SlotHarness::dc, 1.0e-6f, "precondition: the instance plays");
+        expectGreaterThan(h.fadeLength(), 10 * SlotHarness::block, "precondition: a fade spans many blocks");
+    }
+
+    void bypassSlot(SlotHarness& h)
+    {
+        h.run(h.fadeBlocks(), [&](int) { h.slot.setEnabled(false); });
+        expectWithinAbsoluteError(h.output.back(), SlotHarness::dc, 1.0e-6f, "precondition: bypassed");
+    }
+
+    // What every ordering of bypass fades and swaps must give: each transition a whole raised-cosine fade of its own,
+    // so no sample steps further than one fade of the largest level change allows (no click; two at once, or one cut
+    // short, steps further), every sample between the levels taken part (no silent block, no overshoot), no
+    // audio-thread allocation, settled at `finalGain` with nothing left waiting, and every instance but the one
+    // playing retired exactly once (no leak, no double retire).
+    void checkSlotRun(SlotHarness& h, float finalGain, float lowGain, float highGain, const juce::String& label)
+    {
+        constexpr float dc = SlotHarness::dc;
+        const double stepBound = 1.001 * juce::MathConstants<double>::halfPi * (highGain - lowGain) * dc / h.fadeLength();
+        double largestStep = 0.0;
+        for (size_t i = 1; i < h.output.size(); ++i)
+            largestStep = std::max(largestStep, (double) std::abs(h.output[i] - h.output[i - 1]));
+        const auto [lowest, highest] = std::minmax_element(h.output.begin(), h.output.end());
+        logMessage(label + ": largest step " + juce::String(largestStep / stepBound, 3) + " x the one-fade bound, levels "
+                   + juce::String(*lowest / dc, 4) + ".." + juce::String(*highest / dc, 4) + " x dc");
+        expectLessThan(largestStep, stepBound, label + ": a step steeper than one 30 ms raised-cosine fade allows (click)");
+        expectGreaterOrEqual(*lowest, lowGain * dc - 1.0e-6f, label + ": a dip below the levels faded between (silent block)");
+        expectLessOrEqual(*highest, highGain * dc + 1.0e-6f, label + ": overshoot");
+        expectWithinAbsoluteError(h.output.back(), finalGain * dc, 1.0e-6f, label + ": settled at the last request");
+        expect(!h.slot.hasPending() && !h.slot.isFading() && !h.slot.isHoldingRetiree(), label + ": something left waiting");
+        expectEquals(h.allocations, 0, label + ": audio-thread allocations");
+
+        h.reap();
+        expectEquals((int) h.reaped.size(), (int) h.posted.size() - 1,
+                     label + ": every instance but the one playing retired (the first replaced passthrough)");
+        bool once = true;
+        for (const auto* r : h.reaped)
+            once = once && std::count(h.reaped.begin(), h.reaped.end(), r) == 1
+                   && std::count(h.posted.begin(), h.posted.end() - 1, r) == 1;
+        expect(once, label + ": each retired once, and only instances that were replaced");
+    }
+
+    void bypassFadeTests()
+    {
+        constexpr float dc = SlotHarness::dc;
+
+        beginTest("Cab slot: a swap posted during an un-bypass fade waits for it, then crossfades");
+        {
+            SlotHarness h;
+            startSlot(h, 2.0f);
+            bypassSlot(h);
+            const int k0 = h.blocks, swapsBefore = h.slot.getSwapCount();
+            h.run(2 * h.fadeBlocks(), [&](int k) {
+                if (k == k0)
+                    h.slot.setEnabled(true);
+                if (k == k0 + 5)
+                    h.post(gainInstance(4.0f));
+            });
+            expectWithinAbsoluteError(h.output[h.at(k0) + (size_t) h.fadeLength()], 2.0f * dc, 1.0e-6f,
+                                      "the un-bypass fade reached the old instance before the swap began");
+            expectEquals(h.slot.getSwapCount(), swapsBefore + 1, "the deferred swap was taken");
+            checkSlotRun(h, 4.0f, 1.0f, 4.0f, "swap during un-bypass");
+        }
+
+        beginTest("Cab slot: a swap posted during a bypass fade waits for it, is taken bypassed, and plays on un-bypass");
+        {
+            SlotHarness h;
+            startSlot(h, 2.0f);
+            const int k0 = h.blocks, swapsBefore = h.slot.getSwapCount();
+            h.run(h.fadeBlocks() + 4, [&](int k) {
+                if (k == k0)
+                    h.slot.setEnabled(false);
+                if (k == k0 + 5)
+                    h.post(gainInstance(4.0f));
+            });
+            const auto loudest = *std::max_element(h.output.begin() + (std::ptrdiff_t) h.at(k0), h.output.end());
+            expectLessOrEqual(loudest, 2.0f * dc + 1.0e-6f, "the new instance isn't heard while bypassing");
+            expectWithinAbsoluteError(h.output.back(), dc, 1.0e-6f, "bypassed");
+            expectEquals(h.slot.getSwapCount(), swapsBefore + 1, "the deferred swap landed while bypassed");
+            expectEquals(h.reap(), 1, "the instance it replaced was retired at once");
+            const int k1 = h.blocks;
+            h.run(h.fadeBlocks(), [&](int k) {
+                if (k == k1)
+                    h.slot.setEnabled(true);
+            });
+            checkSlotRun(h, 4.0f, 1.0f, 4.0f, "swap during bypass");
+        }
+
+        beginTest("Cab slot: a bypass during a swap's crossfade waits for it to finish, then fades out");
+        {
+            SlotHarness h;
+            startSlot(h, 2.0f);
+            const int k0 = h.blocks;
+            h.run(2 * h.fadeBlocks(), [&](int k) {
+                if (k == k0)
+                    h.post(gainInstance(4.0f));
+                if (k == k0 + 5)
+                    h.slot.setEnabled(false);
+            });
+            expectWithinAbsoluteError(h.output[h.at(k0) + (size_t) h.fadeLength()], 4.0f * dc, 1.0e-6f,
+                                      "the swap's crossfade finished before the bypass fade began");
+            checkSlotRun(h, 1.0f, 1.0f, 4.0f, "bypass during swap");
+        }
+
+        beginTest("Cab slot: a bypass isn't held off by a swap arriving every block");
+        {
+            SlotHarness h;
+            startSlot(h, 2.0f);
+            const int k0 = h.blocks, swapsBefore = h.slot.getSwapCount();
+            const int streamBlocks = 4 * h.fadeBlocks();
+            float lastGain = 0.0f;
+            h.run(streamBlocks, [&](int k) {
+                h.reap(); // the message thread's timer keeps the retire queue drained
+                lastGain = (k - k0) % 2 == 0 ? 4.0f : 3.0f;
+                h.post(gainInstance(lastGain));
+                if (k == k0 + 5)
+                    h.slot.setEnabled(false);
+            });
+            // The swap taken at k0 ends in block k0 + fadeBlocks - 2; the bypass fade starts in the next block.
+            const size_t bypassed = h.at(k0 + h.fadeBlocks() - 1) + (size_t) h.fadeLength();
+            float farthest = 0.0f;
+            for (size_t i = bypassed; i < h.output.size(); ++i)
+                farthest = std::max(farthest, std::abs(h.output[i] - dc));
+            expectLessThan(farthest, 1.0e-6f, "bypassed one swap fade and one bypass fade after the request");
+            expectGreaterThan(h.slot.getSwapCount(), swapsBefore + 10, "precondition: swaps kept being taken (bypassed)");
+            const int k1 = h.blocks;
+            h.run(h.fadeBlocks(), [&](int k) {
+                if (k == k1)
+                    h.slot.setEnabled(true);
+            });
+            checkSlotRun(h, lastGain, 1.0f, 4.0f, "bypass during a stream of swaps");
+        }
+
+        beginTest("Cab slot: rapid bypass toggles run one whole fade at a time and end at the last request");
+        {
+            SlotHarness h;
+            startSlot(h, 2.0f);
+            const int k0 = h.blocks;
+            // Off, on, off, ... for 10 blocks (the last one on) during the first fade.
+            h.run(2 * h.fadeBlocks() + 2, [&](int k) {
+                if (k >= k0 && k < k0 + 10)
+                    h.slot.setEnabled((k - k0) % 2 == 1);
+            });
+            expectWithinAbsoluteError(h.output[h.at(k0) + (size_t) h.fadeLength()], dc, 1.0e-6f,
+                                      "the first fade (bypass) ran whole before the next began");
+            // Toggles during a swap, the last one off.
+            const int k1 = h.blocks;
+            h.run(2 * h.fadeBlocks() + 2, [&](int k) {
+                if (k == k1)
+                    h.post(gainInstance(4.0f));
+                if (k > k1 && k <= k1 + 7)
+                    h.slot.setEnabled((k - k1) % 2 == 0);
+            });
+            expectWithinAbsoluteError(h.output[h.at(k1) + (size_t) h.fadeLength()], 4.0f * dc, 1.0e-6f,
+                                      "the swap ran whole before the bypass began");
+            checkSlotRun(h, 1.0f, 1.0f, 4.0f, "rapid toggles");
+        }
+
+        beginTest("Cab slot: un-bypassing with a swap posted for the same block fades the new instance in from that block");
+        {
+            SlotHarness h;
+            startSlot(h, 2.0f);
+            bypassSlot(h);
+            const int k0 = h.blocks;
+            h.run(h.fadeBlocks(), [&](int k) {
+                if (k == k0)
+                {
+                    h.post(gainInstance(4.0f));
+                    h.slot.setEnabled(true);
+                }
+            });
+            expectGreaterThan(h.output[h.at(k0 + 1) - 1], dc + 1.0e-3f, "the fade begins in the block it was asked for");
+            expectWithinAbsoluteError(h.output[h.at(k0) + (size_t) h.fadeLength()], 4.0f * dc, 1.0e-6f,
+                                      "one fade, to the new instance");
+            checkSlotRun(h, 4.0f, 1.0f, 4.0f, "un-bypass with a swap");
+        }
+
+        beginTest("Cab slot: clearing during an un-bypass or a bypass fade waits for it; the cleared slot passes through");
+        {
+            SlotHarness h;
+            startSlot(h, 2.0f);
+            bypassSlot(h);
+            const int k0 = h.blocks;
+            h.run(2 * h.fadeBlocks(), [&](int k) {
+                if (k == k0)
+                    h.slot.setEnabled(true);
+                if (k == k0 + 5)
+                    h.postEmpty();
+            });
+            expectWithinAbsoluteError(h.output[h.at(k0) + (size_t) h.fadeLength()], 2.0f * dc, 1.0e-6f,
+                                      "clear during un-bypass: the fade finished first");
+            expect(h.slot.getActiveModel() == nullptr, "cleared");
+
+            h.post(gainInstance(4.0f));
+            h.run(h.fadeBlocks());
+            const int k1 = h.blocks;
+            h.run(h.fadeBlocks() + 4, [&](int k) {
+                if (k == k1)
+                    h.slot.setEnabled(false);
+                if (k == k1 + 5)
+                    h.postEmpty();
+            });
+            expectWithinAbsoluteError(h.output[h.at(k1) + (size_t) h.fadeLength() / 2], 0.5f * (4.0f * dc + dc), 1.0e-5f,
+                                      "clear during bypass: the bypass fade ran on (half way at half its length)");
+            expect(h.slot.getActiveModel() == nullptr, "cleared while bypassed");
+            const int k2 = h.blocks;
+            h.run(h.fadeBlocks(), [&](int k) {
+                if (k == k2)
+                    h.slot.setEnabled(true);
+            });
+            checkSlotRun(h, 1.0f, 1.0f, 4.0f, "clear during fades");
         }
     }
 };

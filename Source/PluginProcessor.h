@@ -17,9 +17,11 @@
 
 #include "NamModel.h"
 #include "engine/AutoAlign.h"
+#include "net/Tone3000Shared.h" // N22
 #include "engine/Engine.h"
 #include "engine/LevelLock.h"
 #include "state/BassProfile.h"
+#include "state/RigLibrary.h"
 #include "state/SessionState.h"
 
 class UmbrielProcessor : public juce::AudioProcessor, private juce::Timer
@@ -337,6 +339,62 @@ public:
     void applyEnvelopeSound(int sound);
     // ---- end N33W ----
 
+    // ---- N22: TONE3000 in the capture slot (message thread) ----
+    // Every instance shares one TONE3000 session (net/Tone3000Shared.h): one sign-in, one token cache, one worker
+    // pool, built on first use (only with a publishable key) and shut down with the last instance.
+    umbriel::net::Tone3000Shared& getTone3000() { return *tone3000; }
+    // What the slot card shows for a model from TONE3000. Attribution is shown as TONE3000 sent it, never altered.
+    struct Tone3000Info
+    {
+        juce::int64 toneId = 0, modelId = 0; // 0: the slot's model isn't from TONE3000
+        juce::String title, creator, gear, format, license, url, modelName;
+        bool hasDetails = false; // title etc. known (after a download, or fetched later for a restored session)
+    };
+    // Installs a model downloaded from TONE3000 (the store file a DownloadResult names) into a slot. Its reference is
+    // { path: the store file, sha256, fileHint: the model's name, source tone3000, toneId, modelId }, so it is never
+    // embedded, and a session that can't find it can download it again. Returns the error, empty on success.
+    juce::String loadTone3000(Slot slot, const juce::File& storeFile, const umbriel::net::Tone& tone,
+                              const umbriel::net::Model& model);
+    Tone3000Info getTone3000Info(Slot slot);
+    // The details of a restored session's tone (its reference carries only the ids), fetched by the editor.
+    void setTone3000Details(Slot slot, const umbriel::net::Tone& tone);
+    // ---- end N22 ----
+    // ---- N23: rigs (message thread) ----
+    //
+    // applyRig() plays a rig like a session restore, but gapless: every rig parameter (all but the per-player ones,
+    // state::perPlayerParameters, which stay as they are) is written as a value change, so the engine's own smoothing
+    // and crossfades carry each move (gains, EQ, Comp and its on/off, gate, mode, split, envelope filter, Translate);
+    // a slot whose reference differs goes through the crossfaded load path (loadReference(): path, then the store by
+    // sha256, so a TONE3000 model resolves from the store), a slot the rig leaves empty is cleared (crossfaded), and a
+    // slot that already plays the rig's file is kept with its current auto-align fit. A capture the rig loads is
+    // measured as a fresh load is. A missing capture becomes the usual missing placeholder and the chain keeps
+    // playing. Applying sets the rig's Mode as is (a rig's capture never triggers DI -> Split). Rigs never carry or
+    // change calibration or the bass profile. The result's error lists slots that didn't load (empty: all loaded).
+    struct RigApplyResult
+    {
+        juce::String error;
+        std::array<umbriel::state::SlotStatus, 2> slots {};
+    };
+    RigApplyResult applyRig(const umbriel::state::Rig& rig);
+    // What plays now as a rig named `name`: the rig parameters' values (per-player ones at their defaults) and the
+    // slots' references (a missing slot keeps its reference).
+    umbriel::state::Rig captureRig(const juce::String& name) const;
+    // The rig library (factory + user rigs) and the current rig: the id and name the header shows, and whether any
+    // rig parameter or slot now differs from the rig as loaded (the "modified" marker). The current rig is saved with
+    // the session as two optional root attributes (rigId, rigName), which older builds ignore.
+    umbriel::state::RigLibrary& getRigLibrary() { return rigLibrary; }
+    // Finds the rig, applies it and makes it current. Returns applyRig()'s error (or why it couldn't be found).
+    juce::String loadRigById(const juce::String& id);
+    void setCurrentRig(const juce::String& id, const umbriel::state::Rig& rig);
+    void clearCurrentRig();
+    juce::String getCurrentRigId() const;
+    juce::String getCurrentRigName() const;
+    bool isRigModified();
+    // The two seam functions that map rig slots to and from session references.
+    static umbriel::state::ModelReference toModelReference(const umbriel::state::RigSlot& slot);
+    static umbriel::state::RigSlot toRigSlot(const umbriel::state::SlotReference& slot);
+    // ---- end N23 ----
+
     juce::AudioProcessorValueTreeState parameters;
 
 private:
@@ -503,6 +561,27 @@ private:
         bool applying = false;
     };
     EnvSoundGestureListener envSoundGestureListener { *this };
+
+    // N22: the shared TONE3000 session, and each slot's TONE3000 details for display (never saved).
+    juce::SharedResourcePointer<umbriel::net::Tone3000Shared> tone3000;
+    std::mutex tone3000Mutex;
+    std::array<Tone3000Info, 2> tone3000Details;
+    // N22: this instance's slot hashes, for "Clear downloaded TONE3000 models" in any instance. The provider only
+    // reads what is declared above (getSlotReference()), so it is safe for this registration's whole lifetime.
+    juce::StringArray modelHashesInUse();
+    umbriel::net::Tone3000Shared::InUseRegistration tone3000InUse { *tone3000, [this] { return modelHashesInUse(); } };
+    // N22: loadFile() keeping the TONE3000 ids of a reference a relink matched (0 = none).
+    juce::String loadFileWithIds(Slot slot, const juce::File& file, const juce::String& source, juce::int64 toneId,
+                                 juce::int64 modelId);
+    // N23: rigs.
+    void writeCurrentRig(juce::ValueTree& sessionTree) const;
+    void restoreCurrentRig(const void* data, int sizeInBytes);
+    umbriel::state::RigLibrary rigLibrary;
+    // The current rig: the message thread changes it; a host may save (writeCurrentRig()) or restore on its own thread.
+    mutable std::mutex rigMutex;
+    juce::String currentRigId, currentRigName;
+    umbriel::state::Rig currentRigSnapshot; // the rig as loaded (compared for the modified marker)
+    bool currentRigHasSnapshot = false;
 
     // Declared last: destroyed first, so a delivery never outlives what it writes to.
     std::unique_ptr<engine::levellock::Worker> levelLockWorker;

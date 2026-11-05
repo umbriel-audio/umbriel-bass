@@ -1,0 +1,30 @@
+{
+  "format": "umbriel-bass-rig",
+  "version": 1,
+  "name": "Funk Filter",
+  "category": "Effects",
+  "description": "Envelope filter quack: the Funk sound over your dry bass, with Smooth compression so every note opens the same.",
+  "params": {
+    "mode": "DI",
+    "compOn": true,
+    "compStyle": "Smooth",
+    "compAmount": 6.0,
+    "eqOn": true,
+    "envOn": true,
+    "envSound": "Funk",
+    "envVoice": "Band-pass",
+    "envPoles": "Bright",
+    "envResponse": "Fast",
+    "envCutoff": 300.0,
+    "envSweep": 3.0,
+    "envResonance": 7.0,
+    "envMix": 60.0,
+    "envSaturation": 10.0,
+    "limiterOn": true
+  },
+  "slots": {
+    "amp": { "source": "none" },
+    "cab": { "source": "none" }
+  },
+  "credits": []
+}

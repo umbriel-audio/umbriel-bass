@@ -110,6 +110,7 @@ MainPanel::MainPanel(UiModel& m) : model(m), loader(m)
 
     // Amp: capture slot, cab slot + IR on/off.
     ampModule.addCell(captureSlot, 4);
+    captureSlot.enableTone3000(model, UiModel::Slot::model); // N22: the TONE3000 entry and loaded-tone info
     ampModule.addCell(cabSlot, 3);
     add(ampModule, pid::irEnabled, "Cab IR");
     for (auto slot : { UiModel::Slot::model, UiModel::Slot::ir })

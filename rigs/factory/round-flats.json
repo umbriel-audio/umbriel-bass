@@ -1,0 +1,31 @@
+{
+  "format": "umbriel-bass-rig",
+  "version": 1,
+  "name": "Round Flats",
+  "category": "DI",
+  "description": "Old-school thump like flatwounds: rolled-off highs, a warm low-mid and slow, smooth compression.",
+  "params": {
+    "mode": "DI",
+    "compOn": true,
+    "compStyle": "Smooth",
+    "compAmount": 4.0,
+    "compRatio": 3.0,
+    "compKnee": 12.0,
+    "compAttack": 20.0,
+    "compAutoRelease": true,
+    "eqOn": true,
+    "eqBass": 2.0,
+    "eqBassFreq": "80 Hz",
+    "eqLowMid": 1.5,
+    "eqLowMidFreq": 250.0,
+    "eqHighMid": -3.0,
+    "eqHighMidFreq": 2000.0,
+    "eqTreble": -6.0,
+    "limiterOn": true
+  },
+  "slots": {
+    "amp": { "source": "none" },
+    "cab": { "source": "none" }
+  },
+  "credits": []
+}

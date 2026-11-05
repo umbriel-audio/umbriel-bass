@@ -1,0 +1,32 @@
+{
+  "format": "umbriel-bass-rig",
+  "version": 1,
+  "name": "Slap",
+  "category": "DI",
+  "description": "Scooped and bright for slap and pop: fast Clean compression tames the pops, a gate keeps the gaps quiet.",
+  "params": {
+    "mode": "DI",
+    "compOn": true,
+    "compStyle": "Clean",
+    "compAmount": 9.0,
+    "compRatio": 6.0,
+    "compKnee": 6.0,
+    "compAttack": 2.0,
+    "compAutoRelease": true,
+    "eqOn": true,
+    "eqBass": 3.0,
+    "eqBassFreq": "80 Hz",
+    "eqLowMid": -5.0,
+    "eqLowMidFreq": 450.0,
+    "eqLowMidQ": 0.8,
+    "eqTreble": 4.0,
+    "gateOn": true,
+    "gateThreshold": -60.0,
+    "limiterOn": true
+  },
+  "slots": {
+    "amp": { "source": "none" },
+    "cab": { "source": "none" }
+  },
+  "credits": []
+}

@@ -43,6 +43,8 @@ void ModelSlot::prepare(const EngineSpec& spec)
     fading = false;
     fadingFlag = false;
     holdingFlag = false;
+    heardEnabled = enabled;
+    enableFading = false;
 
     const auto size = (size_t) std::max(1, spec.maxBlockSize);
     dry.assign(size, 0.0f);
@@ -75,6 +77,8 @@ void ModelSlot::reset()
 {
     if (fading)
         endFade();
+    heardEnabled = enabled;
+    enableFading = false;
 }
 
 double ModelSlot::delayOf(const SlotInstance* instance)
@@ -196,18 +200,57 @@ void ModelSlot::beginBlock()
         held = nullptr;
         holdingFlag.store(false, std::memory_order_relaxed);
     }
-    if (!fading && held == nullptr)
+    // A bypass waiting for a swap's fade to end goes next: taking another swap now could hold it off indefinitely.
+    const bool bypassWaiting = heardEnabled && !enabled;
+    if (!fading && !enableFading && !bypassWaiting && held == nullptr)
         pickUp();
 }
 
 void ModelSlot::processBlock(float* io, int numSamples)
 {
-    if (!enabled)
+    // Bypass on/off crossfades over the slot's fade, one transition at a time: one that arrives during a swap starts
+    // when the swap's fade ends (before any newer swap), and a swap posted during a bypass fade is taken when it ends.
+    if (enabled != heardEnabled && !enableFading)
+    {
+        if (fading && !heardEnabled)
+            endFade(); // taken while bypassed: nothing was heard of it
+        if (!fading)
+        {
+            heardEnabled = enabled;
+            enableFading = true;
+            enablePosition = 0;
+        }
+    }
+
+    if (!heardEnabled && !enableFading)
     {
         // Bypassed: nothing to fade between, so a swap completes at once.
         if (fading)
             endFade();
         blockFade = { 0.0, 0.0, false, 0, fadeLength };
+        return;
+    }
+
+    if (enableFading)
+    {
+        // No swap fade runs now: the active instance against passthrough, raised-cosine weights summing to one.
+        const double wetDelay = activeSilenced ? 0.0 : delayOf(active);
+        blockFade = heardEnabled ? umbriel::dsp::MatchedDelay::Fade { 0.0, wetDelay, true, enablePosition, fadeLength }
+                                 : umbriel::dsp::MatchedDelay::Fade { wetDelay, 0.0, true, enablePosition, fadeLength };
+        std::copy(io, io + numSamples, dry.begin());
+        if (!activeSilenced)
+            render(active, dry.data(), io, numSamples);
+        const double step = juce::MathConstants<double>::pi / fadeLength;
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const int position = enablePosition + i;
+            const float r = position >= fadeLength ? 1.0f : (float) (0.5 - 0.5 * std::cos(step * position));
+            const float w = heardEnabled ? r : 1.0f - r;
+            io[i] = dry[(size_t) i] + w * (io[i] - dry[(size_t) i]);
+        }
+        enablePosition += numSamples;
+        if (enablePosition >= fadeLength)
+            enableFading = false;
         return;
     }
 

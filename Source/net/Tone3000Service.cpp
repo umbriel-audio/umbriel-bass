@@ -432,7 +432,7 @@ struct Tone3000Service::Shared : std::enable_shared_from_this<Shared>
         }
 
         result.toneId = parseId(callback.toneId);
-        if (result.toneId == 0)
+        if (result.toneId == 0 && options.prompt.isNotEmpty()) // a plain sign-in (N22) picks no tone
             return set(fail(T3kError::badResponse, "TONE3000 didn't say which tone was picked."));
         return result;
     }
@@ -737,12 +737,17 @@ juce::String Tone3000Service::buildAuthorizeUrl(const Tone3000Config& config, co
     add("code_challenge", challenge);
     add("code_challenge_method", "S256");
     add("state", state);
-    add("prompt", "select_tone");
-    add("gears", options.gears);
-    add("format", options.format);
-    add("architecture", options.architecture);
-    add("preview", options.preview ? "true" : "");
-    add("menubar", options.menubar ? "true" : "");
+    add("prompt", options.prompt);
+    if (options.prompt == "load_tone") // N22: re-verify a saved tone (or let the user pick a replacement)
+        add("tone_id", options.toneId > 0 ? juce::String(options.toneId) : juce::String());
+    if (options.prompt.isNotEmpty()) // the picker's filters; a plain sign-in shows no picker
+    {
+        add("gears", options.gears);
+        add("format", options.format);
+        add("architecture", options.architecture);
+        add("preview", options.preview ? "true" : "");
+        add("menubar", options.menubar ? "true" : "");
+    }
     return config.apiBase + "/oauth/authorize?" + params.joinIntoString("&");
 }
 } // namespace umbriel::net

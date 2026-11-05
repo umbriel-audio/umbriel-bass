@@ -134,6 +134,9 @@ bool Engine::prepare(double hostSampleRate, int maxHostBlockSize, const Paramete
     trueDiAmount.setCurrentAndTargetValue(initial.trueDi ? 1.0f : 0.0f);
     gateAmount.reset(rate, gateFadeSeconds);
     gateAmount.setCurrentAndTargetValue(initial.gate.enabled ? 1.0f : 0.0f);
+    limiterAmount.reset(rate, limiterFadeSeconds);
+    limiterAmount.setCurrentAndTargetValue(initial.limiterEnabled ? 1.0f : 0.0f);
+    limiterDry.assign((size_t) block, 0.0f);
     dry.assign((size_t) block, 0.0f);
     trueDry.assign((size_t) block, 0.0f);
     cleanBypass.assign((size_t) block, 0.0f);
@@ -374,10 +377,28 @@ void Engine::processAtEngineRate(float* io, int numSamples)
             io[i] = t >= 1.0f ? trueDry[(size_t) i] : io[i] + t * (trueDry[(size_t) i] - io[i]);
         }
 
-    if (limiterEnabled)
+    // Limiter on/off crossfades over 20 ms (while it fades the output can pass the ceiling). Fully off it is left out
+    // and reset, so engaging starts from rest.
+    limiterAmount.setTargetValue(limiterEnabled ? 1.0f : 0.0f);
+    if (limiterAmount.isSmoothing())
+    {
+        std::copy(io, io + numSamples, limiterDry.begin());
+        limiter.process(io, numSamples);
+        raise(meters.limiterReductionDb, limiter.getLastBlockReductionDb());
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float a = limiterAmount.getNextValue();
+            io[i] = limiterDry[(size_t) i] + a * (io[i] - limiterDry[(size_t) i]);
+        }
+    }
+    else if (limiterAmount.getTargetValue() > 0.0f)
     {
         limiter.process(io, numSamples);
         raise(meters.limiterReductionDb, limiter.getLastBlockReductionDb());
+    }
+    else
+    {
+        limiter.reset();
     }
 
     nanGuard.process(io, numSamples, chainReset);

@@ -3,6 +3,8 @@
 
 #include "Widgets.h"
 
+#include "Tone3000Dialog.h" // N22
+
 namespace umbriel::ui
 {
 // ---- MeterBar ------------------------------------------------------------------------------------------------
@@ -168,6 +170,18 @@ SlotView::SlotView(const juce::String& text) : caption(text)
     addAndMakeVisible(load);
     addChildComponent(action);
     addAndMakeVisible(clear);
+    // N22: hidden until enableTone3000() (the capture card only).
+    tone3000.setTitle(text + ": browse TONE3000");
+    tone3000.onClick = [this] { openTone3000(); };
+    addChildComponent(tone3000);
+    tone3000Info.setFont(juce::FontOptions(11.0f));
+    tone3000Info.setJustificationType(juce::Justification::centredLeft);
+    tone3000Info.setMinimumHorizontalScale(0.7f);
+    addChildComponent(tone3000Info);
+    tone3000Link.setTitle(text + ": open the tone on TONE3000");
+    tone3000Link.setTooltip("Opens the tone's page on tone3000.com in your browser");
+    tone3000Link.setFont(juce::Font(juce::FontOptions(11.0f)), false, juce::Justification::centredRight);
+    addChildComponent(tone3000Link);
     update({});
 }
 
@@ -199,6 +213,8 @@ void SlotView::update(const UiModel::SlotInfo& info)
     detail.setColour(juce::Label::textColourId, tokenColour(*this, info.note.isNotEmpty() ? Token::warning
                                                                                             : Token::inkMuted));
     setDescription(info.state == State::changed ? "Changed since the session was saved" : juce::String());
+    if (tone3000Model != nullptr)
+        updateTone3000(); // N22
     if (badgeChanged)
     {
         resized();
@@ -224,6 +240,9 @@ void SlotView::paint(juce::Graphics& g)
         g.setFont(juce::FontOptions(11.0f).withStyle("Bold"));
         g.drawText("CHANGED", badge, juce::Justification::centred);
     }
+    if (tone3000Mark && tone3000Info.isVisible()) // N22: the compact mark beside the loaded tone's info
+        Tone3000Brand::drawMark(g, tone3000Info.getBounds().withWidth(26).translated(-30, 0).toFloat(),
+                                tokenColour(*this, Token::inkMuted));
 }
 
 void SlotView::resized()
@@ -242,8 +261,143 @@ void SlotView::resized()
     buttons.removeFromTop(gap);
     clear.setBounds(buttons.removeFromTop(rowHeight));
     area.removeFromRight(6);
-    name.setBounds(area.removeFromTop(22));
-    detail.setBounds(area.removeFromTop(22));
+    const bool tone3000Row = tone3000.isVisible(); // N22
+    const int textRow = tone3000Row ? juce::jlimit(16, 22, area.getHeight() / 3) : 22;
+    name.setBounds(area.removeFromTop(textRow));
+    detail.setBounds(area.removeFromTop(textRow));
+    if (tone3000Row)
+    {
+        area.removeFromTop(2);
+        auto row = area.removeFromTop(juce::jmax(16, juce::jmin(22, area.getHeight())));
+        tone3000.setBounds(row.removeFromLeft(tone3000.getActionText().isEmpty() ? 88 : 140));
+        row.removeFromLeft(6);
+        if (tone3000Link.isVisible())
+            tone3000Link.setBounds(row.removeFromRight(108));
+        if (tone3000Mark)
+            row.removeFromLeft(30);
+        tone3000Info.setBounds(row);
+    }
+}
+
+// ---- N22: TONE3000 on the capture card -----------------------------------------------------------------------
+SlotView::~SlotView()
+{
+    *detailsSelf = nullptr;
+    detailsRequest.cancel();
+    tone3000Dialog.reset();
+}
+
+void SlotView::enableTone3000(UiModel& model, UiModel::Slot slot)
+{
+    tone3000Model = &model;
+    tone3000Slot = slot;
+    tone3000.setVisible(true);
+    tone3000Info.setVisible(true);
+    updateTone3000();
+    resized();
+}
+
+void SlotView::updateTone3000()
+{
+    auto& m = *tone3000Model;
+    const bool configured = m.isTone3000Configured();
+    const auto recovery = m.getTone3000Recovery(tone3000Slot);
+    const auto info = m.getTone3000Info(tone3000Slot);
+    const bool signedIn = configured && (recovery.available || (info.toneId != 0 && !info.hasDetails))
+                          && m.isTone3000SignedIn();
+
+    const juce::String actionText = recovery.available ? (signedIn ? "Download again" : "Sign in to restore") : "";
+    const bool layoutChanged = actionText.isEmpty() != tone3000.getActionText().isEmpty();
+    tone3000.setActionText(actionText);
+    tone3000.setEnabled(configured);
+    tone3000.setTitle(caption + (recovery.available ? ": " + actionText + " from TONE3000" : juce::String(": browse TONE3000")));
+    tone3000.setTooltip(!configured          ? "TONE3000 isn't configured in this build"
+                        : !recovery.available ? "Browse TONE3000 for a capture"
+                        : signedIn            ? "Download this session's TONE3000 model again"
+                                              : "Sign in to TONE3000 to download this session's model again");
+
+    juce::String text;
+    juce::String url;
+    if (info.toneId != 0)
+    {
+        juce::StringArray parts;
+        for (const auto& p : { info.title, info.creator.isNotEmpty() ? "by " + info.creator : juce::String(), info.gear,
+                               info.format })
+            if (p.isNotEmpty())
+                parts.add(p);
+        text = info.hasDetails ? parts.joinIntoString("  -  ")
+                               : "TONE3000 tone " + juce::String(info.toneId)
+                                     + (info.modelName.isNotEmpty() ? ": " + info.modelName : juce::String());
+        if (Tone3000Brand::isTonePageUrl(info.url))
+            url = info.url;
+    }
+    else if (recovery.available)
+    {
+        text = "From TONE3000 (tone " + juce::String(recovery.toneId) + "), not on this computer.";
+    }
+    const bool mark = text.isNotEmpty();
+    // Said inline, not only in the tooltip: a plugin editor in a host has no TooltipWindow to show it.
+    if (!configured && (text.isEmpty() || recovery.available))
+        text = (text.isEmpty() ? juce::String() : text + " ") + "TONE3000 isn't configured in this build.";
+    tone3000Info.setText(text, juce::dontSendNotification);
+    tone3000Info.setTooltip(text);
+    tone3000Info.setColour(juce::Label::textColourId, tokenColour(*this, Token::inkMuted));
+    if (url.isNotEmpty())
+        tone3000Link.setURL(juce::URL(url));
+    const bool linkChanged = tone3000Link.isVisible() != url.isNotEmpty() || tone3000Mark != mark;
+    tone3000Link.setVisible(url.isNotEmpty());
+    tone3000Mark = mark;
+    if (layoutChanged || linkChanged)
+    {
+        resized();
+        repaint();
+    }
+
+    // A restored session's tone has only its ids: fetch the details once (signed in only; never without a key).
+    if (info.toneId != 0 && !info.hasDetails && signedIn && detailsRequestedFor != info.toneId)
+        if (auto* service = m.getTone3000Service())
+        {
+            detailsRequestedFor = info.toneId;
+            detailsRequest = service->fetchTone(info.toneId,
+                                                [weak = std::weak_ptr<SlotView*>(detailsSelf)](umbriel::net::ToneResult result)
+                                                {
+                                                    const auto alive = weak.lock();
+                                                    if (alive == nullptr || *alive == nullptr || !result.ok())
+                                                        return;
+                                                    auto& view = **alive;
+                                                    view.tone3000Model->setTone3000Details(view.tone3000Slot, result.tone);
+                                                    view.updateTone3000();
+                                                });
+        }
+}
+
+void SlotView::openTone3000()
+{
+    if (tone3000Model == nullptr)
+        return;
+    tone3000Dialog.reset();
+    tone3000Dialog = std::make_unique<Tone3000Dialog>(*tone3000Model, tone3000Slot);
+    tone3000Dialog->onClose = [safe = juce::Component::SafePointer<SlotView>(this)]
+    {
+        // Not from inside the dialog's own callback: it is deleted on the next message.
+        juce::MessageManager::callAsync([safe]
+                                        {
+                                            if (safe != nullptr)
+                                                safe->closeTone3000();
+                                        });
+    };
+    Tone3000Dialog::present(*tone3000Dialog, *this);
+    if (tone3000Model->getTone3000Recovery(tone3000Slot).available)
+        tone3000Dialog->getFlow().restore();
+    else
+        tone3000Dialog->getFlow().browse();
+}
+
+void SlotView::closeTone3000()
+{
+    tone3000Dialog.reset();
+    if (tone3000Model != nullptr)
+        update(tone3000Model->getSlotInfo(tone3000Slot));
 }
 
 // ---- SlotLoader ----------------------------------------------------------------------------------------------

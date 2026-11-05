@@ -3,7 +3,9 @@
 
 #pragma once
 
-// The editor header (spec §4.1): Rig prev/next/save (placeholders until rigs are wired in), the Bass profile picker
+// The editor header (spec §4.1): Rig prev/next/save and the rig name (N23: < > step through the library and wrap, the
+// name shows the current rig with " *" once it is modified and opens the rig browser, Save asks for a name and
+// confirms before overwriting one of the player's rigs), the Bass profile picker
 // with the gentle "Calibrate" hint while uncalibrated (N14b), Quality Full/Lite (live), Settings (theme switch) and
 // the Dev panel toggle. The header also opens the Calibrate dialog (UiModel::requestCalibration) over the editor.
 
@@ -12,6 +14,7 @@
 
 #include "BoundControl.h"
 #include "CalibrationDialog.h"
+#include "Tone3000Dialog.h" // N22
 #include "Widgets.h"
 
 namespace umbriel::ui
@@ -51,6 +54,20 @@ public:
     juce::TextButton& getDevPanelButton() noexcept { return devPanelButton; }
     juce::TextButton& getSettingsButton() noexcept { return settingsButton; }
     std::vector<juce::Component*> getPlaceholders();
+
+    // ---- N23: rig controls ----
+    juce::TextButton& getRigPrevButton() noexcept { return rigPrev; }
+    juce::TextButton& getRigNextButton() noexcept { return rigNext; }
+    juce::TextButton& getRigSaveButton() noexcept { return rigSave; }
+    juce::TextButton& getRigNameButton() noexcept { return rigName; }
+    // What the rig name shows: "No rig", or the current rig's name with " *" when modified.
+    juce::String rigNameText() const;
+    // The name button's accessible title: the rig's name and whether it was modified (no rig: says so).
+    juce::String rigNameTitle() const;
+    // Save's last step (after the name prompt and any overwrite confirmation): returns the error, empty on success.
+    juce::String saveRigNamed(const juce::String& name);
+    void openRigBrowser();
+    // ---- end N23 ----
     // The Settings menu: theme, and "Embed my capture files in sessions" (saved with the session). Built fresh each
     // time it opens; handleSettingsChoice() acts on the item picked.
     juce::PopupMenu buildSettingsMenu();
@@ -60,7 +77,22 @@ public:
         themeLight = 1,
         themeDark,
         embedModels,
+        // N22: the TONE3000 account
+        t3kSignIn = 10,
+        t3kSignOut = 11,
+        t3kClearCache = 12,
+        runSetup = 20, // N24: "Set up Umbriel..." re-runs the first-run setup
     };
+    std::function<void()> onRunSetup; // N24: the editor opens the first-run setup
+    // ---- N22: TONE3000 account items ----
+    // Sign in opens the TONE3000 dialog (splash, then the browser); Clear asks first, then deletes the downloaded
+    // TONE3000 models no open plugin instance uses.
+    Tone3000Dialog* getTone3000Dialog() noexcept { return tone3000Dialog.get(); }
+    void openTone3000SignIn();
+    void closeTone3000Dialog();
+    void confirmClearTone3000();
+    static juce::String clearTone3000Question(int count); // the confirmation's text
+    // ---- end N22 ----
 
     void paint(juce::Graphics&) override;
     void resized() override;
@@ -72,14 +104,18 @@ private:
     void showProfileMenu();
     void promptRename();
     void confirmDelete();
+    void stepRig(int delta);     // N23
+    void promptSaveRig();        // N23
+    void showRigMessage(const juce::String& message); // N23
 
     UiModel& model;
-    juce::TextButton rigPrev { "<" }, rigNext { ">" }, rigSave { "Save" }, settingsButton { "Settings" },
-        devPanelButton { "Dev panel" };
-    juce::Label rigName, qualityHint;
+    juce::TextButton rigPrev { "<" }, rigNext { ">" }, rigSave { "Save" }, rigName { "No rig" },
+        settingsButton { "Settings" }, devPanelButton { "Dev panel" };
+    juce::Label qualityHint;
     juce::TextButton profileButton, calibrateHint { "Calibrate" };
     std::vector<UiModel::ProfileEntry> menuProfiles; // what the last profile menu listed
     std::unique_ptr<CalibrationDialog> calibrationDialog;
+    std::unique_ptr<Tone3000Dialog> tone3000Dialog; // N22
     BoundControl quality;
 };
 } // namespace umbriel::ui

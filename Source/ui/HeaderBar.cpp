@@ -3,20 +3,27 @@
 
 #include "HeaderBar.h"
 
+#include "RigBrowser.h"
+
 namespace umbriel::ui
 {
 HeaderBar::HeaderBar(UiModel& m) : model(m), quality(m, umbriel::params::quality, "Quality", BoundControl::Shape::choice)
 {
-    for (auto* button : { &rigPrev, &rigNext, &rigSave })
-    {
-        button->setEnabled(false);
-        button->setTooltip("Rigs: coming in a later build");
+    // N23: rig controls.
+    rigPrev.setTitle("Previous rig");
+    rigPrev.setTooltip("Previous rig");
+    rigPrev.onClick = [this] { stepRig(-1); };
+    rigNext.setTitle("Next rig");
+    rigNext.setTooltip("Next rig");
+    rigNext.onClick = [this] { stepRig(1); };
+    rigSave.setTitle("Save rig");
+    rigSave.setTooltip("Save what plays as one of your rigs (your bass profile and Input trim are not part of a rig)");
+    rigSave.onClick = [this] { promptSaveRig(); };
+    rigName.setTitle(rigNameTitle());
+    rigName.setTooltip("Rigs: click to browse the factory rigs and your own");
+    rigName.onClick = [this] { openRigBrowser(); };
+    for (auto* button : { &rigPrev, &rigNext, &rigSave, &rigName })
         addAndMakeVisible(*button);
-    }
-    rigName.setText("No rig", juce::dontSendNotification);
-    rigName.setJustificationType(juce::Justification::centred);
-    rigName.setEnabled(false);
-    addAndMakeVisible(rigName);
 
     // N14b: the Bass profile picker and the "Calibrate" hint.
     profileButton.setTitle("Bass profile");
@@ -57,7 +64,101 @@ HeaderBar::~HeaderBar()
 
 std::vector<juce::Component*> HeaderBar::getPlaceholders()
 {
-    return { &rigPrev, &rigNext, &rigSave, &rigName };
+    return {}; // N23: the rig controls are live
+}
+
+// ---- N23: rig controls ---------------------------------------------------------------------------------------------
+
+juce::String HeaderBar::rigNameText() const
+{
+    const auto name = model.getCurrentRigName();
+    if (model.getCurrentRigId().isEmpty() || name.isEmpty())
+        return "No rig";
+    return name + (model.isRigModified() ? " *" : "");
+}
+
+// What a screen reader says for the name button (JUCE reads the title, not the button text): the rig and its state.
+juce::String HeaderBar::rigNameTitle() const
+{
+    const auto name = model.getCurrentRigName();
+    if (model.getCurrentRigId().isEmpty() || name.isEmpty())
+        return "Rig browser, no rig loaded";
+    return "Rig browser, current rig " + name + (model.isRigModified() ? ", modified" : "");
+}
+
+void HeaderBar::showRigMessage(const juce::String& message)
+{
+    if (message.isNotEmpty())
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Rig", message);
+}
+
+void HeaderBar::stepRig(int delta)
+{
+    const auto message = model.stepRig(delta);
+    refresh(true);
+    showRigMessage(message);
+}
+
+juce::String HeaderBar::saveRigNamed(const juce::String& name)
+{
+    const auto error = model.saveCurrentAsRig(name);
+    refresh(true);
+    return error;
+}
+
+void HeaderBar::promptSaveRig()
+{
+    const auto currentId = model.getCurrentRigId();
+    // A user rig's own name is offered, so Save then OK overwrites it (after the confirmation).
+    const auto suggested = currentId.startsWith(umbriel::state::RigLibrary::userPrefix) ? model.getCurrentRigName()
+                                                                                       : juce::String();
+    auto* window = new juce::AlertWindow("Save rig", "A name for this rig:", juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor("name", suggested);
+    window->addButton("Save", 1, juce::KeyPress(juce::KeyPress::returnKey));
+    window->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    window->enterModalState(
+        true, juce::ModalCallbackFunction::create(
+                  [safe = juce::Component::SafePointer<HeaderBar>(this), window](int button)
+                  {
+                      if (safe == nullptr || button != 1)
+                          return;
+                      const auto name = umbriel::state::RigLibrary::cleanName(window->getTextEditorContents("name"));
+                      if (!safe->model.userRigExists(name))
+                      {
+                          safe->showRigMessage(safe->saveRigNamed(name));
+                          return;
+                      }
+                      const auto options = juce::MessageBoxOptions::makeOptionsOkCancel(
+                          juce::MessageBoxIconType::QuestionIcon, "Save rig",
+                          "You already have a rig called \"" + name + "\". Replace it?", "Replace", "Cancel", safe.getComponent());
+                      juce::AlertWindow::showAsync(options, [safe, name](int choice)
+                                                   {
+                                                       if (safe != nullptr && choice == 1)
+                                                           safe->showRigMessage(safe->saveRigNamed(name));
+                                                   });
+                  }),
+        true);
+}
+
+void HeaderBar::openRigBrowser()
+{
+    auto browser = std::make_unique<RigBrowser>(model);
+    auto* raw = browser.get();
+    // Inside the editor (hosts don't always like extra desktop windows).
+    auto* parent = getTopLevelComponent();
+    const auto area = parent->getLocalArea(this, rigName.getBounds());
+    auto& box = juce::CallOutBox::launchAsynchronously(std::move(browser), area, parent);
+    raw->onRigLoaded = [safe = juce::Component::SafePointer<HeaderBar>(this),
+                        boxSafe = juce::Component::SafePointer<juce::CallOutBox>(&box)](const juce::String& message)
+    {
+        if (boxSafe != nullptr)
+            boxSafe->dismiss();
+        if (safe != nullptr)
+        {
+            safe->refresh(true);
+            safe->showRigMessage(message);
+        }
+    };
 }
 
 // ---- N14b: Bass profile picker and the Calibrate dialog ----------------------------------------------------------
@@ -202,6 +303,12 @@ void HeaderBar::refresh(bool slow)
     qualityHint.setColour(juce::Label::textColourId,
                           tokenColour(*this, error.isNotEmpty() ? Token::warning : Token::inkMuted));
 
+    // N23: the current rig and its modified marker.
+    if (const auto text = rigNameText(); rigName.getButtonText() != text)
+        rigName.setButtonText(text);
+    if (const auto title = rigNameTitle(); rigName.getTitle() != title)
+        rigName.setTitle(title);
+
     // N14b: the active profile's name, and the gentle "Calibrate" hint while uncalibrated.
     profileButton.setButtonText(model.getActiveProfileName());
     const bool hint = !model.isCalibrated();
@@ -222,6 +329,17 @@ juce::PopupMenu HeaderBar::buildSettingsMenu()
     menu.addSectionHeader("Sessions");
     menu.addItem(embedModels, "Embed my capture files in sessions", true, model.getEmbedModelsInSession());
     menu.addItem(99, "  (TONE3000 files are never embedded)", false, false);
+    // N22: the TONE3000 account.
+    menu.addSeparator();
+    menu.addSectionHeader(Tone3000Brand::name);
+    const bool t3kConfigured = model.isTone3000Configured();
+    const bool t3kSignedIn = t3kConfigured && model.isTone3000SignedIn();
+    menu.addItem(t3kSignIn, t3kConfigured ? "Sign in to TONE3000..." : "Sign in to TONE3000 (not configured in this build)",
+                 t3kConfigured && !t3kSignedIn, false);
+    menu.addItem(t3kSignOut, "Sign out of TONE3000", t3kSignedIn, false);
+    menu.addItem(t3kClearCache, "Clear downloaded TONE3000 models...", true, false);
+    menu.addSeparator(); // N24
+    menu.addItem(runSetup, "Set up Umbriel..."); // N24
     return menu;
 }
 
@@ -237,9 +355,68 @@ void HeaderBar::handleSettingsChoice(int itemId)
         case embedModels:
             model.setEmbedModelsInSession(!model.getEmbedModelsInSession());
             break;
+        case t3kSignIn: openTone3000SignIn(); break;   // N22
+        case t3kSignOut: model.signOutOfTone3000(); break;
+        case t3kClearCache: confirmClearTone3000(); break;
+        case runSetup: // N24
+            if (onRunSetup)
+                onRunSetup();
+            break;
         default:
             break;
     }
+}
+
+// ---- N22: TONE3000 account items ----------------------------------------------------------------------------------
+void HeaderBar::openTone3000SignIn()
+{
+    tone3000Dialog.reset();
+    tone3000Dialog = std::make_unique<Tone3000Dialog>(model, UiModel::Slot::model);
+    tone3000Dialog->onClose = [safe = juce::Component::SafePointer<HeaderBar>(this)]
+    {
+        juce::MessageManager::callAsync([safe]
+                                        {
+                                            if (safe != nullptr)
+                                                safe->closeTone3000Dialog();
+                                        });
+    };
+    auto* host = getParentComponent() != nullptr ? getParentComponent() : static_cast<juce::Component*>(this);
+    Tone3000Dialog::present(*tone3000Dialog, *host);
+    tone3000Dialog->getFlow().signIn();
+}
+
+void HeaderBar::closeTone3000Dialog()
+{
+    tone3000Dialog.reset();
+}
+
+juce::String HeaderBar::clearTone3000Question(int count)
+{
+    // Honest about what can't come back: a tone made private or deleted on TONE3000 can't be downloaded again.
+    return "Delete " + juce::String(count) + " downloaded TONE3000 model" + (count == 1 ? "" : "s")
+           + " from this computer? The ones open plugin instances use are kept. Sessions that use the others can "
+             "download them again when you're signed in, unless the tone has since been made private or deleted on "
+             "TONE3000; then that capture is gone for good.";
+}
+
+void HeaderBar::confirmClearTone3000()
+{
+    const int count = model.countTone3000Downloads();
+    if (count == 0)
+    {
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, "Clear downloaded TONE3000 models",
+                                               "There are no downloaded TONE3000 models to clear (the ones open "
+                                               "plugin instances use are kept).");
+        return;
+    }
+    const auto options = juce::MessageBoxOptions::makeOptionsOkCancel(
+        juce::MessageBoxIconType::QuestionIcon, "Clear downloaded TONE3000 models", clearTone3000Question(count),
+        "Delete", "Cancel", this);
+    juce::AlertWindow::showAsync(options, [safe = juce::Component::SafePointer<HeaderBar>(this)](int result)
+                                 {
+                                     if (safe != nullptr && result == 1)
+                                         safe->model.clearTone3000Downloads();
+                                 });
 }
 
 void HeaderBar::showSettingsMenu()

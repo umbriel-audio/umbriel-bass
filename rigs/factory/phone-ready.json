@@ -1,0 +1,29 @@
+{
+  "format": "umbriel-bass-rig",
+  "version": 1,
+  "name": "Phone-ready Translate",
+  "category": "Effects",
+  "description": "Heard on small speakers: Translate adds harmonics so the low notes still read on a phone or laptop.",
+  "params": {
+    "mode": "DI",
+    "compOn": true,
+    "compStyle": "Clean",
+    "compAmount": 6.0,
+    "compRatio": 4.0,
+    "compKnee": 6.0,
+    "compAttack": 3.0,
+    "compAutoRelease": true,
+    "eqOn": true,
+    "eqHighMid": 2.0,
+    "eqHighMidFreq": 1000.0,
+    "translateAmount": 60.0,
+    "translateRange": 1500.0,
+    "translateCharacter": 50.0,
+    "limiterOn": true
+  },
+  "slots": {
+    "amp": { "source": "none" },
+    "cab": { "source": "none" }
+  },
+  "credits": []
+}

@@ -7,6 +7,7 @@
 
 #include "PluginProcessor.h"
 #include "ui/DevPanel.h"
+#include "ui/FirstRunWizard.h"
 #include "ui/HeaderBar.h"
 #include "ui/MainPanel.h"
 #include "ui/ThemeLookAndFeel.h"
@@ -45,11 +46,20 @@ public:
     void setSizeConstrained(int width, int height);
     const umbriel::ui::UiSettingsData& getUiSettings() const noexcept { return settingsData; }
 
+    // ---- N24: the first-run setup ----------------------------------------------------------------------------------
+    // Shown on this machine's first editor open (no setup done, no bass profile yet), and from Settings > "Set up
+    // Umbriel...". At most one editor in the process shows it; returns false when another one already does.
+    bool openFirstRun();
+    void closeFirstRun();
+    umbriel::ui::FirstRunWizard* getFirstRun() noexcept { return firstRun.get(); }
+
     // ---- For tests ---------------------------------------------------------------------------------------------
     juce::Component& getContent() noexcept { return content; }
     umbriel::ui::HeaderBar& getHeader() noexcept { return header; }
     umbriel::ui::MainPanel& getMainPanel() noexcept { return mainPanel; }
     umbriel::ui::DevPanel* getDevPanel() noexcept { return devPanel.get(); }
+    umbriel::ui::UiModel& getUiModel() noexcept { return model; }
+    juce::TooltipWindow* getTooltipWindow() noexcept { return tooltips.get(); } // null in the standalone
     bool isRefreshTimerRunning() const noexcept { return isTimerRunning(); }
     void refreshNow() { tick(true); }
 
@@ -79,6 +89,8 @@ private:
     };
 
     void saveSettingsIfChanged();
+    void maybeStartFirstRun(); // N24
+    void markSetupDone();      // N24
 
     umbriel::ui::UiSettings settings { umbriel::ui::UiSettings::defaultDirectory() };
     umbriel::ui::UiSettingsData settingsData, savedSettings;
@@ -89,6 +101,8 @@ private:
     umbriel::ui::HeaderBar header;
     umbriel::ui::MainPanel mainPanel;
     std::unique_ptr<umbriel::ui::DevPanel> devPanel; // built on first use
+    std::unique_ptr<umbriel::ui::FirstRunWizard> firstRun; // N24: while the setup shows
+    std::unique_ptr<juce::TooltipWindow> tooltips;          // plugin hosts only (the standalone window has its own)
     int ticks = 0;
     juce::uint32 rendererAppliedToPeer = 0; // unique ID of the peer the renderer choice was applied to
     VisibilityWatcher visibilityWatcher { *this };

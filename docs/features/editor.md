@@ -81,6 +81,8 @@ the theme you left it. Everything works from the keyboard and with a screen read
   Listen buttons come last). Knobs: arrows move 1 % (Shift for fine steps),
   Page Up/Down 10 %, Home/End to the ends; toggles: Space or Return; choices: arrows. Each key press is one host
   gesture (one undo step). The focused control has a ring in the theme's strong accent.
+- **Tooltips:** the editor owns a tooltip window in plugin hosts (VST3, CLAP); in the standalone the app window's
+  one shows them, so never two.
 - **Screen readers:** every control has its parameter's full name, a description, and its value with the unit;
   placeholders say they are coming in a later build.
 
@@ -212,3 +214,5 @@ n/a (no change to the sound; every control drives the same parameters as before)
 - 2026-10-30 — Hero display review fixes: the sonar idles on a silent input that keeps arriving (below -90 dBFS),
   not only when nothing arrives; the Listen buttons report checkable/checked to screen readers; a double-click's
   reset lands with its second press, so JUCE's real event order gives 150 Hz in two gestures (e46c3b2).
+- 2026-11-05 — Tooltips show in plugin hosts: the editor owns a TooltipWindow (none in the standalone, whose window
+  has one); FirstRun test "Tooltips: the editor owns one TooltipWindow..." (uncommitted).

@@ -33,6 +33,10 @@ UmbrielEditor::UmbrielEditor(UmbrielProcessor& p)
     content.addAndMakeVisible(mainPanel);
     content.setBounds(0, 0, baseWidth, baseHeight);
     addAndMakeVisible(content);
+    // Tooltips in plugin hosts. The standalone's window has its own TooltipWindow, which covers the editor inside it
+    // (same peer), so a second one here would show every tip twice.
+    if (processor.wrapperType != juce::AudioProcessor::wrapperType_Standalone)
+        tooltips = std::make_unique<juce::TooltipWindow>(this);
 
     // This instance's last size, else the last size saved, else the base size (read before the resize limits,
     // which resize the still empty editor).
@@ -49,14 +53,25 @@ UmbrielEditor::UmbrielEditor(UmbrielProcessor& p)
                     juce::roundToInt(baseWidth * maxScale), juce::roundToInt(baseHeight * maxScale));
     getConstrainer()->setFixedAspectRatio((double) baseWidth / (double) baseHeight);
     setSize(width, juce::roundToInt(width * (double) baseHeight / (double) baseWidth));
+    header.onRunSetup = [this] { openFirstRun(); }; // N24
+    maybeStartFirstRun();                            // N24
     tick(true);
 }
 
 UmbrielEditor::~UmbrielEditor()
 {
     stopTimer();
+    // N24: closing the editor mid-setup counts as Skip setup: nothing committed, Input trim put back, first run done.
+    if (firstRun != nullptr && !firstRun->isFinished())
+    {
+        firstRun->onFinished = nullptr; // no asynchronous removal: it goes now
+        firstRun->skipSetup();
+        markSetupDone();
+    }
+    firstRun.reset();
     saveSettingsIfChanged();
     devPanel.reset();
+    tooltips.reset();
     setLookAndFeel(nullptr);
 }
 
@@ -65,6 +80,63 @@ void UmbrielEditor::saveSettingsIfChanged()
     // Only the fields this editor changed: another editor may have saved its own changes since.
     if (settingsData != savedSettings && settings.saveChanges(savedSettings, settingsData))
         savedSettings = settingsData;
+}
+
+// ---- N24: the first-run setup ----------------------------------------------------------------------------------------
+
+void UmbrielEditor::maybeStartFirstRun()
+{
+    if (!umbriel::ui::FirstRunWizard::autoShowApplies(processor.wrapperType))
+        return; // a processor no plugin wrapper made (the test and soak binaries): leave the machine's settings alone
+    using Decision = umbriel::ui::FirstRunWizard::Decision;
+    // Fresh from the file: another editor may have finished the setup since this one read its settings.
+    switch (umbriel::ui::FirstRunWizard::decide(settings.load(), !model.listProfiles().empty(),
+                                                umbriel::ui::FirstRunWizard::getOpenCount() > 0))
+    {
+        case Decision::show: openFirstRun(); break;
+        case Decision::markDone: markSetupDone(); break;
+        case Decision::none: break;
+    }
+}
+
+void UmbrielEditor::markSetupDone()
+{
+    settingsData.setupVersion = umbriel::ui::UiSettingsData::currentSetupVersion;
+    saveSettingsIfChanged();
+}
+
+bool UmbrielEditor::openFirstRun()
+{
+    if (firstRun != nullptr && firstRun->isFinished())
+        firstRun.reset(); // finished, waiting for its asynchronous removal
+    if (firstRun == nullptr)
+    {
+        if (umbriel::ui::FirstRunWizard::getOpenCount() > 0)
+            return false; // another editor is showing it
+        header.closeCalibrationDialog();
+        firstRun = std::make_unique<umbriel::ui::FirstRunWizard>(model);
+        firstRun->onFinished = [this](bool)
+        {
+            // Finished or skipped, the setup has run on this machine.
+            markSetupDone();
+            // Not from inside the wizard's own callback: it is deleted on the next message.
+            juce::MessageManager::callAsync([safe = juce::Component::SafePointer<UmbrielEditor>(this)]
+                                            {
+                                                if (safe != nullptr)
+                                                    safe->closeFirstRun();
+                                            });
+        };
+        content.addAndMakeVisible(*firstRun);
+        firstRun->setBounds(content.getLocalBounds());
+    }
+    firstRun->toFront(true);
+    return true;
+}
+
+void UmbrielEditor::closeFirstRun()
+{
+    firstRun.reset();
+    tick(true);
 }
 
 void UmbrielEditor::setSizeConstrained(int width, int height)
@@ -141,6 +213,8 @@ void UmbrielEditor::resized()
     mainPanel.setBounds(area);
     if (devPanel != nullptr)
         devPanel->setBounds(area);
+    if (firstRun != nullptr)
+        firstRun->setBounds(content.getLocalBounds()); // N24
 }
 
 void UmbrielEditor::visibilityChanged()

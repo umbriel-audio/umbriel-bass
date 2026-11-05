@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "AllocationTracker.h"
+#include "PluginEditor.h"
 #include "PluginProcessor.h"
 #include "SoakHarness.h"
 
@@ -154,6 +155,11 @@ LifecycleReport runLifecycle(int instances, int editors, double driftLimitMb, In
                 report.failures.add("createEditor returned null at cycle " + juce::String(i));
                 break;
             }
+            // N24: a harness processor has no plugin wrapper, so the first-run setup never touches the machine's
+            // real UI settings or bass profiles from here.
+            if (auto* umbriel = dynamic_cast<UmbrielEditor*>(editor.get());
+                umbriel != nullptr && umbriel->getFirstRun() != nullptr)
+                report.failures.addIfNotAlreadyThere("the first-run setup showed in a soak editor");
             if (report.editorOnScreen && i % 10 == 0)
             {
                 juce::Component window;

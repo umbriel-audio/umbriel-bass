@@ -23,6 +23,15 @@ const juce::Identifier embeddedType { "Embedded" };
 const juce::Identifier extId { "ext" };
 const juce::Identifier dataId { "data" };
 const juce::Identifier alignmentType { "Alignment" }; // N13
+const juce::Identifier toneIdId { "toneId" };   // N22
+const juce::Identifier modelIdId { "modelId" }; // N22
+
+// N22: a TONE3000 id as saved (decimal digits); anything else reads as 0 (not from TONE3000).
+juce::int64 readTone3000Id(const juce::ValueTree& tree, const juce::Identifier& id)
+{
+    const auto text = tree.getProperty(id).toString().trim();
+    return text.isNotEmpty() && text.length() < 19 && text.containsOnly("0123456789") ? text.getLargeIntValue() : 0;
+}
 
 const juce::Identifier& loadedPathId(int slot) { return slot == ampSlot ? modelPathId : irPathId; }
 
@@ -75,6 +84,10 @@ juce::ValueTree slotTree(int slot, const ModelReference& reference, const juce::
     tree.setProperty(fileHintId, reference.fileHint, nullptr);
     if (!reference.isEmpty())
         tree.setProperty(sourceId, reference.source, nullptr);
+    if (reference.toneId > 0) // N22
+        tree.setProperty(toneIdId, juce::String(reference.toneId), nullptr);
+    if (reference.modelId > 0)
+        tree.setProperty(modelIdId, juce::String(reference.modelId), nullptr);
     tree.setProperty(mirroredPathId, mirroredPath, nullptr);
     return tree;
 }
@@ -209,6 +222,8 @@ Session readSession(const juce::ValueTree& tree, size_t embedCapBytes)
                               child.getProperty(fileHintId).toString() };
                 if (const auto source = child.getProperty(sourceId).toString(); source.isNotEmpty())
                     reference.source = source;
+                reference.toneId = readTone3000Id(child, toneIdId); // N22
+                reference.modelId = readTone3000Id(child, modelIdId);
 
                 // This build always writes modelPath/irPath equal to mirroredPath. A difference means an older
                 // build loaded or cleared the slot and re-saved the rest of the tree as it found it.

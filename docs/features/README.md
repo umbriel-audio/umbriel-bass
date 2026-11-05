@@ -13,8 +13,8 @@ the plugin) · **planned** (1.0 scope, no file yet).
 - [Split amp](split-amp.md) — clean low band under any capture: crossover, Low Glue, Grunt/Attack, Drive, cab placement, Fizz; Modes (Split / Blend / Amp / DI), Blend and Level lock, auto phase-match; the hero display (draggable Split line, band level handles, sum health, Solo Clean / Solo Amp / X-ray) — building
 - Phase alignment — measures the capture on load and lines up the clean and amp bands so they add without a notch; Phase chip, manual Polarity / Rotate / Fine delay; part of the [split amp](split-amp.md); wired in, listening sign-off pending — building
 - Cab placement — cab on the high band only or on the whole rig; part of the [split amp](split-amp.md) — building
-- Rigs — saved and curated starting points that reference captures, never bundle them — planned
-- TONE3000 browse — optional: pick a capture on TONE3000 and play it; the service underneath (sign-in, tone details, capped downloads into the local model store, never embedded in sessions) is built and tested, the browser UI and branding are still to come — building
+- [Rigs](rigs.md) — whole sounds saved under a name: header `<` `>` / Save / rig browser, gapless level-consistent switching, a DI starter plus seven DSP-only starter rigs, your own rigs on disk; references captures, never bundles them; starter rigs await listening sign-off — building
+- [TONE3000 browse](tone3000.md) — optional: a TONE3000 button on the capture slot (splash, sign-in and pick in the browser, model choice, download), the loaded tone's title and creator, "Download again" / "Find a replacement" for a project's missing TONE3000 capture, sign in/out and cache clearing in Settings; never embedded in sessions; real-account trial and official logo assets pending — building
 
 ## Dynamics
 
@@ -33,6 +33,7 @@ the plugin) · **planned** (1.0 scope, no file yet).
 ## Setup
 
 - [Calibration and bass profiles](calibration.md) — "play your loudest note" once per bass, so Comp Amount, Low Glue and Drive mean the same on every bass; a Calibrate dialog and a Bass profile picker in the header; profiles kept per computer, outside rigs and sessions — shipped
+- [First-run setup](first-run.md) — "Bass-ready" in five steps on a computer's first open: bass type and name, input trim, calibration, a starting rig; Skip setup changes nothing; Settings > Set up Umbriel... runs it again — building
 
 ## Platform
 

@@ -146,7 +146,7 @@ public:
         holdValues.assign((size_t) holdCapacity, 0.0);
         holdIndex.assign((size_t) holdCapacity, 0);
         const double tickRate = sampleRate / controlInterval;
-        for (auto* s : { &threshold, &slope, &knee, &autoGainRef, &mix, &outputDb })
+        for (auto* s : { &threshold, &slope, &knee, &autoGainRef, &mix, &outputDb, &autoGainAmount })
             s->prepare(tickRate, parameterSmoothingSeconds, 1.0e-7);
         lowGuardLog2.prepare(tickRate, parameterSmoothingSeconds, 1.0e-7);
         chargeCoeff = std::exp(-1.0 / (slowChargeSeconds * sampleRate));
@@ -158,7 +158,7 @@ public:
     // Clears the signal state and restarts the control grid; settings jump to their targets.
     void reset() noexcept
     {
-        for (auto* s : { &threshold, &slope, &knee, &autoGainRef, &mix, &outputDb, &lowGuardLog2 })
+        for (auto* s : { &threshold, &slope, &knee, &autoGainRef, &mix, &outputDb, &lowGuardLog2, &autoGainAmount })
             s->snapToTarget();
         enableGain = enableTarget ? 1.0 : 0.0;
         clearSignalState();
@@ -211,7 +211,8 @@ public:
             mix.setTarget(std::clamp(wet, 0.0, 1.0));
     }
     // Auto gain: makeup = -staticGain(reference), so a note at the reference level comes out at its own level.
-    void setAutoGain(bool on) noexcept { autoGain = on; }
+    // Switching it glides the makeup (in dB) like the other settings, so it never steps.
+    void setAutoGain(bool on) noexcept { autoGainAmount.setTarget(on ? 1.0 : 0.0); }
     void setAutoGainReferenceDb(double db) noexcept { setIfFinite(autoGainRef, db); }
     void setOutputDb(double db) noexcept { setIfFinite(outputDb, db); }
     // Bypass with a 10 ms crossfade; the detector keeps running while off, so engaging never "grabs".
@@ -365,7 +366,10 @@ private:
         const double ref = autoGainRef.next();
         tickMix = mix.next();
         tickOutput = std::pow(10.0, 0.05 * outputDb.next());
-        makeupGain = autoGain ? std::pow(10.0, -0.05 * gainForSlope(ref, tickThreshold, tickSlope, tickKnee)) : 1.0;
+        const double autoGainShare = autoGainAmount.next();
+        makeupGain = autoGainShare > 0.0
+                         ? std::pow(10.0, -0.05 * autoGainShare * gainForSlope(ref, tickThreshold, tickSlope, tickKnee))
+                         : 1.0;
         if (lowGuardLog2.isSmoothing())
         {
             lowGuardLog2.next();
@@ -427,9 +431,9 @@ private:
 
     // Targets, written by the setters.
     Smoother threshold { -20.0 }, slope { slopeOf(4.0) }, knee { 6.0 }, autoGainRef { -18.0 }, mix { 1.0 },
-        outputDb { 0.0 }, lowGuardLog2 { std::log2(80.0) };
+        outputDb { 0.0 }, lowGuardLog2 { std::log2(80.0) }, autoGainAmount { 0.0 };
     double attackMs = 10.0, releaseMs = 100.0;
-    bool autoRelease = false, lowGuardOn = true, listen = false, autoGain = false, enableTarget = true;
+    bool autoRelease = false, lowGuardOn = true, listen = false, enableTarget = true;
     Ballistics ballistics;
 
     // Values in force between two control ticks.

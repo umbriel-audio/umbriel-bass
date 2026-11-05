@@ -61,6 +61,7 @@ playing keeps playing.
 - Every file that loads is also copied into the local model store, so a project finds it after the original moves.
   A capture or IR a project can't find anywhere leaves its slot missing: the chain keeps playing in DI, and the
   slot keeps the file's name for a "Locate / Reconnect" placeholder (see [Session recall](session-recall.md)).
+- The capture slot can also load a capture from TONE3000 (see [TONE3000 browse](tone3000.md)).
 
 ## Proof
 

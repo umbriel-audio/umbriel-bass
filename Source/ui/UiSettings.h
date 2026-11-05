@@ -19,10 +19,15 @@ struct UiSettingsData
 {
     ThemeVariant theme = ThemeVariant::light;
     int editorWidth = 0; // 0: the editor's default size
+    // N24: the first-run setup this machine has finished or skipped (0: never). A later build can raise
+    // currentSetupVersion to offer a changed setup once more. Old files have no attribute and read as 0.
+    int setupVersion = 0;
+    static constexpr int currentSetupVersion = 1;
+    bool isSetupDone() const noexcept { return setupVersion >= currentSetupVersion; }
 
     bool operator==(const UiSettingsData& other) const noexcept
     {
-        return theme == other.theme && editorWidth == other.editorWidth;
+        return theme == other.theme && editorWidth == other.editorWidth && setupVersion == other.setupVersion;
     }
     bool operator!=(const UiSettingsData& other) const noexcept { return !(*this == other); }
 };

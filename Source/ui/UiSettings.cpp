@@ -14,6 +14,7 @@ juce::File& directoryOverride()
 }
 
 constexpr int maxSaneWidth = 10000;
+constexpr int maxSaneSetupVersion = 1000;
 } // namespace
 
 UiSettings::UiSettings(juce::File dir) : directory(std::move(dir)) {}
@@ -39,6 +40,8 @@ std::unique_ptr<juce::XmlElement> UiSettings::toXml(const UiSettingsData& data)
     xml->setAttribute("theme", data.theme == ThemeVariant::dark ? "dark" : "light");
     if (data.editorWidth > 0)
         xml->setAttribute("editorWidth", data.editorWidth);
+    if (data.setupVersion > 0)
+        xml->setAttribute("setupVersion", data.setupVersion);
     return xml;
 }
 
@@ -50,6 +53,8 @@ UiSettingsData UiSettings::fromXml(const juce::XmlElement* xml)
     data.theme = xml->getStringAttribute("theme") == "dark" ? ThemeVariant::dark : ThemeVariant::light;
     const int width = xml->getIntAttribute("editorWidth", 0);
     data.editorWidth = width > 0 && width <= maxSaneWidth ? width : 0;
+    const int setup = xml->getIntAttribute("setupVersion", 0);
+    data.setupVersion = setup > 0 && setup <= maxSaneSetupVersion ? setup : 0;
     return data;
 }
 
@@ -90,6 +95,9 @@ bool UiSettings::saveChanges(const UiSettingsData& baseline, const UiSettingsDat
         merged.theme = changed.theme;
     if (changed.editorWidth != baseline.editorWidth)
         merged.editorWidth = changed.editorWidth;
+    // Setup only ever moves forward: an editor that finished it never undoes another's.
+    if (changed.setupVersion != baseline.setupVersion)
+        merged.setupVersion = juce::jmax(merged.setupVersion, changed.setupVersion);
     return save(merged);
 }
 } // namespace umbriel::ui
