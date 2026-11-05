@@ -91,4 +91,4 @@ n/a
 - 2026-10-22 `4acfa12` — licence AGPL-3.0-or-later.
 - 2026-10-23 — CLAP format (`4e5e01e`).
 - 2026-11-05 — Windows installer (unsigned) and zip with SHA-256 sums, draft GitHub releases from version tags,
-  versioned session/rig fixtures, CHANGELOG and RELEASING (uncommitted).
+  versioned session/rig fixtures, CHANGELOG and RELEASING (6e28c1c).
