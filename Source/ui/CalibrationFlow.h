@@ -16,6 +16,15 @@
 
 namespace umbriel::ui
 {
+// At namespace scope (not nested in CalibrationFlow) so `Timing timing = {}` default arguments compile under clang.
+struct CalibrationTiming
+{
+    double countInSeconds = 3.0;
+    double loudestSeconds = 2.0;
+    double takeSeconds = 10.0;
+    double slackSeconds = 3.0; // a recording that hasn't finished this long after it should have: no audio
+};
+
 class CalibrationFlow
 {
 public:
@@ -34,13 +43,7 @@ public:
     };
     static const char* toString(State s) noexcept;
 
-    struct Timing
-    {
-        double countInSeconds = 3.0;
-        double loudestSeconds = 2.0;
-        double takeSeconds = 10.0;
-        double slackSeconds = 3.0; // a recording that hasn't finished this long after it should have: no audio
-    };
+    using Timing = CalibrationTiming;
     using Clock = std::function<double()>; // seconds; defaults to the high-resolution millisecond counter
 
     explicit CalibrationFlow(UiModel& model, Timing timing = {}, Clock clock = {});
