@@ -87,6 +87,13 @@ The test binary also includes the CLAP headers, to host the built CLAP. Not bund
 [clap-validator](https://github.com/free-audio/clap-validator) 0.4.1 (MIT) to validate the CLAP; it is not part
 of any release.
 
+### Windows installer
+
+The `UmbrielBass-<version>-windows-x64-setup.exe` installer is built with [Inno Setup](https://jrsoftware.org/isinfo.php)
+6 (Inno Setup License, a permissive licence: (C) 1997-2026 Jordan Russell, portions (C) 2000-2026 Martijn Laan), whose
+setup and uninstaller runtime is inside the installer; its own copyright notices and web address stay in place. Inno
+Setup is a build tool, not part of the plugin or the app.
+
 ### In the repository, not in the binaries
 
 - `CODE_OF_CONDUCT.md` is the [Contributor Covenant](https://www.contributor-covenant.org) 2.1 (CC-BY-4.0; licence

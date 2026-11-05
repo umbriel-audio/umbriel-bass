@@ -41,11 +41,12 @@ the theme you left it. Everything works from the keyboard and with a screen read
 
 ## How it works
 
-- **Header:** Rig prev/next/save and Bass profile (placeholders until rigs and calibration are wired in) · Quality
+- **Header:** Rig `<` `>`, Save and the rig name / browser ([rigs](rigs.md)) and the Bass profile picker
+  ([calibration](calibration.md)) · Quality
   Full/Lite (live; enabled only for A2 captures, with the reason shown when a switch failed) · Settings (Light/Dark
   theme; **Embed my capture files in sessions**, off by default and saved with the session: your own .nam and .wav
   files travel inside the session, TONE3000 files never do) · Dev panel toggle.
-- **Input:** Trim + meter, Calibrate (placeholder). Drawer: Sub HPF.
+- **Input:** Trim + meter, Calibrate (opens the Calibrate dialog). Drawer: Sub HPF.
 - **Hero display** (N19): the sonar, a scrolling low-end spectrogram of your playing (before the compressor) on a log
   axis from 25 Hz to 2 kHz, the clean side tinted cool and the amp side warm; the draggable **Split** line; **Clean**
   and **Amp** level handles; open-string ticks (B E A D G, the one the tuner hears lit); the **sum-health** readout and
@@ -53,9 +54,8 @@ the theme you left it. Everything works from the keyboard and with a screen read
   [split amp](split-amp.md) for what each does. The sonar draws at most 30 frames a second, only while the display is
   on screen, and stops drawing (no analysis, no repaint) once the input has stayed below -90 dBFS for longer than
   the visible history; the first sound above that wakes it.
-- **Split:** Mode and Blend (placeholders until the next batch adds them), Split, Drive, Low Glue, Phase chip
-  (placeholder). Drawer: Slope, Overlap, Clean level, Amp level, Grunt, Attack, Cab on, Fizz auto, Fizz, and Level
-  lock, Clean LPF, Amp HPF (placeholders until the next batch adds them).
+- **Split:** Mode, Blend, Split, Drive, Low Glue, Phase chip. Drawer: Slope, Overlap, Clean level, Amp level, Grunt,
+  Attack, Cab on, Fizz auto, Fizz, Level lock, Clean LPF, Amp HPF.
 - **Amp:** capture slot and cab slot cards, each with file name, status, **Load...** and **Clear**. When a session's
   file is **missing** (or **failed** to load, with the reason), the card shows the saved name in the warning colour,
   **Locate...** (pick the file; if it isn't the one the session was saved with, the card says the tone may differ until

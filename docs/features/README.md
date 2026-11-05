@@ -6,6 +6,8 @@ release notes and announcements, so it's written for players first and kept shor
 hash, status, last-verified) and its line below are updated. New files start from [TEMPLATE.md](TEMPLATE.md).
 Status: **shipped** (in the build and reachable) · **building** (in progress, or built and tested but not yet wired into
 the plugin) · **planned** (1.0 scope, no file yet).
+For a walkthrough of the panel as a player sees it, read the [user guide](../user-guide.md); it links back here, so
+when a control's name or behaviour changes, update both.
 
 ## Rig
 
@@ -38,7 +40,7 @@ the plugin) · **planned** (1.0 scope, no file yet).
 ## Platform
 
 - [Editor](editor.md) — designed main panel (Input, hero display, Comp, Split, Amp, EQ, Output, Advanced drawers), light/dark themes, a Dev panel with every parameter one click away; resizable and sharp at any scale, keyboard and screen-reader accessible, theme and size remembered, slot cards with Locate…, Reconnect and Use this file; the hero display's sonar (30 fps cap, stops when hidden or idle) and tuner — building
-- [Formats, CPU and ASIO](formats-and-platform.md) — VST3, CLAP and standalone on Windows, ASIO, AVX2 requirement, CPU cost — shipped
+- [Formats, CPU and ASIO](formats-and-platform.md) — VST3, CLAP and standalone on Windows, ASIO, AVX2 requirement, CPU cost; an unsigned installer and a zip on GitHub Releases (user data kept on uninstall) — shipped
 - [Standalone practice rig](standalone.md) — remembers your interface (with a notice if it's missing), an input picker with a "no signal" hint, autosave and crash recovery, one-click Safe DI, True DI and Tuner Mute — shipped
 - DSP block library — internal building blocks (crossover, filters, limiter) for the features above; not user-facing — building
 - UI technology spike — a separate, never-shipped test plugin comparing a WebView editor with a native one; not user-facing; results in [ui-spike-results.md](../ui-spike-results.md) — building

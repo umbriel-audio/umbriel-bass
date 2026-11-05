@@ -1,0 +1,62 @@
+Umbriel Bass @VERSION@ for Windows (64-bit)
+============================================
+
+Umbriel Bass by Umbriel Audio: a bass amp-modeling plugin (VST3, CLAP) and standalone practice app.
+Free and open source under the GNU AGPL, version 3 or later (see LICENSE). Third-party licences are in
+THIRD_PARTY_NOTICES.md. Source code for this exact version:
+https://github.com/umbriel-audio/umbriel-bass/tree/v@VERSION@
+
+Requirements: Windows 10 or 11 (64-bit), a CPU with AVX2 (most PCs from 2013-2015 onwards; on a CPU without
+it the plugin won't load).
+
+
+Easiest: the installer
+----------------------
+
+Run UmbrielBass-@VERSION@-windows-x64-setup.exe instead of this zip. It installs the VST3, the CLAP and the
+standalone app (each optional), adds a Start menu shortcut and an uninstaller.
+
+
+Installing from this zip by hand
+--------------------------------
+
+1. Right-click the zip > Properties > tick "Unblock" > OK, then extract it (Windows marks downloaded files, and
+   some hosts refuse plugins that still carry the mark).
+2. VST3: copy the whole "Umbriel Bass.vst3" folder into
+       C:\Program Files\Common Files\VST3
+3. CLAP: copy "Umbriel Bass.clap" into
+       C:\Program Files\Common Files\CLAP
+   (create the CLAP folder if it doesn't exist).
+4. Standalone: put "Umbriel Bass.exe" anywhere you like, for example
+       C:\Program Files\Umbriel Audio\Umbriel Bass
+   and run it from there.
+5. In your DAW, rescan plugins.
+
+Copying into Program Files needs administrator rights; Windows will ask.
+
+
+"Windows protected your PC"
+---------------------------
+
+These builds are not code-signed yet, so Windows SmartScreen may show "Windows protected your PC" when you run
+the installer or the standalone app. Click "More info", then "Run anyway". Only do this for files you downloaded
+from the project's GitHub Releases page, and check them against SHA256SUMS.txt from the same release if you want
+to be sure, e.g. in PowerShell:
+    Get-FileHash .\UmbrielBass-@VERSION@-windows-x64.zip
+
+
+Your settings and rigs
+----------------------
+
+Your rigs, bass profiles, UI settings, standalone autosaves and the local copies of loaded captures live in
+    %APPDATA%\Umbriel Audio\Umbriel Bass
+Installing a newer version keeps them. Uninstalling never deletes them; remove that folder yourself if you want
+them gone.
+
+
+Uninstalling
+------------
+
+Installed with the installer: Settings > Apps > Installed apps > Umbriel Bass > Uninstall. It removes only the
+files it installed.
+Installed by hand: delete the files you copied.

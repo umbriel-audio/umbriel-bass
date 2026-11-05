@@ -14,11 +14,16 @@
     ./build.ps1 -Spike           # Release build + UI spike tests with measurements (500 web cycles, CPU, memory)
     ./build.ps1 -Soak            # soak/lifecycle/perf runner (not a gate): self-tests, lifecycle, perf, 60 s soak
     ./build.ps1 -Soak -SoakSeconds 3600 -SoakCategory Soak   # one category, 1 h of audio (the nightly length)
+    ./build.ps1 -Package         # Release build, then the release zip + installer in dist/ (tools/package.ps1)
+    ./build.ps1 -Gates -Package  # the gates, then packaging
+    A fresh configure passes the TONE3000 publishable key from the environment variable UMBRIEL_T3K_PUBLISHABLE_KEY
+    when it is set (CI release builds); without it TONE3000 reports "not configured".
 #>
 param(
     [ValidateSet('Release', 'Debug')] [string] $Config = 'Release',
     [switch] $Test,
     [switch] $Gates,
+    [switch] $Package,
     [string] $Category = '',
     [switch] $Bench,
     [switch] $Spike,
@@ -55,7 +60,9 @@ function Initialize-MsvcEnvironment {
 function Invoke-Build([string] $config, [string[]] $targets) {
     $dir = Join-Path $root "build\$($config.ToLower())"
     if (-not (Test-Path (Join-Path $dir 'CMakeCache.txt'))) {
-        cmake -S $root -B $dir -G Ninja "-DCMAKE_BUILD_TYPE=$config" | Out-Host
+        $configureArgs = @('-S', $root, '-B', $dir, '-G', 'Ninja', "-DCMAKE_BUILD_TYPE=$config")
+        if ($env:UMBRIEL_T3K_PUBLISHABLE_KEY) { $configureArgs += "-DUMBRIEL_T3K_PUBLISHABLE_KEY=$env:UMBRIEL_T3K_PUBLISHABLE_KEY" }
+        cmake @configureArgs | Out-Host
         if ($LASTEXITCODE) { throw "CMake configure failed ($config)" }
     }
     $targetArgs = @(); foreach ($t in $targets) { $targetArgs += @('--target', $t) }
@@ -102,11 +109,14 @@ if ($Gates) {
     Invoke-Tests (Invoke-Build 'Release' $shippedTargets)
     Invoke-Tests (Invoke-Build 'Debug' @('UmbrielBassTests'))
     Write-Host 'ALL GATES PASSED' -ForegroundColor Green
+    if ($Package) { & (Join-Path $root 'tools\package.ps1') -BuildDir (Join-Path $root 'build\release') }
     return
 }
 
+if ($Package -and $Config -ne 'Release') { throw '-Package packages the Release build only.' }
 $dir = Invoke-Build $Config $(if ($Spike) { @() } else { $shippedTargets })
 if ($Test) { Invoke-Tests $dir $Category }
+if ($Package) { & (Join-Path $root 'tools\package.ps1') -BuildDir $dir }
 if ($Spike) { Invoke-SpikeTests $dir @('--measure') }
 if ($Bench) {
     $bench = Get-ChildItem $dir -Recurse -Filter 'UmbrielBassBench.exe' | Select-Object -First 1

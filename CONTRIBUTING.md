@@ -19,6 +19,15 @@ and Linux plugin builds would be a great contribution.
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the signal flow, the threads and the code layout.
 
+## Where to start
+
+- [docs/good-first-issues.md](docs/good-first-issues.md): well-scoped starter tasks, each with where to look in the
+  code and how to test it.
+- [docs/user-guide.md](docs/user-guide.md) and [docs/FAQ.md](docs/FAQ.md): what the plugin does, from the player's
+  side. A change to a control's name or behaviour updates the user guide in the same pull request.
+- [docs/HOSTS.md](docs/HOSTS.md): the host matrix. Trying Umbriel Bass in a DAW and reporting the result (with the
+  bug report form) is a useful contribution that needs no code.
+
 ## Licence: AGPL-3.0-or-later, no CLA
 
 Umbriel Bass is licensed under the GNU AGPL v3 or (at your option) any later version (AGPL-3.0-or-later; see
@@ -102,7 +111,8 @@ gates for human readers.
 
 ## Gates
 
-All of these must pass before a pull request is merged. CI runs them on every pull request.
+All of these must pass before a pull request is merged. Run them locally; while the repository is private, CI runs on
+demand and on release tags (it will run on pull requests once the repository is public).
 
 ```powershell
 ./build.ps1 -Gates                     # Release build (plugin, standalone, tests) + Release tests + Debug tests

@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.22)
 
+# The one source of the version: the plugin and app version resources, the release artefact names
+# (tools/package.ps1 reads build/<config>/umbriel-version.txt), the installer and the versioned fixtures.
 project(UmbrielBass VERSION 0.1.0 LANGUAGES C CXX)
+file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/umbriel-version.txt" CONTENT "${PROJECT_VERSION}\n")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,7 +14,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Set before JUCE so every target gets it, including JUCE's VST3 helper, which loads the instrumented plugin at build time.
 set(UMBRIEL_SANITIZE "" CACHE STRING "Sanitizer build (clang): empty, asan-ubsan or rtsan")
 if(UMBRIEL_SANITIZE STREQUAL "asan-ubsan")
-    add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    # nonnull-attribute stays recoverable only so tools/ubsan-suppressions.txt can excuse JUCE's zero-byte memcpy (UBSan
+    # honours suppressions for recoverable checks only); CI's UBSAN_OPTIONS halt_on_error=1 still stops on any other.
+    add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fsanitize-recover=nonnull-attribute
+                        -fno-omit-frame-pointer)
     add_link_options(-fsanitize=address,undefined)
 elseif(UMBRIEL_SANITIZE STREQUAL "rtsan")
     add_compile_options(-fsanitize=realtime -fno-omit-frame-pointer)
@@ -520,3 +526,8 @@ target_sources(UmbrielBass PRIVATE ${UMBRIEL_RIG_SOURCES})
 target_link_libraries(UmbrielBass PRIVATE UmbrielRigData)
 target_sources(UmbrielBassTests PRIVATE ${UMBRIEL_RIG_SOURCES} Tests/RigTests.cpp)
 target_link_libraries(UmbrielBassTests PRIVATE UmbrielRigData)
+# ---- Versioned fixtures (N31): a session and a rig saved by every release keep loading (see RELEASING.md) ---------
+target_sources(UmbrielBassTests PRIVATE Tests/VersionFixtureTests.cpp)
+target_compile_definitions(UmbrielBassTests PRIVATE
+    UMBRIEL_VERSION_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/Tests/fixtures/versions"
+    UMBRIEL_PROJECT_VERSION="${PROJECT_VERSION}")

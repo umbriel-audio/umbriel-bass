@@ -6,4 +6,6 @@
 # JUCE's MemoryBlock::operator= calls memcpy(data, other.data, 0) when both blocks are empty (null pointers), which
 # glibc declares nonnull. Zero bytes are copied, so nothing happens; it's third-party code we don't edit, and it is
 # reached from juce::URL's copy assignment (e.g. HyperlinkButton::setURL). Only that one check in that one file.
+# UBSan reads suppressions only for recoverable checks, so the asan-ubsan build keeps nonnull-attribute recoverable
+# (CMakeLists.txt); halt_on_error=1 in CI still makes every other nonnull report fatal.
 nonnull-attribute:juce_MemoryBlock.cpp
