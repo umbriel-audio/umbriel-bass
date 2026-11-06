@@ -3,7 +3,7 @@ id: split-amp
 name: Split amp
 status: building
 since: 2026-10-29
-last-verified: 2026-10-30
+last-verified: 2026-11-05
 ---
 
 # Split amp
@@ -102,7 +102,9 @@ hold to listen only while held. Listening is never saved, and closing the editor
 - **Grunt** (low shelf, 250 Hz) and **Attack** (high shelf, 2.5 kHz), -6 to +9 dB, before the capture.
 - **Cab placement**: High band (default) or Whole rig. With no capture the cab is on the whole (DI) signal as before.
 - **Fizz**: Auto (default) is a 5.5 kHz low-pass on the amp band when no cab is in the path, and off when an enabled
-  cab is loaded. Turn Auto off to set the cutoff yourself (2-20 kHz); 20 kHz means off.
+  cab is loaded. Turn Auto off to set the cutoff yourself (2-20 kHz); 20 kHz means off. Auto follows the cab as you
+  hear it: its amount is exactly 1 minus the cab's weight in each sample, so it fades with the cab's own 30 ms bypass
+  or load fade, and a bypass that waits for a cab swap's fade to end keeps the fizz out until the cab actually fades.
 - Safe DI and True DI return to the DI (see [Output limiter and safety](output-limiter.md)).
 - **Mode**: Split / Blend / Amp / DI (default DI; the first capture load switches to Split once). With no capture
   loaded (or in Safe DI) every mode plays as DI, and the chosen mode is kept for when a capture loads.
@@ -435,3 +437,7 @@ captures; the correction fading in after a load.
   modes, sonar fed by the engine's pre-comp tap (e46c3b2).
 - 2026-10-30 — Listen row: with no capture, in DI mode or Safe DI, Solo Clean plays the DI (the clean sound) instead
   of silence; Solo Amp stays silent there (maintainer ruling) (e46c3b2).
+- 2026-11-05 — Fizz Auto follows the cab as heard (1 - the cab's per-sample weight, its own 30 ms fade law) instead of
+  the requested bypass, so a bypass deferred behind a cab swap's fade no longer brings the fizz in early ("Spectrum"
+  tests: first difference at the heard switch, max step within the steady states across bypass, un-bypass, clear and
+  load; mutation-checked) (uncommitted).

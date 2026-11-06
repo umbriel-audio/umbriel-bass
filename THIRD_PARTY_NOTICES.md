@@ -87,6 +87,13 @@ The test binary also includes the CLAP headers, to host the built CLAP. Not bund
 [clap-validator](https://github.com/free-audio/clap-validator) 0.4.1 (MIT) to validate the CLAP; it is not part
 of any release.
 
+### Loaded at run time on Linux, not bundled
+
+Linux builds (no Linux release yet) compile JUCE with `JUCE_USE_CURL=1` and `JUCE_LOAD_CURL_SYMBOLS_LAZILY=1`, so
+TONE3000's HTTPS uses the system's libcurl (curl licence, (c) Daniel Stenberg and contributors), opened with `dlopen`
+on the first request. Only its headers are used at build time; nothing links against it or ships it. Windows and
+macOS builds keep `JUCE_USE_CURL=0`.
+
 ### Windows installer
 
 The `UmbrielBass-<version>-windows-x64-setup.exe` installer is built with [Inno Setup](https://jrsoftware.org/isinfo.php)

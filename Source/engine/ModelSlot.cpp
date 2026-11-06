@@ -204,12 +204,10 @@ void ModelSlot::beginBlock()
     const bool bypassWaiting = heardEnabled && !enabled;
     if (!fading && !enableFading && !bypassWaiting && held == nullptr)
         pickUp();
-}
 
-void ModelSlot::processBlock(float* io, int numSamples)
-{
     // Bypass on/off crossfades over the slot's fade, one transition at a time: one that arrives during a swap starts
     // when the swap's fade ends (before any newer swap), and a swap posted during a bypass fade is taken when it ends.
+    // F2: decided here (not in process()), so getWetWeights() knows this block's transition before process() runs.
     if (enabled != heardEnabled && !enableFading)
     {
         if (fading && !heardEnabled)
@@ -221,7 +219,49 @@ void ModelSlot::processBlock(float* io, int numSamples)
             enablePosition = 0;
         }
     }
+}
 
+bool ModelSlot::isModelHeard() const noexcept
+{
+    return heardEnabled && hasActiveModel();
+}
+
+void ModelSlot::getWetWeights(float* dest, int numSamples) const noexcept
+{
+    const bool activePlays = hasActiveModel();
+    const double step = juce::MathConstants<double>::pi / fadeLength;
+    // The raised-cosine law processBlock() plays.
+    const auto ramp = [&](int position)
+    { return position >= fadeLength ? 1.0f : (float) (0.5 - 0.5 * std::cos(step * position)); };
+    if (!heardEnabled && !enableFading)
+    {
+        std::fill(dest, dest + numSamples, 0.0f); // bypassed (a swap completes at once)
+        return;
+    }
+    if (enableFading)
+    {
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float r = ramp(enablePosition + i);
+            dest[i] = activePlays ? (heardEnabled ? r : 1.0f - r) : 0.0f;
+        }
+        return;
+    }
+    if (!fading)
+    {
+        std::fill(dest, dest + numSamples, activePlays ? 1.0f : 0.0f);
+        return;
+    }
+    const bool outgoingPlays = outgoing != nullptr && outgoing->model != nullptr;
+    for (int i = 0; i < numSamples; ++i)
+    {
+        const float w = ramp(fadePosition + i);
+        dest[i] = (outgoingPlays ? 1.0f - w : 0.0f) + (activePlays ? w : 0.0f);
+    }
+}
+
+void ModelSlot::processBlock(float* io, int numSamples)
+{
     if (!heardEnabled && !enableFading)
     {
         // Bypassed: nothing to fade between, so a swap completes at once.

@@ -54,10 +54,13 @@ private:
     private:
         BoundControl& owner;
     };
+    // Its key reads "On" or "Off" with the state (the lamp shows it too); the caption above names the control.
     class Toggle : public juce::ToggleButton
     {
     public:
         bool keyPressed(const juce::KeyPress&) override;
+        void buttonStateChanged() override;
+        void showState();
     };
     class Choice : public juce::ComboBox
     {

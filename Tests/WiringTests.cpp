@@ -430,9 +430,13 @@ private:
         const auto got = processor->getEngineParametersForTesting().env.calibration;
         expectLessThan(worstTableDifference(got, expected), 1.0e-3, "the engine parameters carry snippet x gain (dB)");
 
-        // The entry for the low cut, in the engine.
+        // The entry for the low cut, in the engine: Off first (the range's bottom; the default is 60 Hz).
         const auto& inUse = processor->getEngine();
         const std::vector<float> settle((size_t) (0.05 * rate), 0.0f);
+        render(*processor, settle);
+        expectWithinAbsoluteError(inUse.getEnvelopeCalibrationInUse().smoothDb, expected.at(60.0).smoothDb, 1.0e-3,
+                                  "the default low cut (60 Hz): the engine runs that entry");
+        setParameter(*processor, ids::envDetectorHpf, 19.0f);
         render(*processor, settle);
         expectWithinAbsoluteError(inUse.getEnvelopeCalibrationInUse().smoothDb, expected.off.smoothDb, 1.0e-3,
                                   "low cut Off: the engine runs the Off entry");

@@ -121,6 +121,15 @@ public:
     void setSonarSourceForTesting(SonarSource source) { sonarSource = std::move(source); }
     // ==== end listen modes and sonar ============================================================================
 
+    // ==== F2 spectrum: the EQ page's live spectrum (the Bass EQ's output, mono, at the engine rate) ===============
+    // Message thread, single consumer (the EQ curve). Returns the samples read, oldest first.
+    int readEqSpectrumTap(float* dest, int maxSamples);
+    static constexpr double eqSpectrumSampleRate = UmbrielProcessor::eqSpectrumSampleRate;
+    // Tests feed the spectrum from here; when set it replaces the processor's tap.
+    using EqSpectrumSource = std::function<int(float* dest, int maxSamples)>;
+    void setEqSpectrumSourceForTesting(EqSpectrumSource source) { eqSpectrumSource = std::move(source); }
+    // ==== end F2 spectrum =========================================================================================
+
     static juce::String formatDb(float db);
 
     // ---- Phone preview (N33W): a runtime toggle, never saved; it affects the output while on --------------------
@@ -188,7 +197,8 @@ public:
     // one the session saved shows the "not the file the session was saved with" note. Returns the error.
     juce::String loadTone3000(Slot slot, const juce::File& storeFile, const umbriel::net::Tone& tone,
                               const umbriel::net::Model& model, const juce::String& savedSha256 = {});
-    // Settings: "Clear downloaded TONE3000 models", except the ones any live instance in this process uses.
+    // Settings: "Clear downloaded TONE3000 models", except the ones any live instance in this process or any saved rig
+    // uses.
     int countTone3000Downloads() const;
     int clearTone3000Downloads();
     // ==== end N22 TONE3000 =========================================================================================
@@ -282,5 +292,6 @@ private:
     double nanFlagUntil = 0.0;
     // The sonar test source (replaces the processor tap while set).
     SonarSource sonarSource;
+    EqSpectrumSource eqSpectrumSource; // F2 spectrum: the test source (replaces the processor tap while set)
 };
 } // namespace umbriel::ui

@@ -81,7 +81,10 @@ envDirection v6 choice "Env Direction" range=[0.000, 1.000] step=1.000 default=0
 envSensitivity v6 float "Env Sensitivity" range=[-24.000, 12.000] step=0.100 default=0.000 unit="dB"
 envCurve v6 choice "Env Curve" range=[0.000, 1.000] step=1.000 default=0.000 unit="" choices="Classic|Even"
 envDetector v6 choice "Env Detector" range=[0.000, 1.000] step=1.000 default=0.000 unit="" choices="Your playing|After comp"
-envDetectorHpf v6 float "Env Detector Low Cut" range=[19.000, 400.000] step=1.000 default=19.000 unit="Hz" skew=0.400
+# 2026-11-05: envDetectorHpf's default moved from 19 (Off) to 60 Hz on the maintainer's ruling (16 §7 string evenness:
+# Off spreads the sweep 0.50 / 0.58 oct across B0..G2, 60 Hz 0.17). A default change, not a re-range: sessions and
+# rigs written by the plugin store every value, so they keep theirs.
+envDetectorHpf v6 float "Env Detector Low Cut" range=[19.000, 400.000] step=1.000 default=60.000 unit="Hz" skew=0.400
 envSaturation v6 float "Env Saturation" range=[0.000, 100.000] step=1.000 default=10.000 unit="%"
 envBassKeep v6 float "Env Bass Keep" range=[0.000, 100.000] step=1.000 default=100.000 unit="%"
 envOutput v6 float "Env Output" range=[-12.000, 12.000] step=0.100 default=0.000 unit="dB"

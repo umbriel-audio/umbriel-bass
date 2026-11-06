@@ -119,7 +119,8 @@ Category `Rig` (Tests/RigTests.cpp):
   titles fail the header and browser accessibility checks. Earlier: an allocation in processBlock fails "no
   audio-thread allocations"; an applyRig that skips parameters at their default fails "within 1.5 dB".
 - The Sub HPF switches its corner at once and measures click-free: 20 -> 35 Hz adds 0.0003 (bound 0.005).
-- Starter rigs' level against the dry bass (the validator's log): -6.6 dB (Funk Filter) to +2.3 dB (Growl Filter).
+- Starter rigs' level against the dry bass (the validator's log): -6.6 dB (Funk Filter) to +2.2 dB (Growl Filter)
+  (2026-11-05, with the Detector low cut at 60 Hz; +2.3 dB before).
 - Library: ordering and bad files, hostile names, non-ASCII names kept on every platform (a fixed character rule
   instead of the locale's iswprint()), atomic saves and factory rigs that can't be deleted; current rig, modified
   marker, save/overwrite/delete and session memory; header `<` `>` stepping and wrap, and its accessible title (the
@@ -137,3 +138,5 @@ Limiter on/off and Comp Auto Gain fades, by ear while stepping rigs)
 - 2026-11-05 — N23 review fixes: Cab IR on/off, Limiter on/off and Comp Auto Gain now fade; Safe DI is per-player;
   switch tests measure the block boundary against unswitched references, cover modes, cabs, Comp/Limiter/Sub HPF and
   a cross-thread apply; non-ASCII rig names; accessible rig names (60c2b95).
+- 2026-11-05 — Funk Filter and Growl Filter set the envelope filter's Detector low cut to 60 Hz (the new default, so
+  every string sweeps alike); a rig file without the key now gets 60 Hz (uncommitted).

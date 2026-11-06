@@ -216,6 +216,7 @@ public:
         ampLevel.reset(rate, fadeSeconds);
         ampLevel.setCurrentAndTargetValue(initial.ampGain);
         fizzAmount.reset(rate, fadeSeconds);
+        fizzAutoAmount.reset(rate, fadeSeconds);
         snapMix(initialMix);
 
         const auto size = (size_t) std::max(1, maxBlockSize);
@@ -226,7 +227,8 @@ public:
         setParameters(initial);
         setCabInPath(cabInPath);
         fizz.setCutoffImmediate(fizzTargetHz);
-        fizzAmount.setCurrentAndTargetValue(fizzOn ? 1.0f : 0.0f);
+        fizzAmount.setCurrentAndTargetValue(fizzAmount.getTargetValue());
+        fizzAutoAmount.setCurrentAndTargetValue(fizzAutoAmount.getTargetValue());
         glue.reset();
     }
 
@@ -337,8 +339,16 @@ public:
 
     // Audio thread, at the start of each engine block (cabInPath: an enabled cab holding an IR or model), once the cab slot has taken this block's occupant (so Fizz
     // Auto follows a cab load at the same sample however the host chunks blocks).
-    void setCabInPath(bool cabInPath) noexcept
+    // F2: cabWeights (optional, valid until the next processPost()): the cab model's weight in each output sample of
+    // this block (ModelSlot::getWetWeights()). Given, Fizz Auto's amount is exactly 1 - that weight, so the fizz follows
+    // the cab as it is heard, with the cab's own fade law: no fizz while a bypass waits for a swap's fade, and the two
+    // fades complement each other sample by sample. Without it (offline renders) Auto follows cabInPath at once.
+    // Auto <-> Manual crossfades between the two amounts over fadeSeconds.
+    void setCabInPath(bool cabInPath, const float* cabWeights = nullptr) noexcept
     {
+        cabWeightsThisBlock = cabWeights;
+        cabInPathNow = cabInPath;
+        const bool manualOn = std::isfinite(fizzManualHz) && fizzManualHz < fizzOffHz;
         if (fizzAuto)
         {
             fizzOn = !cabInPath;
@@ -346,11 +356,12 @@ public:
         }
         else
         {
-            fizzOn = std::isfinite(fizzManualHz) && fizzManualHz < fizzOffHz;
+            fizzOn = manualOn;
             fizzTargetHz = fizzOn ? (double) fizzManualHz : fizzTargetHz;
         }
         fizz.setCutoff(fizzTargetHz);
-        fizzAmount.setTargetValue(fizzOn ? 1.0f : 0.0f);
+        fizzAmount.setTargetValue(manualOn ? 1.0f : 0.0f); // the manual amount
+        fizzAutoAmount.setTargetValue(fizzAuto ? 1.0f : 0.0f);
     }
 
     // Splits `in` (not modified) into the DI, the clean band (glued) and the amp band ready for the capture (ampBand()).
@@ -415,12 +426,25 @@ public:
         // The fizz LPF crossfaded in or out. The LPF always runs, so engaging it fades into a warm filter.
         std::copy(amp.begin(), amp.begin() + numSamples, fizzed.begin());
         fizz.process(fizzed.data(), numSamples);
-        if (fizzAmount.isSmoothing() || fizzAmount.getTargetValue() > 0.0f)
+        // F2: the amount is Auto's (1 - the cab's heard weight) or Manual's (its own 20 ms on/off), crossfaded on a
+        // switch between them. A sample at amount 0 is left exactly as it was.
+        const bool fizzIdle = !fizzAutoAmount.isSmoothing() && !fizzAmount.isSmoothing()
+                              && (fizzAutoAmount.getTargetValue() >= 1.0f
+                                      ? cabWeightsThisBlock == nullptr && cabInPathNow
+                                      : fizzAmount.getTargetValue() <= 0.0f);
+        if (!fizzIdle)
             for (int i = 0; i < numSamples; ++i)
             {
                 const auto n = (size_t) i;
-                amp[n] += fizzAmount.getNextValue() * (fizzed[n] - amp[n]);
+                const float autoShare = fizzAutoAmount.getNextValue(), manual = fizzAmount.getNextValue();
+                const float automatic = cabWeightsThisBlock != nullptr ? 1.0f - cabWeightsThisBlock[n]
+                                                                       : (cabInPathNow ? 0.0f : 1.0f);
+                const float a = autoShare >= 1.0f ? automatic
+                                                  : (autoShare <= 0.0f ? manual : manual + autoShare * (automatic - manual));
+                if (a > 0.0f)
+                    amp[n] += a * (fizzed[n] - amp[n]);
             }
+        cabWeightsThisBlock = nullptr;
 
         // N13: the phase correction (clean delay, amp polarity, an allpass on either band).
         alignStage.process(clean.data(), amp.data(), numSamples);
@@ -466,6 +490,10 @@ private:
     umbriel::dsp::FizzLpf fizz;
     umbriel::dsp::Smoother drive;
     juce::SmoothedValue<float> slopeAmount { 1.0f }, cleanLevel { 1.0f }, ampLevel { 1.0f }, fizzAmount { 1.0f };
+    // F2: Fizz Auto's share of the fizz amount (1 = Auto, 0 = Manual), and this block's cab weights.
+    juce::SmoothedValue<float> fizzAutoAmount { 1.0f };
+    const float* cabWeightsThisBlock = nullptr;
+    bool cabInPathNow = false;
     umbriel::dsp::LinearRamp diWeight, cleanWeight, ampWeight, cleanShape, ampShape, cleanLpfAmount, ampHpfAmount;
     ModeMix mix;
     umbriel::dsp::DcBlocker ampDcBlocker; // a capture's own DC offset (its bias shows on a quiet, high-passed input)

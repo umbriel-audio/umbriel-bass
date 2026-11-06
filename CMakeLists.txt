@@ -486,7 +486,7 @@ target_sources(UmbrielBassTests PRIVATE ${UMBRIEL_HERO_SOURCES} Tests/HeroDispla
 target_sources(UmbrielBassTests PRIVATE Tests/WiringTests.cpp)
 # ---- TONE3000 in the plugin (N22): shared service, capture-slot entry, loaded-tone info, recovery, account items --
 # The N21 service now ships in the plugin, shared by every instance (Source/net/Tone3000Shared.*) and built only when a
-# publishable key is configured. Linux HTTPS still needs libcurl (JUCE_USE_CURL stays 0; see docs/features/tone3000.md).
+# publishable key is configured. Linux HTTPS goes through libcurl, loaded lazily (the F4 block at the end of this file).
 set(UMBRIEL_T3K_UI_SOURCES
     Source/net/Tone3000Shared.cpp
     Source/ui/Tone3000Brand.cpp
@@ -562,3 +562,37 @@ target_compile_definitions(UmbrielBass PRIVATE UMBRIEL_EDITOR_VERSION="${PROJECT
 target_compile_definitions(UmbrielBassTests PRIVATE UMBRIEL_EDITOR_VERSION="${PROJECT_VERSION}")
 # ---- N3 readouts (U4): env cutoff, Low Glue GR, CPU load, latency ms -------------------------------------------------
 target_sources(UmbrielBassTests PRIVATE Tests/ReadoutTests.cpp)
+# ---- Envelope filter deferred tests (F4): no clicks, string evenness, Split common-mode, shipped VST3 -------------
+target_sources(UmbrielBassTests PRIVATE Tests/EnvFilterDeferredTests.cpp)
+# ---- TONE3000 HTTPS on Linux (F4): JUCE's libcurl backend, loaded lazily -------------------------------------------
+# On Linux JUCE speaks HTTPS only through libcurl. The product, test, bench and soak binaries build with
+# JUCE_USE_CURL=1 and JUCE_LOAD_CURL_SYMBOLS_LAZILY=1: the headers come from libcurl's -dev package at build time, and
+# JUCE opens libcurl with dlopen when the first request runs, so nothing links against it and a host without libcurl
+# still loads the plugin (Source/net/JuceTransport.cpp then reports a connect failure instead of a request). JUCE
+# itself adds JUCE_USE_CURL=0 to every JUCE target on Linux (its NEEDS_CURL option would set 1 but also link libcurl),
+# so the existing definitions are replaced, never doubled. Windows and macOS keep JUCE_USE_CURL=0 (WinINet,
+# NSURLSession). UmbrielBassSoak copies the test target's definitions and include paths at the end of configuration.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(UMBRIEL_LIBCURL REQUIRED libcurl)
+    foreach(target UmbrielBass UmbrielBassTests UmbrielBassBench UmbrielBassSoak)
+        foreach(property COMPILE_DEFINITIONS INTERFACE_COMPILE_DEFINITIONS)
+            get_target_property(definitions ${target} ${property})
+            if(definitions)
+                list(FILTER definitions EXCLUDE REGEX "^JUCE_USE_CURL=")
+                set_property(TARGET ${target} PROPERTY ${property} ${definitions})
+            endif()
+        endforeach()
+    endforeach()
+    set(umbriel_curl_definitions JUCE_USE_CURL=1 JUCE_LOAD_CURL_SYMBOLS_LAZILY=1)
+    target_compile_definitions(UmbrielBass PUBLIC ${umbriel_curl_definitions})
+    target_compile_definitions(UmbrielBassTests PRIVATE ${umbriel_curl_definitions})
+    target_compile_definitions(UmbrielBassBench PRIVATE ${umbriel_curl_definitions})
+    if(UMBRIEL_LIBCURL_INCLUDE_DIRS)
+        foreach(target UmbrielBass UmbrielBassTests UmbrielBassBench)
+            target_include_directories(${target} SYSTEM PRIVATE ${UMBRIEL_LIBCURL_INCLUDE_DIRS})
+        endforeach()
+    endif()
+endif()
+# ---- F2: the EQ page's spectrum feed and Fizz Auto's heard state ----------------------------------------------------
+target_sources(UmbrielBassTests PRIVATE Tests/SpectrumTests.cpp)

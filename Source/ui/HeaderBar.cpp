@@ -400,9 +400,9 @@ juce::String HeaderBar::clearTone3000Question(int count)
 {
     // Honest about what can't come back: a tone made private or deleted on TONE3000 can't be downloaded again.
     return "Delete " + juce::String(count) + " downloaded TONE3000 model" + (count == 1 ? "" : "s")
-           + " from this computer? The ones open plugin instances use are kept. Sessions that use the others can "
-             "download them again when you're signed in, unless the tone has since been made private or deleted on "
-             "TONE3000; then that capture is gone for good.";
+           + " from this computer? The ones open plugin instances or your saved rigs use are kept. Sessions that use "
+             "the others can download them again when you're signed in, unless the tone has since been made private or "
+             "deleted on TONE3000; then that capture is gone for good.";
 }
 
 void HeaderBar::confirmClearTone3000()
@@ -412,7 +412,7 @@ void HeaderBar::confirmClearTone3000()
     {
         juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, "Clear downloaded TONE3000 models",
                                                "There are no downloaded TONE3000 models to clear (the ones open "
-                                               "plugin instances use are kept).");
+                                               "plugin instances or your saved rigs use are kept).");
         return;
     }
     const auto options = juce::MessageBoxOptions::makeOptionsOkCancel(

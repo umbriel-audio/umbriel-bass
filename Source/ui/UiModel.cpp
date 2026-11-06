@@ -266,6 +266,15 @@ int UiModel::readSonar(float* dest, int maxSamples)
 }
 // ==== end listen modes and sonar ================================================================================
 
+// ==== F2 spectrum =================================================================================================
+int UiModel::readEqSpectrumTap(float* dest, int maxSamples)
+{
+    if (eqSpectrumSource)
+        return eqSpectrumSource(dest, maxSamples);
+    return processor.readEqSpectrum(dest, maxSamples);
+}
+// ==== end F2 spectrum =============================================================================================
+
 // ==== N22 TONE3000 =================================================================================================
 void UiModel::signOutOfTone3000()
 {
@@ -306,13 +315,18 @@ juce::String UiModel::loadTone3000(Slot slot, const juce::File& storeFile, const
 
 namespace
 {
-// Every live instance's slots, not just this one's: the store and the TONE3000 session are process-wide.
+// Every live instance's slots, not just this one's: the store and the TONE3000 session are process-wide. And every
+// saved rig's slots (F3): a rig names its models by hash only, so clearing one would leave the rig without it.
 juce::StringArray hashesInUse(UmbrielProcessor& processor)
 {
     juce::StringArray keep = processor.getTone3000().hashesInUse();
     for (const auto slot : { UmbrielProcessor::Slot::model, UmbrielProcessor::Slot::ir })
         if (const auto sha = processor.getSlotReference(slot).reference.sha256; sha.isNotEmpty())
             keep.addIfNotAlreadyThere(sha);
+    for (const auto& entry : processor.getRigLibrary().list())
+        for (const auto& slot : entry.rig.slots)
+            if (slot.refersToModel())
+                keep.addIfNotAlreadyThere(slot.sha256.trim().toLowerCase()); // the store's names are lower-case hex
     return keep;
 }
 } // namespace

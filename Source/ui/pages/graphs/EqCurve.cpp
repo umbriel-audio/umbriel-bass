@@ -17,13 +17,255 @@ const char* const shownIds[] { pid::eqOn,    pid::eqBass,       pid::eqBassFreq,
                                pid::eqLowMidQ, pid::eqHighMid, pid::eqHighMidFreq, pid::eqHighMidQ, pid::eqTreble };
 } // namespace
 
+// ==== F2 spectrum ====================================================================================================
+EqSpectrumAnalyser::EqSpectrumAnalyser(std::vector<double> displayHz, double sampleRate)
+    : frequencies(std::move(displayHz)), ring((size_t) fftSize, 0.0f), window((size_t) fftSize),
+      magnitude((size_t) fftSize / 2 + 1, 0.0f), lowBin(frequencies.size()), highBin(frequencies.size()),
+      levels(frequencies.size(), floorDb), buffer((size_t) fftSize), twiddles((size_t) fftSize / 2),
+      bitReversed((size_t) fftSize)
+{
+    const double twoPi = juce::MathConstants<double>::twoPi;
+    for (int i = 0; i < fftSize; ++i)
+    {
+        window[(size_t) i] = (float) (0.5 - 0.5 * std::cos(twoPi * i / fftSize));
+        int reversed = 0;
+        for (int b = 0; b < fftOrder; ++b)
+            reversed |= ((i >> b) & 1) << (fftOrder - 1 - b);
+        bitReversed[(size_t) i] = reversed;
+    }
+    for (int k = 0; k < fftSize / 2; ++k)
+        twiddles[(size_t) k] = std::polar(1.0f, (float) (-twoPi * k / fftSize));
+    const double binsPerHz = fftSize / (sampleRate > 0.0 ? sampleRate : 48000.0);
+    const double halfBand = std::exp2(1.0 / 12.0); // +-1/12 octave: 1/6-octave smoothing
+    for (size_t i = 0; i < frequencies.size(); ++i)
+    {
+        lowBin[i] = (float) (frequencies[i] / halfBand * binsPerHz);
+        highBin[i] = (float) (frequencies[i] * halfBand * binsPerHz);
+    }
+}
+
+void EqSpectrumAnalyser::push(const float* samples, int count) noexcept
+{
+    for (int i = 0; i < count; ++i)
+    {
+        const float s = samples[i];
+        ring[(size_t) writeIndex] = std::isfinite(s) ? s : 0.0f;
+        writeIndex = (writeIndex + 1) & (fftSize - 1);
+    }
+}
+
+void EqSpectrumAnalyser::pushSilence(int count) noexcept
+{
+    for (int i = 0; i < juce::jmin(count, fftSize); ++i)
+    {
+        ring[(size_t) writeIndex] = 0.0f;
+        writeIndex = (writeIndex + 1) & (fftSize - 1);
+    }
+}
+
+void EqSpectrumAnalyser::reset() noexcept
+{
+    std::fill(ring.begin(), ring.end(), 0.0f);
+    std::fill(levels.begin(), levels.end(), floorDb);
+    writeIndex = 0;
+}
+
+void EqSpectrumAnalyser::analyse() noexcept
+{
+    // Oldest sample first, windowed, in bit-reversed order; then an in-place radix-2 FFT.
+    for (int i = 0; i < fftSize; ++i)
+        buffer[(size_t) bitReversed[(size_t) i]] = { ring[(size_t) ((writeIndex + i) & (fftSize - 1))] * window[(size_t) i], 0.0f };
+    for (int length = 2; length <= fftSize; length <<= 1)
+    {
+        const int half = length / 2, stride = fftSize / length;
+        for (int start = 0; start < fftSize; start += length)
+            for (int j = 0; j < half; ++j)
+            {
+                auto& a = buffer[(size_t) (start + j)];
+                auto& b = buffer[(size_t) (start + j + half)];
+                const auto v = b * twiddles[(size_t) (j * stride)];
+                b = a - v;
+                a += v;
+            }
+    }
+    const float scale = 4.0f / (float) fftSize; // a sine of amplitude A peaks at A * N / 4 through the Hann window
+    for (size_t k = 0; k < magnitude.size(); ++k)
+        magnitude[k] = std::abs(buffer[k]) * scale;
+
+    const int lastBin = (int) magnitude.size() - 1;
+    for (size_t i = 0; i < levels.size(); ++i)
+    {
+        const float lo = lowBin[i], hi = highBin[i];
+        float amplitude = 0.0f;
+        const int from = juce::jlimit(0, lastBin, (int) std::ceil(lo));
+        const int to = juce::jlimit(0, lastBin, (int) std::floor(hi));
+        if (to < from)
+        {
+            // No bin inside the band (the low end): interpolate between the two bins around its centre.
+            const float centre = 0.5f * (lo + hi);
+            const int i0 = juce::jlimit(0, lastBin, (int) std::floor(centre));
+            const int i1 = juce::jmin(lastBin, i0 + 1);
+            const float frac = juce::jlimit(0.0f, 1.0f, centre - (float) i0);
+            amplitude = magnitude[(size_t) i0] + frac * (magnitude[(size_t) i1] - magnitude[(size_t) i0]);
+        }
+        else
+        {
+            for (int k = from; k <= to; ++k)
+                amplitude = juce::jmax(amplitude, magnitude[(size_t) k]);
+        }
+        const float db = juce::jlimit(floorDb, ceilingDb, 20.0f * std::log10(amplitude + 1.0e-10f));
+        levels[i] += (db > levels[i] ? attack : release) * (db - levels[i]);
+    }
+}
+
+float EqSpectrumAnalyser::levelDbAt(double hz) const noexcept
+{
+    if (levels.empty())
+        return floorDb;
+    size_t best = 0;
+    for (size_t i = 1; i < frequencies.size(); ++i)
+        if (std::abs(std::log(frequencies[i] / hz)) < std::abs(std::log(frequencies[best] / hz)))
+            best = i;
+    return levels[best];
+}
+
+bool EqSpectrumAnalyser::isAtFloor() const noexcept
+{
+    for (const float level : levels)
+        if (level > floorDb + 0.5f)
+            return false;
+    return true;
+}
+
+EqCurveEditor::~EqCurveEditor()
+{
+    stopTimer();
+}
+
+void EqCurveEditor::updateSpectrumRunning()
+{
+    if (isShowing())
+    {
+        if (!isTimerRunning())
+        {
+            resumeSpectrum();
+            startTimer((1000 + maxFps - 1) / maxFps);
+        }
+    }
+    else
+    {
+        stopTimer();
+    }
+}
+
+void EqCurveEditor::resumeSpectrum()
+{
+    // While the curve was hidden the tap filled, and a full FIFO drops the newest samples: what waits is the audio from
+    // just after the curve was hidden, possibly minutes old. Throw it away, and start the picture from the floor rather
+    // than from the frame drawn before hiding, so the first frame shows only live audio.
+    for (int i = 0; i < 2 * ::engine::SonarFifo::capacity / readChunk; ++i)
+        if (model.readEqSpectrumTap(scratch.data(), readChunk) < readChunk)
+            break;
+    spectrum.reset();
+    if (spectrumShown)
+        repaint();
+    spectrumShown = false;
+    nextFrameMs = 0.0;
+}
+
+void EqCurveEditor::timerCallback()
+{
+    if (!isShowing()) // the page was hidden: no analysis until it shows again
+    {
+        stopTimer();
+        return;
+    }
+    advanceSpectrum(juce::Time::getMillisecondCounterHiRes());
+}
+
+bool EqCurveEditor::advanceSpectrum(double nowMs)
+{
+    constexpr double interval = 1000.0 / maxFps, slackMs = 1.0;
+    if (nowMs < nextFrameMs - slackMs)
+        return false;
+    // Keep the cadence (at most maxFps over any stretch); after a stall, start a fresh one instead of catching up.
+    nextFrameMs = nowMs < nextFrameMs + interval ? nextFrameMs + interval : nowMs + interval;
+
+    // Drain what arrived since the last frame (the backlog from a hidden spell was thrown away when the timer started);
+    // the analyser keeps the newest fftSize of these samples. The engine pushes every block, silent or not, so a chunk
+    // below silenceFloor goes in as exact zeros and counts as silence.
+    int total = 0;
+    bool heard = false;
+    for (int i = 0; i < 16; ++i)
+    {
+        const int n = juce::jmin(model.readEqSpectrumTap(scratch.data(), readChunk), readChunk);
+        if (n <= 0)
+            break;
+        float peak = 0.0f;
+        for (int k = 0; k < n; ++k)
+            peak = juce::jmax(peak, std::abs(scratch[(size_t) k]));
+        if (peak >= silenceFloor)
+        {
+            spectrum.push(scratch.data(), n);
+            heard = true;
+        }
+        else
+        {
+            spectrum.pushSilence(n);
+        }
+        total += n;
+        if (n < readChunk)
+            break;
+    }
+    if (!heard && !spectrumShown)
+        return true; // silent and nothing drawn: idle, no analysis, no repaint
+    if (total == 0) // no audio flowing: let the picture fall instead of repeating the last window
+        spectrum.pushSilence((int) (UiModel::eqSpectrumSampleRate / maxFps));
+    spectrum.analyse();
+    ++spectrumFrames;
+    const bool wasShown = spectrumShown;
+    spectrumShown = !spectrum.isAtFloor();
+    if (wasShown || spectrumShown) // a picture at the floor both frames draws nothing new
+    {
+        ++spectrumRepaints;
+        repaint();
+    }
+    return true;
+}
+
+void EqCurveEditor::paintSpectrum(juce::Graphics& g, juce::Rectangle<float> plot)
+{
+    if (!spectrumShown)
+        return;
+    // Its own scale (floorDb at the bottom, 0 dBFS at the top), faint, under the grid's curve and points.
+    const auto& levels = spectrum.getLevelsDb();
+    const float range = EqSpectrumAnalyser::ceilingDb - EqSpectrumAnalyser::floorDb;
+    juce::Path fill;
+    fill.startNewSubPath(xForHz(frequencies.front()), plot.getBottom());
+    for (size_t i = 0; i < levels.size(); ++i)
+    {
+        const float t = (levels[i] - EqSpectrumAnalyser::floorDb) / range;
+        fill.lineTo(xForHz(frequencies[i]), plot.getBottom() - plot.getHeight() * juce::jlimit(0.0f, 1.0f, t));
+    }
+    fill.lineTo(xForHz(frequencies.back()), plot.getBottom());
+    fill.closeSubPath();
+    const auto colour = tokenColour(*this, Token::inkMuted);
+    g.setColour(colour.withAlpha(0.12f));
+    g.fillPath(fill);
+    g.setColour(colour.withAlpha(0.28f));
+    g.strokePath(fill, juce::PathStrokeType(1.0f));
+}
+// ==== end F2 spectrum ================================================================================================
+
 EqCurveEditor::EqCurveEditor(UiModel& m)
     : model(m),
       points { { { pid::eqBass, pid::eqBassFreq, "Bass" },
                  { pid::eqLowMid, pid::eqLowMidFreq, "Low-mid" },
                  { pid::eqHighMid, pid::eqHighMidFreq, "High-mid" },
                  { pid::eqTreble, nullptr, "Treble" } } },
-      frequencies(Eq::curveFrequencies(240, lowHz, highHz))
+      frequencies(Eq::curveFrequencies(240, lowHz, highHz)),
+      spectrum(frequencies, UiModel::eqSpectrumSampleRate),
+      scratch((size_t) readChunk, 0.0f)
 {
     setTitle("EQ curve");
     setDescription("Drag a numbered point: up and down for its gain, left and right for its frequency. Keys: 1 to 4 pick "
@@ -86,6 +328,7 @@ void EqCurveEditor::selectPoint(int index)
 
 void EqCurveEditor::refresh()
 {
+    updateSpectrumRunning(); // F2: the page's tick finds the curve showing again (or hidden)
     bool changed = false;
     for (size_t i = 0; i < shown.size(); ++i)
     {
@@ -239,6 +482,14 @@ void EqCurveEditor::paint(juce::Graphics& g)
         g.setColour(tokenColour(*this, Token::inkMuted));
         g.drawText(hz >= 1000.0 ? juce::String(juce::roundToInt(hz / 1000.0)) + "k" : juce::String(juce::roundToInt(hz)),
                    juce::Rectangle<float>(xForHz(hz) - 20.0f, plot.getBottom() + 4.0f, 40.0f, 18.0f), juce::Justification::centred);
+    }
+    // F2: the live spectrum, faint, under the curve and the points, labelled with where it is tapped.
+    paintSpectrum(g, plot);
+    if (spectrumShown)
+    {
+        g.setFont(juce::FontOptions(11.0f));
+        g.setColour(tokenColour(*this, Token::inkMuted));
+        g.drawText(spectrumLabel, plot.withHeight(16.0f).reduced(6.0f, 0.0f), juce::Justification::centredRight);
     }
 
     Eq::Settings s;

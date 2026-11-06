@@ -46,7 +46,8 @@ public:
     void prepare(const EngineSpec& spec);
     void process(float* io, int numSamples);
     void reset(); // finishes any crossfade at once
-    // Audio thread, optional: does the start-of-block work of process() (retiring, taking a posted instance) early,
+    // Audio thread, optional: does the start-of-block work of process() (retiring, taking a posted instance, starting a
+    // requested bypass fade) early,
     // so the engine can see this block's occupant (hasActiveModel()) before process() runs. process() then skips it.
     void beginBlock();
     int latencySamples() const;
@@ -84,6 +85,12 @@ public:
     // Audio thread: the delay (engine-rate samples) of the instance installed last, whether it plays, is bypassed
     // or is quarantined; it changes only when the slot takes a new instance. What the reported latency counts.
     double getInstalledDelay() const { return installedDelay; }
+    // F2, audio thread, after beginBlock() and before process(): the weight of a model in each of this block's output
+    // samples (0: passthrough or bypassed, 1: a model fully heard), with the bypass and swap fades' raised-cosine law, so
+    // a parallel decision (Fizz Auto) can follow what is heard rather than what is requested. isModelHeard(): the state
+    // played or being faded to (a bypass waiting for a swap's fade to end isn't heard yet).
+    void getWetWeights(float* dest, int numSamples) const noexcept;
+    bool isModelHeard() const noexcept;
     static double delayOf(const SlotInstance* instance);
 
     // Diagnostics for tests (any thread; approximate while audio runs).

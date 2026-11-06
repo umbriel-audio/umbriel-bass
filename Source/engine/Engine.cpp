@@ -144,6 +144,7 @@ bool Engine::prepare(double hostSampleRate, int maxHostBlockSize, const Paramete
     trueDry.assign((size_t) block, 0.0f);
     cleanBypass.assign((size_t) block, 0.0f);
     gateGains.assign((size_t) block, 1.0f);
+    cabWeights.assign((size_t) block, 0.0f); // F2: the cab's heard weight per sample (Fizz Auto)
 
     // N33W: the envelope filter (applyParameters() above set its settings, so prepare() starts at them without a glide),
     // Translate, X-ray, phone preview, and the listen gains at the current requests.
@@ -363,6 +364,7 @@ void Engine::processAtEngineRate(float* io, int numSamples)
     gateApplier.process(io, numSamples, { gateGains.data(), count });
 
     eq.process(io, numSamples);
+    eqSpectrum.push(io, numSamples); // F2: the EQ page's spectrum, the EQ's output (lock-free, allocation-free)
 
     processTranslateAndListen(io, numSamples, count); // N33W: + Translate harmonics (gated), then X-ray
 
@@ -421,8 +423,12 @@ void Engine::processSplit(float* io, int numSamples)
 {
     // Every path always runs, with the capture, so loading one, leaving Safe DI or changing mode crossfades into a warm
     // path.
-    cab.beginBlock(); // Fizz Auto follows this block's cab
-    split.setCabInPath(cab.isEnabled() && cab.hasActiveModel());
+    // Fizz Auto follows this block's cab as it is heard (F2): its bypass and swap fades, sample by sample, not the
+    // requested bypass state (a bypass that waits for a swap's fade, or the fade itself, would otherwise play the fizz
+    // with the cab still in).
+    cab.beginBlock();
+    cab.getWetWeights(cabWeights.data(), numSamples);
+    split.setCabInPath(cab.isModelHeard(), cabWeights.data());
     // This block's slot occupant decides the mix (beginBlock() takes a posted capture now, so the mix and every ramp
     // start at this block's first sample however the host chunks): a capture load or clear (or Safe DI) ramps over
     // 20 ms, a mode, Blend or Level lock change over 40 ms.
@@ -472,10 +478,11 @@ void Engine::processSplit(float* io, int numSamples)
             io[i] = (gc > 0.0f ? gc * di[n] : 0.0f) + (ga > 0.0f ? ga * ampOut[n] : 0.0f) + w * c;
             cleanBypass[n] = (1.0f - w) * c;
         }
-    if (split.isCleanHeard())
-        raise(meters.lowGlueGainReductionDb, split.getGlueGainReductionDb());
-    // The readout shows only reduction that is applied (as the comp's): the detector also runs while Low Glue is off.
+    // The meter and the readout show only reduction that is applied (as the comp's): the detector also runs while Low
+    // Glue is off.
     const bool glueApplied = split.isCleanHeard() && split.isGlueEnabled();
+    if (glueApplied) // F3: gated like the readout (it read the detector at Low Glue 0 %)
+        raise(meters.lowGlueGainReductionDb, split.getGlueGainReductionDb());
     // Peak-held like the comp's meter, but without a resetting reader, so any number of readers may load it: a UI timer
     // that samples one chunk in many (small host blocks) still sees every chunk's peak, and an oversized host block
     // reports the max of all its chunks.

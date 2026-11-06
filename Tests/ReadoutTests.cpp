@@ -185,7 +185,7 @@ private:
 
     void lowGlueReduction()
     {
-        beginTest("Low Glue gain reduction: > 0 when driven, 0 when off, the comp meter's sign and units");
+        beginTest("Low Glue gain reduction: > 0 when driven, 0 when off (readout and meter), the comp meter's sign and units");
         auto processor = makeProcessor();
         umbriel::ui::UiModel model(*processor);
         splitWithEnvelope(*processor);
@@ -219,10 +219,17 @@ private:
 
         setParameter(*processor, ids::lowGlue, 0.0f);
         render(*processor, std::vector<float>((size_t) (0.2 * rate), 0.0f));
-        float maxOff = 0.0f;
+        float maxOff = 0.0f, maxOffMeter = 0.0f;
+        meters.lowGlueGainReductionDb.exchange(0.0f);
         renderWith(*processor, note, { 512 },
-                   [&](int) { maxOff = std::max(maxOff, std::abs(model.getLowGlueReductionDb())); });
+                   [&](int)
+                   {
+                       maxOff = std::max(maxOff, std::abs(model.getLowGlueReductionDb()));
+                       maxOffMeter = std::max(maxOffMeter, std::abs(meters.lowGlueGainReductionDb.exchange(0.0f)));
+                   });
         expectLessThan(maxOff, 1.0e-3f, "Low Glue at 0 %: no reduction");
+        // F3: the peak-hold meter is gated the same way (its detector keeps running at 0 %).
+        expectLessThan(maxOffMeter, 1.0e-3f, "Low Glue at 0 %: the peak-hold meter reads no reduction either");
 
         setParameter(*processor, ids::lowGlue, 100.0f);
         setParameter(*processor, ids::mode, (float) ids::modeAmp); // the clean band isn't heard

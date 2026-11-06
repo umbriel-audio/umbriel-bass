@@ -590,7 +590,7 @@ Tone3000Service::Dependencies Tone3000Service::defaultDependencies()
 
 Tone3000Service::Tone3000Service(Tone3000Config config, Dependencies dependencies)
     : shared(std::make_shared<Shared>()),
-      pool(std::make_unique<juce::ThreadPool>(juce::ThreadPoolOptions {}.withThreadName("TONE3000").withNumberOfThreads(3)))
+      pool(std::make_unique<WorkerPool>(3, "TONE3000"))
 {
     shared->config = std::move(config);
     shared->deps = std::move(dependencies);
@@ -611,16 +611,11 @@ Tone3000Service::~Tone3000Service()
     }
     cancelAll();
     // Every job ends within milliseconds of its cancel: the transport interrupts a blocked connect or read, the
-    // loopback wait polls every 50 ms. JUCE's ThreadPool destructor force-kills a thread still running after its own
-    // timeouts, and killing one inside the OS network stack can leave that stack's locks held for the rest of the host
-    // process. So if a job ever outlives this bound, the pool is leaked on purpose instead: its job keeps the shared
-    // state alive and ends at its own timeout.
-    if (!pool->removeAllJobs(true, 5000))
-    {
+    // loopback wait polls every 50 ms. No thread is ever killed (killing one inside the OS network stack or its exit
+    // can leave locks held for the rest of the host process): if a job ever outlives this bound, its worker is left to
+    // finish on its own; its job keeps the shared state alive and ends at its own timeout.
+    if (!pool->stop(5000))
         shared->log("a request didn't stop in time; leaving its thread to finish on its own");
-        [[maybe_unused]] auto* leaked = pool.release();
-        return;
-    }
     pool.reset();
 }
 
@@ -650,12 +645,12 @@ RequestHandle Tone3000Service::start(std::function<void(const CancelToken&)> job
         id = shared->nextId++;
         shared->active.emplace(id, token);
     }
-    pool->addJob([s = shared, token, id, job = std::move(job)]
-                 {
-                     job(token);
-                     std::lock_guard lock(s->activeMutex);
-                     s->active.erase(id);
-                 });
+    pool->add([s = shared, token, id, job = std::move(job)]
+              {
+                  job(token);
+                  std::lock_guard lock(s->activeMutex);
+                  s->active.erase(id);
+              });
     return RequestHandle(token);
 }
 

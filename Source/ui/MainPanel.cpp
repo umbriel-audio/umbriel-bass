@@ -256,6 +256,7 @@ void MainPanel::resized()
     area.removeFromTop(gap);
     footer.setBounds(area.removeFromBottom(footerHeight).reduced(margin - 4, 0));
     chainRow.setBounds(area.removeFromTop(ChainRow::preferredHeight));
-    pages.setBounds(area.reduced(margin, 0).withTrimmedTop(4).withTrimmedBottom(gap));
+    // F3: N3's page well, 1408 x 390 at (16, 478) of the 1440 x 900 editor: the size every page is laid out for.
+    pages.setBounds(area.reduced(margin - 4, 0).withTrimmedTop(2).withTrimmedBottom(2));
 }
 } // namespace umbriel::ui

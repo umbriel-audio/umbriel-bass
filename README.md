@@ -8,6 +8,8 @@ bass needs: a clean low end under the drive, compression that copes with low str
 levels that stay put when you switch things. Calibrate it once per bass and the Comp and Drive controls mean the same
 thing on every bass you own.
 
+![The Umbriel Bass editor: the low-end view and tuner on top, the signal chain in the middle, the Amp + Cab page below](docs/images/editor.png)
+
 > **Status: pre-release (0.x).** Everything below is in the build and passes the automated tests. Features marked
 > **New; tuning in progress** work, but their sounds are still being checked by ear and their defaults may change.
 > TONE3000 has so far been tested only against a stand-in for the service, and release builds may ship with it
@@ -60,7 +62,8 @@ thing on every bass you own.
 - [Formats, CPU and ASIO](docs/features/formats-and-platform.md): VST3, CLAP and standalone; a full A2 capture costs
   a few percent of one CPU core.
 
-The [user guide](docs/user-guide.md) walks through every control. Questions: see the [FAQ](docs/FAQ.md).
+The [user guide](docs/user-guide.md) walks through the editor and every control, with screenshots. Questions: see the
+[FAQ](docs/FAQ.md). How it's built: [Architecture](docs/ARCHITECTURE.md).
 
 ## Get it
 

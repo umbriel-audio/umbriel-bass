@@ -437,29 +437,56 @@ struct LoopbackHttpServer
 // A memory token store that runs hooks inside save() (before the value lands), load() (after the value is read) and
 // remove() (before it goes): lets a test land a sign-out exactly while a refresh is storing its tokens, or a request
 // load the stored tokens in the middle of a sign-out.
+// The hooks are set from the test thread while a pool thread may be calling them, so each is set and read under a lock
+// (a call runs a copy, outside the lock).
 struct HookedTokenStore : net::MemoryTokenStore
 {
-    std::function<void()> beforeSave, afterLoad, beforeRemove;
+    using Hook = std::function<void()>;
+    void setBeforeSave(Hook hook) { set(beforeSave, std::move(hook)); }
+    void setAfterLoad(Hook hook) { set(afterLoad, std::move(hook)); }
+    void setBeforeRemove(Hook hook) { set(beforeRemove, std::move(hook)); }
+
     bool save(const juce::String& secret) override
     {
-        if (beforeSave)
-            beforeSave();
+        run(beforeSave);
         return net::MemoryTokenStore::save(secret);
     }
     juce::String load() override
     {
         auto value = net::MemoryTokenStore::load();
-        if (afterLoad)
-            afterLoad();
+        run(afterLoad);
         return value;
     }
     bool remove() override
     {
-        if (beforeRemove)
-            beforeRemove();
+        run(beforeRemove);
         return net::MemoryTokenStore::remove();
     }
+
+private:
+    void set(Hook& slot, Hook hook)
+    {
+        std::lock_guard lock(hookMutex);
+        slot = std::move(hook);
+    }
+    void run(const Hook& slot)
+    {
+        Hook hook;
+        {
+            std::lock_guard lock(hookMutex);
+            hook = slot;
+        }
+        if (hook)
+            hook();
+    }
+    std::mutex hookMutex;
+    Hook beforeSave, afterLoad, beforeRemove;
 };
+
+// How long a test waits for another thread to reach a point it scripted (a refresh in flight, a save, a removal).
+// Generous on purpose: on a loaded machine (several gate runs at once) a ready thread can wait seconds for a core, and
+// a 5 s wait then failed with nothing wrong. A thread that never gets there still fails the test, only later.
+constexpr int progressWaitMs = 60000;
 
 juce::String tokenJson(const juce::String& access, const juce::String& refresh, int expiresIn = 3600)
 {
@@ -1129,7 +1156,9 @@ private:
                 if (r.url.endsWith("/oauth/token"))
                 {
                     gate->entered.signal();
-                    gate->releasedByTest = gate->release.wait(5000);
+                    // Only the test's release (after signOut returned) ends the round trip in time; a sign-out that
+                    // waited for it would sit here until the wait gives up, and releasedByTest says so.
+                    gate->releasedByTest = gate->release.wait(progressWaitMs);
                     return ScriptedTransport::json(200, tokenJson("ACCESS-new-0002", "REFRESH-new-0002"));
                 }
                 return ScriptedTransport::respond(200, fileBytes(t3kFixtures.getChildFile("tone.json")));
@@ -1138,10 +1167,10 @@ private:
             net::ToneResult tone;
             bool done = false;
             service.fetchTone(84925, [&](net::ToneResult r) { tone = r; done = true; });
-            expect(gate->entered.wait(5000), "precondition: the refresh should be in flight");
-            service.signOut(); // a blocking sign-out waits here until the transport gives up after 5 s
+            expect(gate->entered.wait(progressWaitMs), "precondition: the refresh should be in flight");
+            service.signOut(); // a blocking sign-out waits here until the transport gives up
             gate->release.signal();
-            expect(rig.queue.drainUntil([&] { return done; }));
+            expect(rig.queue.drainUntil([&] { return done; }, progressWaitMs));
             expect(gate->releasedByTest.load(), "signOut blocked until the refresh round trip ended");
             expect(tone.error == T3kError::signInRequired || tone.error == T3kError::cancelled,
                    "a request begun before the sign-out mustn't succeed: " + tone.message);
@@ -1155,12 +1184,16 @@ private:
             auto store = std::make_shared<HookedTokenStore>();
             rig.tokens = store;
             rig.signIn("ACCESS-old-0001", "REFRESH-old-0001", juce::Time::currentTimeMillis() - 1000);
-            juce::WaitableEvent saving, signedOut;
-            store->beforeSave = [&]
+            struct Points
             {
-                saving.signal();
-                signedOut.wait(5000);
+                juce::WaitableEvent saving, signedOut;
             };
+            auto points = std::make_shared<Points>(); // shared: the hook may still run on the pool after a failure
+            store->setBeforeSave([points]
+                                 {
+                                     points->saving.signal();
+                                     points->signedOut.wait(progressWaitMs);
+                                 });
             rig.transport->handler = [](const HttpRequest& r, const net::CancelToken&)
             {
                 if (r.url.endsWith("/oauth/token"))
@@ -1171,11 +1204,11 @@ private:
             net::ToneResult tone;
             bool done = false;
             service.fetchTone(84925, [&](net::ToneResult r) { tone = r; done = true; });
-            expect(saving.wait(5000), "precondition: the refresh should reach the store");
+            expect(points->saving.wait(progressWaitMs), "precondition: the refresh should reach the store");
             service.signOut();
-            signedOut.signal();
-            expect(rig.queue.drainUntil([&] { return done; }));
-            store->beforeSave = nullptr;
+            points->signedOut.signal();
+            expect(rig.queue.drainUntil([&] { return done; }, progressWaitMs));
+            store->setBeforeSave(nullptr);
             expect(!tone.ok(), "a request begun before the sign-out mustn't succeed");
             expect(rig.tokens->load().isEmpty(), "the refresh's save outlived the sign-out");
             expect(!service.hasStoredSignIn());
@@ -1188,34 +1221,39 @@ private:
             auto store = std::make_shared<HookedTokenStore>();
             rig.tokens = store;
             rig.signIn("ACCESS-mid-0001", "REFRESH-mid-0001"); // fresh: no refresh, so the cache is the stored tokens
-            std::atomic<bool> removalReached { false }, loadedBeforeRemoval { false };
-            juce::WaitableEvent removing, loaded;
-            store->afterLoad = [&]
+            struct Points
             {
-                if (removalReached)
-                    loaded.signal();
+                std::atomic<bool> removalReached { false }, loadedBeforeRemoval { false };
+                juce::WaitableEvent removing, loaded;
             };
-            store->beforeRemove = [&]
-            {
-                removalReached = true;
-                removing.signal();
-                loadedBeforeRemoval = loaded.wait(5000);
-            };
+            auto points = std::make_shared<Points>(); // shared: a hook may still run on another thread after a failure
+            store->setAfterLoad([points]
+                                {
+                                    if (points->removalReached)
+                                        points->loaded.signal();
+                                });
+            store->setBeforeRemove([points]
+                                   {
+                                       points->removalReached = true;
+                                       points->removing.signal();
+                                       points->loadedBeforeRemoval = points->loaded.wait(progressWaitMs);
+                                   });
             rig.transport->handler = [](const HttpRequest&, const net::CancelToken&)
             { return ScriptedTransport::respond(200, fileBytes(t3kFixtures.getChildFile("tone.json"))); };
             auto& service = rig.make();
 
             std::thread signingOut([&service] { service.signOut(); });
-            const bool reachedRemoval = removing.wait(5000);
+            const bool reachedRemoval = points->removing.wait(progressWaitMs);
             expect(reachedRemoval, "precondition: the sign-out reached the removal");
             net::ToneResult during;
             bool duringDone = false;
             service.fetchTone(84925, [&](net::ToneResult r) { during = r; duringDone = true; });
             signingOut.join();
-            expect(rig.queue.drainUntil([&] { return duringDone; }), "precondition: the request finished");
-            store->afterLoad = nullptr;
-            store->beforeRemove = nullptr;
-            expect(loadedBeforeRemoval.load(), "precondition: the request loaded the stored tokens before the removal");
+            expect(rig.queue.drainUntil([&] { return duringDone; }, progressWaitMs), "precondition: the request finished");
+            store->setAfterLoad(nullptr);
+            store->setBeforeRemove(nullptr);
+            expect(points->loadedBeforeRemoval.load(),
+                   "precondition: the request loaded the stored tokens before the removal");
             expect(rig.tokens->load().isEmpty(), "precondition: the sign-out removed the stored tokens");
 
             expect(!service.hasStoredSignIn(), "tokens loaded mid-sign-out outlived the sign-out in the cache");
@@ -1577,6 +1615,50 @@ private:
             const auto took = now() - start;
             expect(blocker->wokenByCancel.load(), "the blocked transport call was never interrupted");
             expect(took < interruptedWithinMs, "destruction took " + juce::String(took, 0) + " ms");
+        }
+
+        beginTest("Unload: a worker still winding down its last job (slow to exit) is waited for, never killed");
+        {
+            // juce::ThreadPool's destructor gives an idle worker 500 ms to exit, then kills it (TerminateThread on
+            // Windows). On a loaded machine a worker can still be cleaning up its last job, or be inside its OS exit
+            // under the loader lock, by then; a kill there leaves that lock held and every later thread start or exit
+            // in the process hangs (seen as the sign-out tests timing out, then hanging, under parallel gate runs).
+            // This plays a worker whose clean-up takes 1.5 s: the request's callback owns a probe that, destroyed on
+            // a worker, sleeps first. Its copy in the dispatcher is destroyed on this thread and doesn't sleep.
+            struct SlowOnWorker
+            {
+                std::shared_ptr<std::atomic<int>> finished;
+                std::thread::id owner = std::this_thread::get_id();
+                explicit SlowOnWorker(std::shared_ptr<std::atomic<int>> f) : finished(std::move(f)) {}
+                SlowOnWorker(const SlowOnWorker&) = default;
+                SlowOnWorker(SlowOnWorker&& other) noexcept : finished(std::move(other.finished)), owner(other.owner) {}
+                SlowOnWorker& operator=(const SlowOnWorker&) = delete;
+                ~SlowOnWorker()
+                {
+                    if (finished != nullptr && std::this_thread::get_id() != owner)
+                    {
+                        juce::Thread::sleep(1500);
+                        ++*finished;
+                    }
+                }
+            };
+            Rig rig;
+            rig.signIn();
+            rig.transport->handler = [](const HttpRequest&, const net::CancelToken&)
+            { return ScriptedTransport::respond(200, fileBytes(t3kFixtures.getChildFile("tone.json"))); };
+            auto& service = rig.make();
+            auto finished = std::make_shared<std::atomic<int>>(0);
+            bool done = false;
+            {
+                SlowOnWorker probe(finished);
+                service.fetchTone(84925, [probe, &done](net::ToneResult) { done = true; });
+            }
+            expect(rig.queue.drainUntil([&] { return done; }, progressWaitMs), "precondition: the request finished");
+            const int beforeUnload = finished->load(); // 0 unless this thread was delayed past the worker's clean-up
+            rig.service.reset(); // the worker is still destroying the finished job
+            expectEquals(finished->load(), 1, "the worker's clean-up was cut short: it was killed, not waited for");
+            if (beforeUnload == 1)
+                logMessage("(the worker had already finished its clean-up: this run didn't exercise the wait)");
         }
     }
 

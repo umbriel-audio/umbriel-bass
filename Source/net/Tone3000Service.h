@@ -9,6 +9,7 @@
 #include "net/SecureStore.h"
 #include "net/Tone3000Types.h"
 #include "net/Transport.h"
+#include "net/WorkerPool.h"
 
 // The TONE3000 service (N21): sign-in and tone selection through TONE3000's hosted Select flow (OAuth 2.0 + PKCE,
 // system browser, loopback redirect), tone and model metadata, and capped model downloads into the local model
@@ -172,7 +173,7 @@ private:
     RequestHandle start(std::function<void(const CancelToken&)> job);
 
     std::shared_ptr<Shared> shared;
-    std::unique_ptr<juce::ThreadPool> pool;
+    std::unique_ptr<WorkerPool> pool; // not juce::ThreadPool, which force-kills a worker slow to exit (WorkerPool.h)
 };
 
 // Creates `folder` (and its parents); true also when another thread created it first, which makes JUCE's

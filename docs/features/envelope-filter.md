@@ -41,8 +41,13 @@ don't need to copy [it] exactly, we just need something to do that role for the 
   `envOn` (off), `envSound` (Funk / Growl / Tuba / Subtle), `envSweep` 0–5 oct, `envCutoff` 30 Hz–12 kHz,
   `envResonance` 0–8 (the 1.0 cap; there's no self-oscillate option), `envMix` 0–100 %. Advanced: `envVoice`,
   `envPoles`, `envResponse` (Smooth / Fast / Manual), `envAttack`, `envRelease`, `envDirection`, `envSensitivity`,
-  `envCurve`, `envDetector` (your playing / after comp), `envDetectorHpf` (off, 20–400 Hz), `envSaturation`,
-  `envBassKeep`, `envOutput`.
+  `envCurve`, `envDetector` (your playing / after comp), `envDetectorHpf` (off, 20–400 Hz; 60 Hz by default),
+  `envSaturation`, `envBassKeep`, `envOutput`.
+- **Detector low cut default: 60 Hz** (it was off until 2026-11-05). With it off, the same pluck on low B opens the
+  filter less than on G (spread across B0..G2: Funk 0.50, Growl 0.58 octaves, against 16 §7's 0.5); 60 Hz is the lowest
+  setting that keeps both within it (0.17), so every string sweeps alike. Picking a Sound doesn't set it. Sessions and
+  rigs saved by the plugin keep the value they were saved with (off, in anything saved before the change); a
+  hand-written rig without the key gets 60 Hz. The Funk Filter and Growl Filter starter rigs set 60 Hz explicitly.
 - **Picking a Sound** in the editor loads its voicing, slope, envelope, Cutoff, Sweep, Resonance, Mix and Saturation
   into those parameters at once, each as its own edit, as if you'd set each knob. It works like Comp Style's defaults
   button: only a player's pick does it. Host automation of `envSound` and reopening a session change the label only
@@ -59,7 +64,8 @@ don't need to copy [it] exactly, we just need something to do that role for the 
 - **Controls (block settings):** Sound; Sweep 0–5 oct; Cutoff 30 Hz–12 kHz; Resonance 0–10 (8–10 stays at the 1.0
   cap); Mix 0–100 %. Advanced: Voicing (low-pass / band-pass), Slope (4-pole Deep / 2-pole Bright), Envelope
   (Smooth / Fast / manual attack 0.3–50 ms and release 20 ms–2 s), Direction (up / down), Sensitivity −24…+12 dB,
-  Curve (Classic / Even), detector low cut (off, 20–400 Hz), Saturation 0–100 %, Bass keep 0–100 %, Output ±12 dB.
+  Curve (Classic / Even), detector low cut (off, 20–400 Hz; the block's own default is off, the plugin's 60 Hz),
+  Saturation 0–100 %, Bass keep 0–100 %, Output ±12 dB.
 - **Sounds (starting values, to be tuned by ear):**
 
   | Sound | Voicing | Envelope | Cutoff | Sweep | Resonance | Saturation | Mix |
@@ -75,6 +81,10 @@ don't need to copy [it] exactly, we just need something to do that role for the 
   bounded saturator ahead of the ladder, relative to your loudest note. A second one inside the loop has a fixed
   drive that grows with Resonance, which keeps the resonant peak bounded. Inside the loop, Saturation would have had
   about 1 dB of range at Resonance 7 (the peak bound sets its bottom, the aliasing test its top).
+- **Control grid:** the envelope-to-cutoff mapping, knob smoothing and coefficients update every 4 samples (exact at
+  each grid point, linear between), so the output is the same however the host chunks its blocks. It was 16 samples:
+  at Fast, Sweep 5 and k = 3.9 the ramps across a 16-sample step left a −52 dB residual against a per-sample-exact
+  control, short of 16 §7's −60 dB.
 - **Smoothing:** knobs glide over about 20 ms. On/off and voicing changes crossfade over 20 ms, and the filter keeps
   running while off, so switching on never grabs.
 - **Calibration:** "play your loudest note" is replayed through the detector (once per envelope speed). Until then,
@@ -87,14 +97,9 @@ don't need to copy [it] exactly, we just need something to do that role for the 
     stored makeup).
   - Per-stage tanh in the ladder (only the loop input saturates for now).
   - A detector shared with the Comp.
-  - The other deferred 16 §7 tests:
-    - *No clicks*: Fast, Sweep 5, k = 3.9 on a DI, plus Cutoff automation 30 Hz ↔ 12 kHz in 10 ms; ≤ −60 dB residual
-      against a per-sample-exact reference.
-    - *String evenness*: a CC0 DI, open B to G at equal perceived level; cutoff peak spread ≤ 0.5 oct (it picks the
-      detector low-cut default).
-    - *Split common-mode*: identity capture, Split mode, fixed cutoff; output = filter response ± 0.2 dB.
-    - *Shipped VST3 audio*: the session-restore harness with the filter on.
-    - The bench (`UmbrielBassBench`) entry.
+  - String evenness on a real CC0 DI (the test models the strings: no DI ships with the tests). The 60 Hz default
+    rests on the modelled strings; the spread isn't monotonic in the low cut (40 Hz 0.51 / 0.61, 60 Hz 0.17, 80 Hz
+    0.32 / 0.38, 100 Hz 0.33 / 0.38, 150 Hz 0.16 / 0.17), so it's worth confirming by ear on two basses.
 
 ## Proof
 
@@ -123,12 +128,39 @@ All in `Tests/EnvelopeFilterTests.cpp` (category `EnvelopeFilter`), at 48 kHz:
 - *Saturation is LN-relative*: a 55 Hz sine at LN through LP4/LP2, k 0–3.95, Saturation 0/50/100 %, comes out at
   its own peak within 0.006 dB (bound 0.03 dB). The same pluck at −24 and −12 dBFS, each calibrated, gives the same
   output waveform up to the level ratio (residual −139 dB, bound −90). With audioDb left uncalibrated, the residual is
-  −7.5 dB.
+  −7.6 dB.
 - *Parameter smoothing*, *chunk invariance* (blocks of 1/17/64/4096 bit-identical through Sound, On and automation
-  changes), *zero allocations*, *non-finite recovery* (reset within one 16-sample grid step, then sample-identical to a
+  changes), *zero allocations*, *non-finite recovery* (reset within one grid step, then sample-identical to a
   clean run), *denormal tail* (exact zero).
-- *CPU*: 0.27 % of one core per instance (57 ns/sample, Release, dev machine). Target 0.6 %; the gate is 1 % in plain
-  Release.
+- *CPU*: 0.39 % of one core per instance (81 ns/sample on the 4-sample grid, 57 on the old 16-sample one; Release, dev
+  machine). Target 0.6 %; the gate is 1 % in plain Release. `UmbrielBassBench` prints each Sound's figure
+  too (0.34–0.38 % at block 64 on a busy dev machine; A2-Full 2.66 % in the same run).
+
+In `Tests/EnvFilterDeferredTests.cpp` (the deferred 16 §7 tests), at 48 kHz:
+
+- *No clicks* (`EnvelopeFilter`): the filter against a per-sample-exact reference (the same ladder and mapping with the
+  control evaluated every sample on the grid's own timeline; the test checks that alignment: one sample either way is
+  −36 dB). Fast, Sweep 5, k = 3.9 on a five-string DI phrase: −77.6 dB band-pass, −83.1 dB 4-pole low-pass; Cutoff
+  automation 30 Hz ↔ 12 kHz in 10 ms: −88.2 dB; Sound changes every 0.3 s and On/off every 0.7 s: −102.9 dB (bound
+  −60 dB overall; worst 5 ms window −59.1 dB, bound −50). No NaN. Mutation-checked: the old 16-sample grid fails
+  (−52.0 dB) and so does a filter without knob smoothing (−3.2 dB on the automation).
+- *String evenness* (`EnvelopeFilter`): open B0, E1, A1, D2, G2 modelled as the same relative pluck (a fifth of the
+  string, pickup at 12 %, velocity), each at the same K-weighted loudness, calibrated on the loudest. Peak cutoff spread:
+  Funk 0.50 oct and Growl 0.58 oct with the low cut off; 0.17 oct at 60 Hz (0.16–0.38 at 80–150 Hz, 0.51–0.61 at
+  40 Hz; not monotonic). The bound (0.5 oct) is checked at the registry's default low cut (60 Hz, the lowest setting
+  that meets it for both), read from `ParamIds.h`. Off is pinned: under 0.6 oct (today 0.504 / 0.577), so it can't get
+  less even unnoticed. Mutation-checked: a detector that ignores its low cut fails at 60 Hz (0.50, 0.58 oct), a
+  square-law detector with the low cut off fails the off pin (0.92, 1.06 oct) while 60 Hz still passes, and the default
+  moved back to off fails the bound at the default.
+- *Split common-mode* (`Wiring`): identity capture, Split mode at 80, 150, 300 and 600 Hz, a fixed band-pass (250 Hz,
+  Resonance 4) and a 4-pole low-pass (400 Hz, Resonance 6): output with the filter on over off equals the block's own
+  response at ten tones from 45 Hz to 2.5 kHz, worst 0.000 dB (bound 0.2). Mutation-checked: the filter on the amp
+  band only misses by up to 16 dB below the split.
+- *Shipped VST3* (`Shipped`): the built `Umbriel Bass.vst3` restores a DI session with the filter on (band-pass,
+  Sweep 4, Cutoff 180 Hz, Resonance 6, Mix 80 %, Saturation 40 %) and plays it sample-identically to the in-process
+  processor (bound −80 dB). Mutation-checked: a hosted session with the filter off fails (difference +12 dB re the
+  output's level).
+- Auto level isn't built yet; its test (toggle × each Sound, ±1 dB) waits with it.
 
 In the plugin, `Tests/WiringTests.cpp` (category `Wiring`), at 48 kHz:
 
@@ -167,6 +199,15 @@ pending. Peter's gate: Funk and Growl must do the job on two basses (active and 
 
 ## Changelog
 
+- 2026-11-05 — Detector low cut default off → 60 Hz (Peter's ruling on the string-evenness result): registry default
+  and its snapshot, the Funk Filter and Growl Filter starter rigs set 60 Hz, and the string-evenness test checks the
+  0.5 oct bound at the registry default. Old sessions and rigs keep their saved value. A tone change for new
+  instances: low strings now open the filter as far as high ones (uncommitted).
+- 2026-11-05 — The deferred 16 §7 tests: no clicks vs a per-sample-exact reference, string evenness (bound at 60 Hz;
+  off, the shipped default, pinned as a known gap; the low cut's default is a question for Peter), Split common-mode, shipped VST3 with the filter on; a bench entry. The no-clicks test found the 16-sample control grid
+  short of −60 dB at Fast / Sweep 5 / k = 3.9, so the grid is now 4 samples (CPU 0.27 → 0.39 %). For Peter's ear: at
+  Fast attacks the cutoff now follows the envelope 0.25 ms sooner and without 3 kHz-rate ramp steps; expected
+  inaudible (uncommitted).
 - 2026-11-05 — N3 Env filter page: Sound keys draw each Sound's own shape from its defaults (Funk band-pass, Growl deep
   low-pass: the mockup's swap fixed), a live MORE summary, response and cutoff-over-time graphs (95e747c).
 - 2026-11-05 — The page's RESPONSE graph and Sound-key curves draw this filter's own small-signal ladder (feedback k

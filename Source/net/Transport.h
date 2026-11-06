@@ -144,9 +144,8 @@ public:
 
 // The production transport: juce::WebInputStream (WinINet/Schannel on Windows, NSURLSession on macOS), whose
 // thread-safe cancel() is wired to the cancel token so a stalled connect or read ends at once rather than at the
-// connect timeout. On Linux, HTTPS needs libcurl (JUCE_USE_CURL); the plugin builds with JUCE_USE_CURL=0 today, so
-// there only plain http works (the tests' loopback server) and every TONE3000 request fails with `connect` until N22
-// turns curl on (lazily loaded).
+// connect timeout. On Linux it's JUCE's libcurl backend (JUCE_USE_CURL=1, loaded lazily with dlopen): without libcurl
+// installed every request fails with `connect`.
 class JuceTransport : public Transport
 {
 public:

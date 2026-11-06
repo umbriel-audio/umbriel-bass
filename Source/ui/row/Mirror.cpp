@@ -50,7 +50,8 @@ MirrorKnob::MirrorKnob(UiModel& model, const juce::String& id, const juce::Strin
 }
 
 // ---- MirrorKey -----------------------------------------------------------------------------------------------------
-MirrorKey::MirrorKey(UiModel& model, const juce::String& id, const juce::String& text) : juce::TextButton(text), parameterId(id)
+MirrorKey::MirrorKey(UiModel& model, const juce::String& id, const juce::String& text, const juce::String& offText)
+    : juce::TextButton(offText.isNotEmpty() ? offText : text), parameterId(id)
 {
     setClickingTogglesState(false);
     setToggleable(true);
@@ -59,10 +60,12 @@ MirrorKey::MirrorKey(UiModel& model, const juce::String& id, const juce::String&
     {
         setTitle(parameter->getName(64));
         attachment = std::make_unique<juce::ParameterAttachment>(*parameter,
-                                                                 [this](float value)
+                                                                 [this, text, offText](float value)
                                                                  {
                                                                      on = value > 0.5f;
                                                                      setToggleState(on, juce::dontSendNotification);
+                                                                     if (offText.isNotEmpty())
+                                                                         setButtonText(on ? text : offText);
                                                                  });
         attachment->sendInitialUpdate();
     }

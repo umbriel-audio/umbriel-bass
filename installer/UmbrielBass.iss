@@ -6,7 +6,7 @@
 ; Unsigned until code signing is set up (RELEASING.md). Installs per machine (administrator): the VST3 and the CLAP
 ; into Common Files, the standalone app into Program Files. Uninstalling removes only what this installer put there;
 ; user data in %APPDATA%\Umbriel Audio\Umbriel Bass (rigs, bass profiles, UI settings, autosaves, the model store) is
-; never touched, by install, upgrade or uninstall.
+; never touched, by install, upgrade or uninstall. On a processor without AVX2 setup explains and stops ([Code]).
 
 #ifndef AppVersion
   #error Pass /DAppVersion=<version> (tools/package.ps1 does)
@@ -93,3 +93,48 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{app}\Umbriel Bass.exe"; Component
 Filename: "{app}\Umbriel Bass.exe"; Description: "Start {#AppName}"; Components: standalone; Flags: nowait postinstall skipifsilent unchecked runasoriginaluser
 
 ; No [UninstallDelete] section on purpose: the uninstaller removes only the files above, never user data.
+
+[Code]
+{ AVX2 check (docs/features/formats-and-platform.md). Umbriel Bass is built for AVX2 (CMakeLists.txt: /arch:AVX2), so
+  on a processor without it neither the plugin nor the app can run: setup says so and stops before installing
+  anything. Windows reports AVX2 through IsProcessorFeaturePresent(40), but builds that predate that feature number
+  report FALSE for it on any processor. So a FALSE counts only when the same Windows reports one of its neighbours
+  (SSSE3, SSE4.1, SSE4.2, AVX: every processor with AVX2 has them all); when it reports none of them, setup can't
+  tell, warns and asks (a silent install goes ahead). }
+const
+  PF_SSSE3_INSTRUCTIONS_AVAILABLE = 36;
+  PF_SSE4_1_INSTRUCTIONS_AVAILABLE = 37;
+  PF_SSE4_2_INSTRUCTIONS_AVAILABLE = 38;
+  PF_AVX_INSTRUCTIONS_AVAILABLE = 39;
+  PF_AVX2_INSTRUCTIONS_AVAILABLE = 40;
+
+function IsProcessorFeaturePresent(ProcessorFeature: Cardinal): Integer;
+  external 'IsProcessorFeaturePresent@kernel32.dll stdcall';
+
+function HasFeature(ProcessorFeature: Cardinal): Boolean;
+begin
+  Result := IsProcessorFeaturePresent(ProcessorFeature) <> 0;
+end;
+
+function InitializeSetup(): Boolean;
+var
+  WindowsReportsNewerFeatures: Boolean;
+begin
+  Result := True;
+  if HasFeature(PF_AVX2_INSTRUCTIONS_AVAILABLE) then
+    Exit;
+  WindowsReportsNewerFeatures := HasFeature(PF_SSSE3_INSTRUCTIONS_AVAILABLE) or HasFeature(PF_SSE4_1_INSTRUCTIONS_AVAILABLE)
+    or HasFeature(PF_SSE4_2_INSTRUCTIONS_AVAILABLE) or HasFeature(PF_AVX_INSTRUCTIONS_AVAILABLE);
+  if WindowsReportsNewerFeatures then
+  begin
+    SuppressibleMsgBox('{#AppName} needs a processor with AVX2 (Intel Haswell or AMD Excavator, 2013-2015, and newer). '
+      + 'This computer''s processor doesn''t have AVX2, so the plugin and the standalone app can''t run on it.'
+      + #13#10#13#10 + 'Setup will now close without installing anything.', mbCriticalError, MB_OK, IDOK);
+    Result := False;
+  end
+  else
+    Result := SuppressibleMsgBox('Setup can''t tell whether this computer''s processor has AVX2: this version of '
+      + 'Windows doesn''t report it. {#AppName} needs AVX2 (Intel Haswell or AMD Excavator, 2013-2015, and newer); '
+      + 'without it the plugin and the standalone app won''t load.' + #13#10#13#10 + 'Install anyway?',
+      mbConfirmation, MB_YESNO, IDYES) = IDYES;
+end;

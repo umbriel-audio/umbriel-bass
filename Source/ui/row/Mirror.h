@@ -20,11 +20,14 @@ public:
     static constexpr float dragPixels = 160.0f; // a full turn
 };
 
-// A key (or a lamp) for an on/off parameter: each click flips it as one complete gesture.
+// A key (or a lamp) for an on/off parameter: each click flips it as one complete gesture. A key named by its verb
+// ("IR", "Mute") keeps its text and its lamp shows the state; given an offText, the text follows the state ("On" /
+// "Off"), so an off key never reads "On".
 class MirrorKey : public juce::TextButton
 {
 public:
-    MirrorKey(UiModel& model, const juce::String& parameterId, const juce::String& text);
+    MirrorKey(UiModel& model, const juce::String& parameterId, const juce::String& text,
+              const juce::String& offText = {});
     ~MirrorKey() override;
     bool isBound() const noexcept { return attachment != nullptr; }
     const juce::String& getParameterId() const noexcept { return parameterId; }

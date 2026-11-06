@@ -246,7 +246,9 @@ inline constexpr std::array<Spec, 85> registry { {
     { envSensitivity, 6, "Env Sensitivity", Kind::floating, -24.0f, 12.0f, 0.1f, 0.0f, "dB", "" },
     { envCurve, 6, "Env Curve", Kind::choice, 0.0f, 1.0f, 1.0f, 0.0f, "", "Classic|Even" },
     { envDetector, 6, "Env Detector", Kind::choice, 0.0f, 1.0f, 1.0f, 0.0f, "", "Your playing|After comp" },
-    { envDetectorHpf, 6, "Env Detector Low Cut", Kind::floating, 19.0f, 400.0f, 1.0f, 19.0f, "Hz", "", 0.4f },
+    // Default 60 Hz (was Off, 2026-11-05): the lowest low cut that keeps a pluck on B0..G2 within 16 §7's 0.5 oct
+    // sweep spread (Off: Funk 0.50, Growl 0.58). Sessions store every value, so old ones keep theirs.
+    { envDetectorHpf, 6, "Env Detector Low Cut", Kind::floating, 19.0f, 400.0f, 1.0f, 60.0f, "Hz", "", 0.4f },
     { envSaturation, 6, "Env Saturation", Kind::floating, 0.0f, 100.0f, 1.0f, 10.0f, "%", "" },
     { envBassKeep, 6, "Env Bass Keep", Kind::floating, 0.0f, 100.0f, 1.0f, 100.0f, "%", "" },
     { envOutput, 6, "Env Output", Kind::floating, -12.0f, 12.0f, 0.1f, 0.0f, "dB", "" },

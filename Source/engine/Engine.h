@@ -74,6 +74,8 @@ namespace engine
 //   - Phone preview (runtime toggle, never saved): the small-speaker simulation on the output after the output gain,
 //     crossfaded over 20 ms. It always runs on a copy for the "audible on phone" estimate (published ~10 Hz).
 //   - Sonar tap: the pre-comp signal pushed into a lock-free FIFO (readSonar(), one consumer).
+// F2: a second analysis tap, the Bass EQ's output, for the EQ page's spectrum (readEqSpectrum(), one consumer). Fizz
+// Auto follows the cab as heard: its amount is 1 - the cab model's weight in each sample (ModelSlot::getWetWeights()).
 // True DI crossfades (20 ms) to the signal right after the DC block, bypassing Comp, split, capture, cab, gate and
 // EQ; the limiter, NaN guard, output gain and mute stay. It wins over Safe DI. Its dry path is delayed by the
 // delay of the slots' installed instances (what the reported latency counts: a bypassed cab or a quarantined model
@@ -288,6 +290,11 @@ public:
     // The sonar tap: one consumer thread. Samples at engineRate, mono, in order; returns how many were copied.
     int readSonar(float* dest, int maxSamples) noexcept { return sonar.read(dest, maxSamples); }
     std::uint64_t getSonarDroppedCount() const noexcept { return sonar.getDroppedCount(); }
+    // F2: the EQ spectrum tap, the Bass EQ's output (after the sum, cab and gate; before Translate, the limiter, the
+    // output gain and the mutes): what the EQ page's curve shapes, so the spectrum drawn under it is the curve's result.
+    // One consumer thread; samples at engineRate, mono, in order; overflow is dropped and counted.
+    int readEqSpectrum(float* dest, int maxSamples) noexcept { return eqSpectrum.read(dest, maxSamples); }
+    std::uint64_t getEqSpectrumDroppedCount() const noexcept { return eqSpectrum.getDroppedCount(); }
     // Envelope filter meters (any thread): the cutoff (Hz) and the detector level (follower units).
     double getEnvelopeCutoffHz() const noexcept { return envFilter.getCutoffHz(); }
     double getEnvelopeLevel() const noexcept { return envFilter.getEnvelope(); }
@@ -438,6 +445,8 @@ private:
     umbriel::dsp::translate::PhonePreview phonePreview;
     XrayFilter xray;
     SonarFifo sonar;
+    SonarFifo eqSpectrum;           // F2: the EQ output tap (same FIFO type: >= 250 ms at the engine rate)
+    std::vector<float> cabWeights;  // F2: the cab's heard weight in this block (Fizz Auto)
     Parameters::EnvParameters envSettings;
     Parameters::TranslateParameters translateSettings;
     std::vector<float> envDetector, envScratch, translateTap, translateOut, phoneScratch;

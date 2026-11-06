@@ -11,7 +11,9 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <array>
 #include <cmath>
+#include <cstdint>
 #include <optional>
 
 #include "PluginEditor.h"
@@ -100,6 +102,47 @@ juce::MemoryBlock stateOf(UmbrielProcessor& processor)
     return block;
 }
 
+// Editor shots only (writeEditorShots): a deterministic bass-like riff at 48 kHz, so the displays have something to
+// show. Plucked notes: ten harmonics, the higher ones dying faster, a 3 ms attack and a short pick click, peaks near
+// -8 dBFS. One loop is 3 s (the history graphs' span) and ends on A1 played twice, so the tuner reads A at a shot.
+class BassRiff
+{
+public:
+    static constexpr double sampleRate = 48000.0;
+    static constexpr int loopSamples = 144000; // 3 s
+
+    void fill(float* out, int n)
+    {
+        for (int i = 0; i < n; ++i)
+            out[i] = next();
+    }
+
+private:
+    float next()
+    {
+        static constexpr std::array<double, 9> hz { 41.20, 41.20, 49.00, 55.00, 55.00, 65.41, 73.42, 55.00, 55.00 };
+        static constexpr std::array<int, 9> lengths { 14400, 14400, 14400, 14400, 14400, 14400, 14400, 28800, 14400 };
+        if (inNote >= lengths[note])
+        {
+            note = (note + 1) % hz.size();
+            inNote = 0;
+        }
+        const double t = inNote++ / sampleRate;
+        const double attack = juce::jmin(1.0, t / 0.003);
+        double s = 0.0;
+        for (int h = 1; h <= 10; ++h)
+            s += std::pow((double) h, -1.1) * std::exp(-t * (1.2 + 0.9 * h))
+                 * std::sin(2.0 * juce::MathConstants<double>::pi * h * hz[note] * t);
+        noise = noise * 1664525u + 1013904223u;
+        const double click = t < 0.008 ? 0.15 * (1.0 - t / 0.008) * ((double) (noise >> 8) / 8388608.0 - 1.0) : 0.0;
+        return (float) (0.2 * attack * s + click * 0.3);
+    }
+
+    size_t note = 0;
+    int inNote = 0;
+    std::uint32_t noise = 12345u;
+};
+
 class ChainRowTests : public juce::UnitTest
 {
 public:
@@ -113,9 +156,11 @@ public:
         keyboardAndNames();
         mirrors();
         noOneDotXAffordances();
+        toggleKeysReadTheirState();
         bindingIncludesHiddenPages();
         warningForMissingCapture();
         footerReadouts();
+        pageWellFits();
         tunerNoteFits();
         stationMemoryDiesWithTheProcessor();
         timersStopWhenHidden();
@@ -428,6 +473,78 @@ private:
         expectGreaterThan(buttons, 20, "precondition: the walk found the keys");
     }
 
+    // Review finding: every toggle's key used to read "On" whatever its state (only the lamp showed it), so Mute, Gate,
+    // Safe DI, True DI, the tuner's Mute and the page heads read ON while off.
+    void toggleKeysReadTheirState()
+    {
+        beginTest("A toggle that is off never reads \"On\": every on/off key's text follows its state, the lamp too, and "
+                  "screen readers get the parameter's name and On / Off");
+        UmbrielProcessor processor;
+        WindowedEditor host(processor); // on the desktop: accessibility handlers need a window
+        if (host.editor == nullptr)
+            return expect(false, "precondition: the editor opens");
+        auto& panel = host.editor->getMainPanel();
+
+        std::vector<BoundControl*> toggles;
+        for (auto* control : panel.getControls())
+            if (control->isBound() && control->getShape() == BoundControl::Shape::toggle)
+                toggles.push_back(control);
+        juce::StringArray ids;
+        for (auto* control : toggles)
+            ids.add(control->getParameterId());
+        for (const char* id : { pid::outputMute, pid::gateOn, pid::safeDi, pid::trueDi, pid::tunerMute, pid::compOn,
+                                pid::envOn, pid::eqOn })
+            expect(ids.contains(id), juce::String("precondition: a bound toggle for ") + id);
+
+        auto setAll = [&](bool on)
+        {
+            for (auto* control : toggles) // the EQ head's eqOn among them, which the chain row's EQ key mirrors
+                control->getParameter()->setValueNotifyingHost(on ? 1.0f : 0.0f);
+        };
+        for (const bool on : { false, true, false })
+        {
+            setAll(on);
+            const juce::String state = on ? "on" : "off";
+            for (auto* control : toggles)
+            {
+                auto& key = control->getToggle();
+                const auto where = " (" + control->getParameterId() + ", " + state + ")";
+                expect(key.getToggleState() == on, "precondition: the toggle follows the parameter" + where);
+                expectEquals(key.getButtonText(), juce::String(on ? "On" : "Off"), "the key's text" + where);
+                auto* handler = key.getAccessibilityHandler();
+                expect(handler != nullptr, "precondition: accessibility" + where);
+                if (handler == nullptr)
+                    continue;
+                expectEquals(handler->getTitle(), control->getParameter()->getName(64), "the screen reader's name" + where);
+                expect(handler->getCurrentState().isChecked() == on, "the screen reader's checked state" + where);
+                if (auto* value = handler->getValueInterface())
+                    expectEquals(value->getCurrentValueAsString(), juce::String(on ? "On" : "Off"),
+                                 "the screen reader's value" + where);
+            }
+
+            // The chain row's EQ key reads its state too; "IR" and "Mute" are named by their verb (the lamp shows it).
+            auto& eqKey = panel.getChainRow().getEqOn();
+            expect(eqKey.isOn() == on && eqKey.getToggleState() == on, "precondition: the EQ mirror follows (" + state + ")");
+            expectEquals(eqKey.getButtonText(), juce::String(on ? "On" : "Off"), "the chain row's EQ key (" + state + ")");
+
+            // Everything else: no key that is off anywhere in the editor (row, pages, heads, tuner) reads "On".
+            if (!on)
+            {
+                int offKeys = 0;
+                visitTree(panel, [&](juce::Component& c)
+                          {
+                              if (auto* button = dynamic_cast<juce::Button*>(&c); button != nullptr && !button->getToggleState())
+                              {
+                                  offKeys += button->isToggleable() ? 1 : 0;
+                                  expect(!button->getButtonText().trim().equalsIgnoreCase("on"),
+                                         "an off key reads \"On\": " + button->getTitle());
+                              }
+                          });
+                expectGreaterThan(offKeys, (int) toggles.size(), "precondition: the walk found the off keys");
+            }
+        }
+    }
+
     void bindingIncludesHiddenPages()
     {
         beginTest("Every BoundControl in the editor is one the panel reports, once per ID, hidden pages included; the "
@@ -571,6 +688,59 @@ private:
         processor.releaseResources();
     }
 
+    // F3: the page area is N3's page well (N3-final: x 16..1424, y 478..868 of the 1440 x 900 editor), the size every
+    // page is laid out for, and nothing on any page (MORE open or closed) reaches outside it.
+    void pageWellFits()
+    {
+        beginTest("The page area is N3's 1408 x 390 well at (16, 478); every page's contents fit inside it, MORE open or "
+                  "closed");
+        UmbrielProcessor processor;
+        WindowedEditor host(processor);
+        auto* editor = host.editor.get();
+        expect(editor != nullptr);
+        if (editor == nullptr)
+            return;
+        editor->setSizeConstrained(UmbrielEditor::baseWidth, UmbrielEditor::baseHeight);
+        expectEquals(editor->getWidth(), 1440, "precondition: the base size");
+        auto& pages = editor->getMainPanel().getPageHost();
+        const auto well = editor->getLocalArea(&pages, pages.getLocalBounds());
+        expect(well == juce::Rectangle<int>(16, 478, 1408, 390), "the page well: " + well.toString());
+        expectEquals(pages.getWidth(), (int) umbriel::ui::StationPage::baseWidth, "the pages' layout width");
+        expectEquals(pages.getHeight(), (int) umbriel::ui::StationPage::baseHeight, "the pages' layout height");
+
+        int checked = 0;
+        for (auto station : umbriel::ui::allStations)
+        {
+            editor->getMainPanel().selectStation(station);
+            auto* page = dynamic_cast<umbriel::ui::StationPage*>(&pages.getVisiblePage());
+            if (page == nullptr)
+                return expect(false, "precondition: a station page");
+            expect(page->getBounds() == pages.getLocalBounds(), "the page fills the well");
+            for (const bool more : { false, true })
+            {
+                if (more && page->getMoreButton() == nullptr)
+                    continue;
+                page->setMoreOpen(more);
+                const auto where = " (" + umbriel::ui::stationName(station) + (more ? ", MORE open)" : ")");
+                visitTree(*page, [&](juce::Component& c)
+                          {
+                              if (&c == page || c.getBounds().isEmpty())
+                                  return;
+                              for (auto* p = &c; p != page; p = p->getParentComponent())
+                                  if (!p->isVisible())
+                                      return;
+                              const auto area = page->getLocalArea(&c, c.getLocalBounds());
+                              expect(page->getLocalBounds().contains(area),
+                                     c.getTitle() + " " + area.toString() + " is outside the page" + where);
+                              ++checked;
+                          });
+            }
+            page->setMoreOpen(false);
+        }
+        expectGreaterThan(checked, 200, "precondition: the pages' components were checked");
+        editor->getMainPanel().selectStation(Station::input);
+    }
+
     void tunerNoteFits()
     {
         beginTest("The tuner's big note fits every note name (sharps too) and its octave follows the note");
@@ -647,8 +817,16 @@ private:
         expect(editor->isRefreshTimerRunning(), "shown again: it ticks");
     }
 
-    // Not a check: with UMBRIEL_WRITE_EDITOR_SHOTS=<dir> set, renders the real editor at 100 % (1440 x 900, dark, an A2
-    // capture at 48 kHz) with each station's page selected, as <dir>/editor-<station>.png, for looking at the layout.
+    // Not a check: with UMBRIEL_WRITE_EDITOR_SHOTS=<dir> set, renders the real editor at 100 % (1440 x 900, an A2
+    // capture at 48 kHz) while a bass-like riff (BassRiff) plays through the real processor, so the sonar, tuner,
+    // meters and history graphs show a signal. There is no message loop here, so the test drives what the timers would:
+    // the processor's tuner analysis, the editor's tick, the shown page's tick and the sonar's frames, about 30 times a
+    // second of audio. Comp, the Env filter, EQ and Translate are switched on so their pages have something to draw.
+    // Writes, in <dir>:
+    //   editor-<station>.png   the whole editor (dark) with each station's page selected, for looking at the layout;
+    //   editor.png             the whole editor on the Amp + Cab page; editor-light.png the same in the light theme;
+    //   page-<station>.png     each page alone; header.png, window.png, chain-row.png those parts alone.
+    // docs/images/ holds the user guide's copies (docs/images/README.md says how to refresh them).
     void writeEditorShots()
     {
         const auto dir = juce::SystemStats::getEnvironmentVariable("UMBRIEL_WRITE_EDITOR_SHOTS", {});
@@ -657,11 +835,33 @@ private:
         beginTest("Editor shots (UMBRIEL_WRITE_EDITOR_SHOTS)");
         const juce::File out(dir);
         expect(out.createDirectory().wasOk(), "the shots directory: " + dir);
+        constexpr int blockSize = 128, samplesPerTick = 1600; // 30 UI ticks a second at 48 kHz
         UmbrielProcessor processor;
-        processor.setRateAndBufferSizeDetails(48000.0, 128);
-        processor.prepareToPlay(48000.0, 128);
+        processor.setRateAndBufferSizeDetails(BassRiff::sampleRate, blockSize);
+        processor.prepareToPlay(BassRiff::sampleRate, blockSize);
         expect(processor.loadFile(Slot::model, juce::File(UMBRIEL_EXAMPLE_MODELS).getChildFile("A2.nam")).isEmpty(),
                "precondition: a capture loads");
+        const auto set = [this, &processor](const char* id, float physical)
+        {
+            auto* p = processor.parameters.getParameter(id);
+            expect(p != nullptr, juce::String("precondition: the parameter ") + id);
+            if (p != nullptr)
+                p->setValueNotifyingHost(p->convertTo0to1(physical));
+        };
+        set(pid::compOn, 1.0f);
+        set(pid::compAmount, 6.0f);
+        set(pid::envOn, 1.0f);
+        set(pid::eqOn, 1.0f);
+        set(pid::eqBass, 3.0f);
+        set(pid::eqLowMid, -2.5f);
+        set(pid::eqHighMid, 2.0f);
+        set(pid::translateAmount, 30.0f);
+        processor.updateAutoAlign(true);
+        processor.waitForAutoAlign(60000);
+        processor.updateLevelLock(true);
+        processor.waitForLevelLock();
+        processor.syncAlignSeeds();
+
         UmbrielEditor::forgetInstanceSizesForTesting();
         WindowedEditor host(processor);
         auto* editor = host.editor.get();
@@ -670,19 +870,70 @@ private:
         if (editor == nullptr)
             return;
         editor->setThemeVariant(umbriel::ui::ThemeVariant::dark);
-        for (auto s : umbriel::ui::allStations)
+        auto& panel = editor->getMainPanel();
+
+        BassRiff riff;
+        const int channels = juce::jmax(1, processor.getTotalNumInputChannels(), processor.getTotalNumOutputChannels());
+        juce::AudioBuffer<float> buffer(channels, blockSize);
+        juce::MidiBuffer midi;
+        double nowMs = 0.0;
+        int sinceTick = 0;
+        const auto play = [&](int samples)
         {
-            editor->getMainPanel().selectStation(s);
-            editor->refreshNow();
-            const auto image = editor->createComponentSnapshot(editor->getLocalBounds(), true, 1.0f);
-            auto name = umbriel::ui::stationName(s).toLowerCase().removeCharacters(" +").replaceCharacter(' ', '-');
-            const auto file = out.getChildFile("editor-" + name + ".png");
+            auto* page = dynamic_cast<umbriel::ui::StationPage*>(&panel.getPageHost().getVisiblePage());
+            auto* eqPage = dynamic_cast<umbriel::ui::EqPage*>(page); // its spectrum runs on its own frame timer
+            for (int done = 0; done < samples; done += blockSize)
+            {
+                buffer.clear();
+                riff.fill(buffer.getWritePointer(0), blockSize);
+                for (int ch = 1; ch < processor.getTotalNumInputChannels(); ++ch)
+                    buffer.copyFrom(ch, 0, buffer, 0, 0, blockSize);
+                processor.processBlock(buffer, midi);
+                if ((sinceTick += blockSize) < samplesPerTick)
+                    continue;
+                sinceTick -= samplesPerTick;
+                processor.analyseTuner();
+                editor->refreshNow();
+                if (page != nullptr)
+                    page->tick();
+                nowMs += 34.0; // just over the sonar's 30 fps frame interval: every tick draws a row
+                panel.getHero().getSonar().advance(nowMs);
+                if (eqPage != nullptr)
+                    eqPage->getCurve().advanceSpectrum(nowMs);
+            }
+        };
+        const auto write = [&](juce::Component& part, const juce::String& fileName)
+        {
+            const auto area = editor->getLocalArea(&part, part.getLocalBounds());
+            const auto image = editor->createComponentSnapshot(area, true, 1.0f);
+            const auto file = out.getChildFile(fileName);
             file.deleteFile();
             juce::FileOutputStream stream(file);
             juce::PNGImageFormat png;
             expect(stream.openedOk() && png.writeImageToStream(image, stream), "wrote " + file.getFullPathName());
             logMessage("  " + file.getFullPathName());
+        };
+
+        play(2 * BassRiff::loopSamples); // fills the sonar's history
+        for (auto s : umbriel::ui::allStations)
+        {
+            panel.selectStation(s);
+            play(BassRiff::loopSamples);
+            auto name = umbriel::ui::stationName(s).toLowerCase().removeCharacters(" +").replaceCharacter(' ', '-');
+            write(*editor, "editor-" + name + ".png");
+            write(panel.getPageHost(), "page-" + name + ".png");
+            if (s == Station::ampCab)
+            {
+                write(*editor, "editor.png");
+                write(editor->getHeader(), "header.png");
+                write(panel.getHero(), "window.png");
+                write(panel.getChainRow(), "chain-row.png");
+            }
         }
+        panel.selectStation(Station::ampCab);
+        editor->setThemeVariant(umbriel::ui::ThemeVariant::light);
+        play(BassRiff::loopSamples);
+        write(*editor, "editor-light.png");
         processor.releaseResources();
     }
 };

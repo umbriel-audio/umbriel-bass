@@ -2,18 +2,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Measures model CPU as a percentage of one core: the time NamModel::process takes for a stretch of
-// audio, divided by that audio's duration. Not a gate (timings are machine-dependent), just a number to
-// compare builds with. Run: UmbrielBassBench [blockSize] [seconds]   (defaults: 64, 10)
+// audio, divided by that audio's duration. Also the envelope filter block (each Sound), the same way. Not a gate
+// (timings are machine-dependent), just a number to compare builds with.
+// Run: UmbrielBassBench [blockSize] [seconds]   (defaults: 64, 10)
 
 #include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include <juce_core/juce_core.h>
 
 #include "NamModel.h"
+#include "dsp/EnvelopeFilter.h"
 
 namespace
 {
@@ -72,6 +75,35 @@ double measureCpuPercent(const juce::File& file, bool lite, int blockSize, doubl
         best = std::min(best, processSeconds(*model, input, output, blockSize));
     return 100.0 * best / seconds;
 }
+
+// The envelope filter on the bass signal (detector = the same signal), one Sound as shipped, best of several runs.
+double measureEnvelopeFilterCpuPercent(umbriel::dsp::envf::Sound sound, int blockSize, double seconds)
+{
+    namespace envf = umbriel::dsp::envf;
+    envf::EnvelopeFilter filter;
+    filter.setSettings(envf::soundDefaults(sound));
+    filter.prepare(sampleRate, blockSize);
+    const auto input = bassSignal(sampleRate, seconds);
+    std::vector<float> io(input.size());
+    const auto run = [&]
+    {
+        std::copy(input.begin(), input.end(), io.begin());
+        const auto start = juce::Time::getHighResolutionTicks();
+        for (size_t position = 0; position < io.size(); position += (size_t) blockSize)
+        {
+            const int n = (int) std::min<size_t>((size_t) blockSize, io.size() - position);
+            filter.process(io.data() + position, input.data() + position, n);
+        }
+        return juce::Time::highResolutionTicksToSeconds(juce::Time::getHighResolutionTicks() - start);
+    };
+    run(); // warm-up
+    double best = 1.0e9;
+    for (int i = 0; i < repeats; ++i)
+        best = std::min(best, run());
+    if (!std::isfinite(io.back()))
+        throw std::runtime_error("the envelope filter produced a non-finite sample");
+    return 100.0 * best / seconds;
+}
 } // namespace
 
 int main(int argc, char* argv[])
@@ -87,6 +119,12 @@ int main(int argc, char* argv[])
         for (const bool lite : { false, true })
             std::cout << (lite ? "A2-Lite: " : "A2-Full: ")
                       << juce::String(measureCpuPercent(a2, lite, blockSize, seconds), 2) << "% of one core" << std::endl;
+        namespace envf = umbriel::dsp::envf;
+        for (const auto [sound, name] : { std::pair { envf::Sound::funk, "Funk" }, std::pair { envf::Sound::growl, "Growl" },
+                                          std::pair { envf::Sound::tuba, "Tuba" }, std::pair { envf::Sound::subtle, "Subtle" } })
+            std::cout << "Envelope filter (" << name << "): "
+                      << juce::String(measureEnvelopeFilterCpuPercent(sound, blockSize, seconds), 3) << "% of one core"
+                      << std::endl;
     }
     catch (const std::exception& e)
     {

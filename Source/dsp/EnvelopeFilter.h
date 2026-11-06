@@ -22,9 +22,11 @@
 //
 // Sweep is relative to the calibrated loudest note (LN): m = E / E_LN, fc = Cutoff * 2^(dir * Sweep * soft(m)), so
 // LN opens the filter exactly Sweep octaves on any bass. Mapping, knob smoothing and coefficients update on a
-// 16-sample control grid counted from reset(); g, k and the gains are exact at each grid point and ramp linearly
+// 4-sample control grid counted from reset(); g, k and the gains are exact at each grid point and ramp linearly
 // between, so the output is bit-identical however the host chunks its blocks (control lags one grid step, audio
-// isn't delayed). Setters only change targets that the next control tick picks up.
+// isn't delayed). Setters only change targets that the next control tick picks up. The grid is 4 samples, not 16,
+// because at Fast, Sweep 5 and k = 3.9 the linear ramps across a 16-sample step left a -52 dB residual against a
+// per-sample-exact control (16 §7 "No clicks" asks for -60 dB); 4 samples gives -78 dB for about 20 ns/sample more.
 //
 // No self-oscillation: k stays below the linear oscillation point (k = 4) and is further capped so the ring of the
 // resonance decays with a time constant of at most maxRingSeconds at the current cutoff (at a 30 Hz cutoff an
@@ -329,7 +331,7 @@ private:
 class EnvelopeFilter
 {
 public:
-    static constexpr int controlInterval = 16;
+    static constexpr int controlInterval = 4; // a power of two (the grid counter wraps with a mask)
     static constexpr double minCutoffHz = 30.0, maxCutoffHz = 12000.0;
     static constexpr double maxSweepOct = 5.0;
     static constexpr double maxFeedback = 3.95;      // k at Resonance 8 (k = 4 would self-oscillate)

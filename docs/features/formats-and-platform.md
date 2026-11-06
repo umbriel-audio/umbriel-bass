@@ -29,7 +29,7 @@ A2 capture run at a few percent of one CPU core. It's free and open source.
 ## How it works
 
 - Download the Windows build from GitHub Releases: the installer or the zip (see below).
-- On a CPU without AVX2 the plugin won't load.
+- On a CPU without AVX2 the plugin won't load, and the installer says so and stops (see below).
 - Standalone: pick ASIO in the audio settings.
 - macOS and Linux builds are not available yet (Linux runs in CI for testing only).
 
@@ -46,6 +46,11 @@ A2 capture run at a few percent of one CPU core. It's free and open source.
   Start menu shortcut.
 - **Not signed yet:** until code signing is set up, Windows SmartScreen shows "Windows protected your PC" the first
   time. Choose "More info", then "Run anyway".
+- **AVX2 check:** on a processor without AVX2 the installer says that Umbriel Bass needs an AVX2 processor (Intel
+  Haswell or AMD Excavator, 2013-2015, and newer) and closes without installing anything, instead of installing a
+  plugin that would never load. Windows reports AVX2 only from the builds that know that feature; on an older build
+  that reports none of its neighbours (SSSE3, SSE4, AVX) either, setup can't tell, so it warns and asks before
+  installing (a silent install goes ahead).
 - **Upgrades** install over the old version in place (same folders, same component choices).
 - **Uninstall** (Settings > Apps > Installed apps) removes only the files the installer put there. Your rigs, bass
   profiles, settings, autosaves and stored captures in `%APPDATA%\Umbriel Audio\Umbriel Bass` are never deleted, by an
@@ -74,6 +79,9 @@ A2 capture run at a few percent of one CPU core. It's free and open source.
   manifest lists exactly the zip's files with the same SHA-256; `SHA256SUMS.txt` matches. Mutation-checked: a zip
   with a file removed and a stray `.lib` added fails four ways. The installer itself was compiled, not run, on the
   development machine; installing, upgrading and uninstalling are part of the per-release clean-machine smoke test.
+  The AVX2 check ([Code] `InitializeSetup` in `installer/UmbrielBass.iss`) compiles cleanly with Inno Setup 6 and
+  `tools/package.ps1 -Verify` passes; it has not been run on a CPU without AVX2 (add it to the clean-machine smoke
+  test if such a machine is at hand).
 - "Version 0.1.0: session restores the recorded parameters and level"; "Version 0.1.0: rig parses, applies and plays
   at the recorded level"; "Every release has a fixture folder, the current version included" (mutation-checked: a
   session reader that drops one parameter, a renamed recorded ID and a shifted recorded level each fail).
@@ -92,3 +100,4 @@ n/a
 - 2026-10-23 — CLAP format (`4e5e01e`).
 - 2026-11-05 — Windows installer (unsigned) and zip with SHA-256 sums, draft GitHub releases from version tags,
   versioned session/rig fixtures, CHANGELOG and RELEASING (6e28c1c).
+- 2026-11-05 — installer AVX2 check: stops with a clear message on a processor without AVX2 (uncommitted).

@@ -96,6 +96,8 @@ public:
     Station getStation() const noexcept { return station; }
     std::vector<BoundControl*> getControls() const;
     BoundControl* findControl(const juce::String& id) const;
+    BoundControl* getHeadControl() const noexcept { return head; } // the head ON latch; null on a page without one
+    static constexpr int headHeight = 56;
 
     // MORE: null on a page without one.
     juce::TextButton* getMoreButton() noexcept { return moreIds.isEmpty() ? nullptr : &moreButton; }

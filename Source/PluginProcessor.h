@@ -327,6 +327,11 @@ public:
     int readSonar(float* dest, int maxSamples);
     static constexpr double sonarSampleRate = engine::Engine::engineRate;
     std::uint64_t getSonarDroppedCount() const { return engine.getSonarDroppedCount(); }
+    // ---- F2: the EQ spectrum tap (message thread, single consumer): the Bass EQ's output, mono, at the engine rate ----
+    int readEqSpectrum(float* dest, int maxSamples) { return engine.readEqSpectrum(dest, maxSamples); }
+    static constexpr double eqSpectrumSampleRate = engine::Engine::engineRate;
+    std::uint64_t getEqSpectrumDroppedCount() const { return engine.getEqSpectrumDroppedCount(); }
+    // ---- end F2 ----
     // Phone preview (15 §4.9): a small-speaker simulation of the output, after everything. A plugin can't tell
     // monitoring from a render, so it is an explicit runtime toggle: never saved, Off in a new instance and after a
     // restore, and while on it affects whatever the host records. getPhoneAudibility(): 0..1, the "audible on phone"

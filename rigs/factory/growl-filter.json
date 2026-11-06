@@ -20,6 +20,7 @@
     "envResonance": 7.0,
     "envMix": 100.0,
     "envSaturation": 60.0,
+    "envDetectorHpf": 60.0,
     "limiterOn": true
   },
   "slots": {

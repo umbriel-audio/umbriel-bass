@@ -7,7 +7,7 @@ namespace umbriel::ui
 {
 namespace
 {
-constexpr int sideMargin = 32, headHeight = 56, gap = 10, sectionTitleHeight = 18, moreRowHeight = 44;
+constexpr int sideMargin = 32, gap = 10, sectionTitleHeight = 18, moreRowHeight = 44;
 juce::String dot() { return juce::String(juce::CharPointer_UTF8(" \xc2\xb7 ")); }
 
 juce::Font titleFont() { return juce::Font(juce::FontOptions(22.0f, juce::Font::bold)); }
@@ -258,7 +258,7 @@ juce::Label& StationPage::note(const juce::String& text, int fontSize)
 
 void StationPage::setHead(const char* onId)
 {
-    head = &bind(onId, "On");
+    head = &bind(onId, {}); // N3 shows just the latch: no caption above it (its title still names the parameter)
 }
 
 void StationPage::addSection(const juce::String& title, std::vector<Item> items, Token titleToken)
@@ -453,7 +453,11 @@ void StationPage::resized()
     if (head != nullptr)
     {
         const int titleWidth = (int) juce::GlyphArrangement::getStringWidth(titleFont(), stationName(station).toUpperCase()) + 16;
-        head->setBounds(headArea.withTrimmedLeft(titleWidth).removeFromLeft(64).reduced(0, 4));
+        // A BoundControl keeps 18 px above its latch for a caption (empty here) and centres the latch below that, at
+        // 8 + height / 2: placed so the latch sits on the title's centre line.
+        constexpr int headControlHeight = 40;
+        head->setBounds(headArea.getX() + titleWidth, headArea.getCentreY() - 8 - headControlHeight / 2, 64,
+                        headControlHeight);
     }
     area.removeFromTop(8);
     auto left = area.removeFromLeft(juce::jmin(leftWidth, area.getWidth()));

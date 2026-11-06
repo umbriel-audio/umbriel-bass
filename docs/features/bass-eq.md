@@ -3,7 +3,7 @@ id: bass-eq
 name: Bass EQ
 status: shipped
 since: 2026-10-23
-last-verified: 2026-10-23
+last-verified: 2026-11-05
 ---
 
 # Bass EQ
@@ -27,7 +27,13 @@ changes nothing until you turn a knob.
 - **Low-mid** ±15 dB, 150 Hz-1 kHz (default 400 Hz), Q 0.5-4 (default 0.7).
 - **High-mid** ±15 dB, 500 Hz-4 kHz (default 1.5 kHz), Q 0.5-4 (default 0.7).
 - **Treble** shelf ±15 dB at 4 kHz.
-- The live response curve comes with the designed UI; the functional editor has the knobs only.
+- The EQ page's curve editor shows the EQ's exact response and, faintly behind it, a live spectrum of the EQ's
+  **output** (after the sum, cab and gate; before Translate, the limiter and the output gain), so what you see under a
+  boost is the boost's result. 4096-point Hann FFT, 1/6-octave smoothing, its own dBFS scale (-96 to 0), at most 30
+  fps and only while the page shows. The engine feeds it through a second lock-free tap next to the sonar's (>= 250 ms;
+  overflow is dropped and counted; the audio is bit-identical with or without a reader). When the page shows again it
+  throws away what waited in the tap (old audio: a full tap keeps the oldest) and starts from the floor, so it draws
+  only live audio; at silence (the engine still pushes every block) it stops analysing and repainting.
 
 ## Proof
 
@@ -46,3 +52,9 @@ pending
 ## Changelog
 
 - 2026-10-23 — Bass EQ wired into the plugin after the cab, with its controls in the editor (`c396a23`).
+- 2026-11-05 — EQ page: a faint live spectrum of the EQ's output behind the curve, fed by a second engine analysis
+  tap ("Spectrum" tests: tap == the EQ's output sample for sample, engine-rate order at 44.1 kHz, overflow counted,
+  allocation-free, bit-identical audio with or without a reader across host chunkings, latency unchanged, a sine's
+  peak at its frequency, frames allocation-free, <= 30 fps, only while showing; shown again or opened after a note,
+  no frame draws the old audio; a silent engine leaves it idle, no analysis or repaint; each mutation-checked)
+  (uncommitted).

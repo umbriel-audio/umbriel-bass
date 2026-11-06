@@ -108,7 +108,7 @@ ChainRow::ChainRow(UiModel& m)
     : model(m), trim(m, pid::input, "Trim"), split(m, pid::splitFreq, "Split"), blend(m, pid::blend, "Blend"),
       drive(m, pid::drive, "Drive"), ampLevel(m, pid::ampLevel, "Amp"), cleanLevel(m, pid::cleanLevel, "Clean"),
       lowGlue(m, pid::lowGlue, "Low Glue"), outputLevel(m, pid::output, "Level"), compLamp(m, pid::compOn, {}),
-      envLamp(m, pid::envOn, {}), irKey(m, pid::irEnabled, "IR"), eqOn(m, pid::eqOn, "On"), mute(m, pid::outputMute, "Mute"),
+      envLamp(m, pid::envOn, {}), irKey(m, pid::irEnabled, "IR"), eqOn(m, pid::eqOn, "On", "Off"), mute(m, pid::outputMute, "Mute"),
       modeKeys(m, pid::mode, "Mode", { "Split", "Blend", "Amp", "DI" })
 {
     setTitle("Chain");

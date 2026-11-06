@@ -67,8 +67,8 @@ keyboard and with a screen reader.
   amp-band voicing graph, and the clean band on the Split and Translate graphs. Teal #86CFC4 (`Token::accent`) stays
   the one "live" colour (lamps, selection, values).
 - **Station pages** (`Source/ui/pages/`): `createStationPage()` builds one page per chain-row station for the page
-  area of the 1440 x 900 editor (about 1400 x 382): a
-  head (title, subtitle, the head ON latch), set-and-forget controls on the left, a graph on the right and a **MORE**
+  area of the 1440 x 900 editor (N3's page well: 1408 x 390 at x 16, y 478): a
+  head (title, the ON latch alone with no caption, subtitle), set-and-forget controls on the left, a graph on the right and a **MORE**
   key that swaps the graph for the folded controls (a dot while any of them is off its default; a live summary line
   names their values). Every registry parameter except `tunerMute` and `tunerReference` (the window's tuner) has its one
   bound control on exactly one page, per N3-coverage §5; `quality` sits on Amp + Cab under "Capture". Choice
@@ -79,12 +79,13 @@ keyboard and with a screen reader.
   voicing graph (Grunt / Attack shelves and the Fizz low-pass, the engine's own filters) and MORE folds over the graph
   only. The Env filter's RESPONSE is the filter's own ladder (feedback with its ring cap, taps, Bass keep, makeup), for
   quiet notes. Blend stays live in every mode (in Split it is the band balance); only the Blend filters are Blend-mode
-  only. History graphs stop repainting while their value holds. **Not built:** the EQ curve's faint spectrum behind
-  the points (no spectrum feed exists in `UiModel`; it needs an engine-side publisher, a readout like the others).
+  only. History graphs stop repainting while their value holds. The EQ curve draws a faint live spectrum behind its
+  points, labelled "spectrum after the EQ" (the engine's EQ-output tap via `UiModel::readEqSpectrumTap`; FFT on the
+  message thread with preallocated buffers, at most 30 fps, only while the page shows; see [Bass EQ](bass-eq.md)).
   The main panel finds the pieces it refreshes by component ID: the capture and Cab IR cards (`slot.capture`,
   `slot.cab`) and the Phone preview key and its note (`phonePreview`, `phoneWarning`). Each page runs its own UI timer
   (only while shown) rather than the optional `RefreshablePage` hook.
-- **Layout:** base size 1440 x 900: header (60) and main panel (840: window 228, chain row 180, page, footer 30).
+- **Layout:** base size 1440 x 900: header (60) and main panel (840: window 228, chain row 180, page 390, footer 30).
 - **Header:** the horizontal `BrandLockup` (sigil, UMBRIEL, smaller BASS) top left · RIG `<` name* `>` · Save ·
   **Rigs...** · BASS profile + Calibrate hint · Quality **Full / Lite** (a mirror of `quality`, whose bound control is
   on Amp + Cab under "Capture"; enabled only for A2 captures, with "A2 only" or the error of a failed switch beside it)
@@ -158,6 +159,15 @@ graph matches the engine's shelves and Fizz LPF measured by impulse response (wi
 Attack and Fizz; the Env RESPONSE matches the real `EnvelopeFilter`'s measured wet response (four cases, within 0.2 dB);
 "Calibrate new bass..." asks for the dialog each time and the picker returns to the active profile; history graphs
 stop repainting once a held value fills them (on the Comp page with no signal too).
+F3 polish: "Page heads: the ON latch alone (no caption), centred on the head's line, inside the head" (Comp, Env filter,
+EQ); `ChainRow` "The page area is N3's 1408 x 390 well at (16, 478); every page's contents fit inside it, MORE open or
+closed" (every visible component of every page, folds open and closed). Mutation-checked (2026-11-05): the "On"
+caption back fails 3 checks ("no caption above the latch, found "On" (Comp)"), the old page bounds fail 3 ("the page
+well: 20 480 1400 382"), the ungated Low Glue meter fails "the peak-hold meter reads no reduction either" (7.15 dB).
+On/off keys: `ChainRow` "A toggle that is off never reads "On"..." sets every bound toggle off, on and off again and
+checks each key's text ("On" / "Off"), its toggle state and its screen-reader name, checked state and value, the chain
+row's EQ key, and that no off key anywhere in the editor reads "On". Mutation-checked (2026-11-05): a key fixed at
+"On" (and the row's EQ key without its "Off") fails 80 checks.
 N3 structure (category `ChainRow`, `UmbrielBassTests ChainRow`): every station and chip opens its page and only that
 page shows, `<` `>` walk the chain, the choice never touches the session; Tab goes header, window, stations in signal
 order, then the open page (hidden pages unreachable) and the tabs' names describe the station; mirrors move their
@@ -359,3 +369,23 @@ n/a (no change to the sound; every control drives the same parameters as before)
   selected item to screen readers; tests extended for the binding rule (window + eight pages, exactly one per ID,
   none in the header), the footer's real readouts, MORE folds and choice keys in Tab order and accessibility, every
   page in the resize check, page timers; editor shots via `UMBRIEL_WRITE_EDITOR_SHOTS` (95e747c).
+- 2026-11-05 — Docs for the N3 editor (lane F1): the user guide rewritten as an N3 walkthrough (header, window,
+  chain row, all eight pages, standalone, sessions, TONE3000, troubleshooting) with real screenshots in
+  `docs/images/`; the shot mode now plays a synthetic bass riff through the processor and drives the editor's, the
+  page's and the sonar's ticks so the displays show a signal, and also writes page, header, window, chain-row and
+  light-theme shots (test-only; `docs/images/README.md`); ARCHITECTURE.md signal flow, threads and editor sections
+  brought up to date (uncommitted).
+- 2026-11-05 — F3 polish: page heads show the ON latch alone (the small "On" caption dropped, the latch on the
+  title's line); the page area is N3's 1408 x 390 well (was 1400 x 382); the engine's peak-hold Low Glue meter
+  (`Meters::lowGlueGainReductionDb`) is gated like the readout, so it reads 0 at Low Glue 0 % (`Readouts` "Low Glue gain
+  reduction: ... 0 when off (readout and meter)") (uncommitted).
+- 2026-11-05 — The EQ curve's faint live spectrum (lane F2): the engine's EQ-output tap read through
+  `UiModel::readEqSpectrumTap`, drawn behind the points only while the page shows (see [Bass EQ](bass-eq.md))
+  (uncommitted).
+- 2026-11-05 — On/off keys read their state: every toggle's key (page head latches, Mute, Gate, Limiter, Safe DI, True
+  DI, the tuner's Mute and the MORE toggles) reads "On" or "Off" with its lamp, and the chain row's EQ key too; they
+  used to read "On" whatever the state. Screen readers keep the parameter's name and On / Off. `ChainRow` "A toggle
+  that is off never reads "On"..." (every bound toggle off, on, off; the row's EQ key; no off key anywhere in the
+  editor reads "On"); mutation-checked: a key fixed at "On" fails 80 checks (uncommitted).
+- 2026-11-05 — `docs/images` regenerated from the integrated editor (no "On" caption on the heads, the taller page
+  well, the EQ spectrum, On / Off keys); the shot mode now also drives the EQ spectrum's frame (uncommitted).

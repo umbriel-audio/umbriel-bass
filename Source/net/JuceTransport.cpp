@@ -14,6 +14,31 @@ struct UploadListener final : juce::WebInputStream::Listener
     bool postDataSendProgress(juce::WebInputStream&, int, int) override { return !token.isCancelled(); }
     const CancelToken& token;
 };
+
+#if JUCE_LINUX && JUCE_USE_CURL && JUCE_LOAD_CURL_SYMBOLS_LAZILY
+// JUCE opens libcurl on first use and, when it isn't installed, uses a null symbol table inside WebInputStream
+// (juce_Network_curl.cpp). So it's opened here first, by the same names, and every symbol JUCE loads is checked: no
+// libcurl is a connect failure, not a crash. The handle is never closed, so libcurl stays loaded for the process.
+bool libcurlAvailable()
+{
+    static const bool available = []
+    {
+        static juce::DynamicLibrary* const pinned = new juce::DynamicLibrary();
+        for (const char* name : { "libcurl.so", "libcurl.so.4", "libcurl.so.3", "libcurl-gnutls.so.4", "libcurl-gnutls.so.3" })
+            if (pinned->open(name))
+                break;
+        for (const char* symbol : { "curl_easy_init", "curl_easy_setopt", "curl_easy_cleanup", "curl_easy_getinfo",
+                                    "curl_multi_add_handle", "curl_multi_cleanup", "curl_multi_fdset",
+                                    "curl_multi_info_read", "curl_multi_init", "curl_multi_perform",
+                                    "curl_multi_remove_handle", "curl_multi_timeout", "curl_slist_append",
+                                    "curl_slist_free_all", "curl_version_info" })
+            if (pinned->getFunction(symbol) == nullptr)
+                return false;
+        return true;
+    }();
+    return available;
+}
+#endif
 } // namespace
 
 HttpResponse JuceTransport::perform(const HttpRequest& request, const CancelToken& cancel, const BodySink& sink,
@@ -23,6 +48,13 @@ HttpResponse JuceTransport::perform(const HttpRequest& request, const CancelToke
     response.failure = HttpResponse::Failure::cancelled;
     if (cancel.isCancelled())
         return response;
+#if JUCE_LINUX && JUCE_USE_CURL && JUCE_LOAD_CURL_SYMBOLS_LAZILY
+    if (!libcurlAvailable())
+    {
+        response.failure = HttpResponse::Failure::connect;
+        return response;
+    }
+#endif
 
     const auto start = juce::Time::getMillisecondCounterHiRes();
     const bool isPost = request.method.equalsIgnoreCase("POST");
@@ -53,7 +85,9 @@ HttpResponse JuceTransport::perform(const HttpRequest& request, const CancelToke
     const bool connected = stream.connect(&listener);
     if (cancel.isCancelled())
         return response;
-    if (!connected || stream.isError())
+    // libcurl (Linux) can finish a short transfer inside connect() and flag it as an error, a body cut short of its
+    // Content-Length for one; with a status line in hand, what arrived is read and the checks below call it incomplete.
+    if (!connected || (stream.isError() && stream.getStatusCode() <= 0))
     {
         response.failure = HttpResponse::Failure::connect;
         return response;
@@ -105,7 +139,8 @@ HttpResponse JuceTransport::perform(const HttpRequest& request, const CancelToke
     // A cancelled or timed-out read looks like the end of the body; neither may pass as a complete response.
     if (cancel.isCancelled())
         return response;
-    if (total >= 0 && received < total)
+    // A transfer error (libcurl reports one for a cut-short body, also when no length was announced) is never complete.
+    if (stream.isError() || (total >= 0 && received < total))
     {
         response.failure = HttpResponse::Failure::incomplete;
         return response;

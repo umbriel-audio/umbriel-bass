@@ -175,6 +175,7 @@ public:
         splitTests();
         ampCabTests();
         historyTests();
+        headTests();
     }
 
 private:
@@ -954,6 +955,47 @@ private:
                 page->tick();
             expectEquals(comp->getGrHistory().getRepaintRequests(), settled, "an idle GR history doesn't repaint");
         }
+    }
+
+    // F3: N3 shows the head's ON latch alone, on the title's line, with no small "On" caption above it.
+    void headTests()
+    {
+        beginTest("Page heads: the ON latch alone (no caption), centred on the head's line, inside the head");
+        UmbrielProcessor processor;
+        UiModel model(processor);
+        int heads = 0;
+        for (auto station : umbriel::ui::allStations)
+        {
+            auto page = makePage(station, model);
+            if (page == nullptr)
+                return expect(false, "precondition: every station has a page");
+            auto* head = page->getHeadControl();
+            if (head == nullptr)
+                continue;
+            ++heads;
+            const auto where = " (" + umbriel::ui::stationName(station) + ")";
+            expect(head->isBound() && head->getShape() == BoundControl::Shape::toggle, "precondition: a bound latch" + where);
+            int labels = 0;
+            for (auto* child : head->getChildren())
+                if (auto* label = dynamic_cast<juce::Label*>(child))
+                {
+                    ++labels;
+                    expect(label->getText().isEmpty(), "no caption above the latch, found \"" + label->getText() + "\"" + where);
+                }
+            expectEquals(labels, 1, "precondition: the control's caption label was found" + where);
+            expect(head->getTitle().isNotEmpty(), "the latch still names its parameter for screen readers" + where);
+
+            auto& latch = head->getToggle();
+            const auto area = page->getLocalArea(&latch, latch.getLocalBounds());
+            expect(latch.isVisible() && !area.isEmpty(), "the latch shows" + where);
+            expect(area.getY() >= 0 && area.getBottom() <= StationPage::headHeight,
+                   "the latch sits inside the head: " + area.toString() + where);
+            expectWithinAbsoluteError(area.getCentreY(), StationPage::headHeight / 2, 2,
+                                      "the latch is on the head's centre line: " + area.toString() + where);
+            expect(head->getBounds().getY() >= 0 && head->getBounds().getBottom() <= StationPage::headHeight,
+                   "the head control stays inside the head: " + head->getBounds().toString() + where);
+        }
+        expectEquals(heads, 3, "precondition: Comp, Env filter and EQ have a head latch");
     }
 };
 

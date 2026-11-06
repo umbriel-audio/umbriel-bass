@@ -15,12 +15,7 @@ follows [the real-time rules](../CONTRIBUTING.md#the-real-time-rules) and needs 
 | 3 | [Typing a Rotate or Fine delay value switches it to Manual](#3-typing-a-rotate-or-fine-delay-value-switches-it-to-manual) | UI | S |
 | 4 | [Live response curve for the Bass EQ](#4-live-response-curve-for-the-bass-eq) | UI | M |
 | 5 | [First-run trim meter before the profile's calibration gain](#5-first-run-trim-meter-before-the-profiles-calibration-gain) | UI, setup | S |
-| 6 | [Envelope filter entry in the CPU benchmark](#6-envelope-filter-entry-in-the-cpu-benchmark) | Tests, tooling | S |
-| 7 | [Shipped-VST3 test with the envelope filter on](#7-shipped-vst3-test-with-the-envelope-filter-on) | Tests | M |
-| 8 | [Envelope filter "no clicks" test](#8-envelope-filter-no-clicks-test) | Tests, DSP | M |
-| 9 | [Envelope filter "split common-mode" test](#9-envelope-filter-split-common-mode-test) | Tests, DSP | M |
-| 10 | [A control for Translate's low corner](#10-a-control-for-translates-low-corner) | Parameters, UI | M |
-| 11 | [TONE3000 over HTTPS on Linux](#11-tone3000-over-https-on-linux) | Build | M |
+| 6 | [A control for Translate's low corner](#6-a-control-for-translates-low-corner) | Parameters, UI | M |
 
 ## 1. Env filter in signal order for Tab
 
@@ -77,45 +72,7 @@ follows [the real-time rules](../CONTRIBUTING.md#the-real-time-rules) and needs 
   the trim step's reading matches the input, not the gained signal.
 - **Size:** S.
 
-## 6. Envelope filter entry in the CPU benchmark
-
-- **What:** `UmbrielBassBench` measures the NAM capture's CPU only; add the envelope filter so its cost is a number
-  builds can be compared on ([Envelope filter](features/envelope-filter.md), "Still to come").
-- **Where:** `Tests/UmbrielBassBench.cpp`; the filter is `Source/dsp/EnvelopeFilter.h`.
-- **Test:** `./build.ps1 -Bench` prints the new line (the bench is not a gate). Put the measured number in the
-  pull request.
-- **Size:** S.
-
-## 7. Shipped-VST3 test with the envelope filter on
-
-- **What:** the session-restore harness that hosts the built `Umbriel Bass.vst3` should also cover a session with the
-  envelope filter on ([Envelope filter](features/envelope-filter.md), "Still to come").
-- **Where:** "Shipped VST3 restores a session with an A2 model and matches in-process output" in
-  `Tests/UmbrielBassTests.cpp`.
-- **Test:** the new case must fail when the filter is off in the hosted copy but on in-process (try it and quote the
-  failure in the pull request).
-- **Size:** M.
-
-## 8. Envelope filter "no clicks" test
-
-- **What:** prove the filter stays click-free at its most extreme settings: Fast envelope, Sweep 5 octaves, high
-  resonance, on a DI, plus Cutoff automated from 30 Hz to 12 kHz in 10 ms; the residual against a per-sample-exact
-  reference should stay at or below -60 dB ([Envelope filter](features/envelope-filter.md), "Still to come").
-- **Where:** `Tests/EnvelopeFilterTests.cpp`; the filter is `Source/dsp/EnvelopeFilter.h`. Test helpers are in
-  `Tests/TestSignals.h` and `Tests/TestDsp.h`.
-- **Test:** the test itself; mutation-check it (for example, remove the knob smoothing and confirm it fails).
-- **Size:** M.
-
-## 9. Envelope filter "split common-mode" test
-
-- **What:** the filter sits before the split, so both bands hear it. With an identity capture, Split mode and a fixed
-  cutoff, the output should equal the filter's own response within ±0.2 dB
-  ([Envelope filter](features/envelope-filter.md), "Still to come").
-- **Where:** `Tests/EnvelopeFilterTests.cpp` (or `Tests/SplitTests.cpp`), driving the real processor.
-- **Test:** the test itself, with a precondition check that the capture loaded and Split mode is active.
-- **Size:** M.
-
-## 10. A control for Translate's low corner
+## 6. A control for Translate's low corner
 
 - **What:** Translate's harmonic range has a fixed low corner of 120 Hz; the block already supports 60-400 Hz
   ([Translate](features/translate.md), "Still to come").
@@ -124,14 +81,4 @@ follows [the real-time rules](../CONTRIBUTING.md#the-real-time-rules) and needs 
   `Source/ui/MainPanel.cpp`.
 - **Test:** update the parameter-registry snapshot test deliberately, check old sessions load with 120 Hz (bit-identical
   output), and add a `Tests/TranslateTests.cpp` case that moving the corner moves the harmonics.
-- **Size:** M.
-
-## 11. TONE3000 over HTTPS on Linux
-
-- **What:** TONE3000 needs HTTPS, which on Linux needs libcurl; the build sets `JUCE_USE_CURL=0` everywhere
-  ([TONE3000 browse](features/tone3000.md), "Pending"). Enable it for Linux builds only.
-- **Where:** the `JUCE_USE_CURL=0` definitions in `CMakeLists.txt`, and the Linux package list in
-  `.github/workflows/ci.yml`.
-- **Test:** the Linux build and the `Tone3000` test category still pass (they use a scripted transport, no network);
-  Windows builds are unchanged.
 - **Size:** M.

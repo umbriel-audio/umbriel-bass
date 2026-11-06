@@ -69,6 +69,21 @@ bool BoundControl::Toggle::keyPressed(const juce::KeyPress& key)
     return juce::ToggleButton::keyPressed(key);
 }
 
+// juce::Button calls this on every toggle-state change (with or without a notification), so automation, a session
+// load and a click all relabel the key.
+void BoundControl::Toggle::buttonStateChanged()
+{
+    juce::ToggleButton::buttonStateChanged();
+    showState();
+}
+
+void BoundControl::Toggle::showState()
+{
+    const juce::String text = getToggleState() ? "On" : "Off";
+    if (getButtonText() != text)
+        setButtonText(text);
+}
+
 bool BoundControl::Choice::keyPressed(const juce::KeyPress& key)
 {
     const int delta = key == juce::KeyPress::upKey || key == juce::KeyPress::leftKey      ? -1
@@ -125,9 +140,9 @@ BoundControl::BoundControl(UiModel& model, const juce::String& id, const juce::S
             }
             break;
         case Shape::toggle:
-            toggle.setButtonText("On");
             if (parameter != nullptr)
                 buttonAttachment = std::make_unique<juce::ButtonParameterAttachment>(*parameter, toggle);
+            toggle.showState();
             break;
         case Shape::choice:
             if (parameter != nullptr)

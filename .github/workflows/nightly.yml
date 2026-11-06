@@ -93,7 +93,7 @@ jobs:
           wget -q https://apt.llvm.org/llvm.sh
           sudo bash llvm.sh 21
           sudo apt-get install -y --no-install-recommends ninja-build xvfb xauth libclang-rt-21-dev llvm-21 \
-            libasound2-dev libjack-jackd2-dev ladspa-sdk libfreetype-dev libfontconfig1-dev \
+            libasound2-dev libjack-jackd2-dev ladspa-sdk libfreetype-dev libfontconfig1-dev libcurl4-openssl-dev \
             libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev \
             libxi-dev libglu1-mesa-dev mesa-common-dev libegl-dev
 

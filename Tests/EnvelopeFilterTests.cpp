@@ -878,7 +878,7 @@ private:
         logMessage("  63 % after " + juce::String(t63, 2) + " ms, largest grid step " + juce::String(maxStep, 4)
                    + " oct");
         expectWithinAbsoluteError(t63, 1000.0 * EnvelopeFilter::smoothingSeconds, 2.0, "63 % of the glide (ms)");
-        expectLessThan(maxStep, 0.06, "largest cutoff step per 16-sample grid point (oct)");
+        expectLessThan(maxStep, 0.06, "largest cutoff step per grid point (oct)");
         expectWithinAbsoluteError(previous, std::log2(2000.0), 1.0e-3, "arrives");
     }
 

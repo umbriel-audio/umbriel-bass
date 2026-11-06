@@ -19,6 +19,7 @@
 #include "PluginProcessor.h"
 #include "net/Tone3000Shared.h"
 #include "state/ModelStore.h"
+#include "state/RigLibrary.h"
 #include "state/SessionState.h"
 #include "ui/Tone3000Dialog.h"
 #include "ui/Tone3000Flow.h"
@@ -1121,6 +1122,15 @@ private:
         beginTest("Clear downloaded TONE3000 models: only unused TONE3000 entries go; markers stay");
         const auto store = freshFolder("store");
         auto processor = preparedProcessor(store);
+        // Saved rigs keep their models too (F3): start with none (user rigs live in this run's temporary folder, which
+        // other tests may have left rigs in).
+        const auto deleteUserRigs = [](state::RigLibrary& library)
+        {
+            for (const auto& entry : library.list())
+                if (!entry.factory)
+                    library.deleteRig(entry.id);
+        };
+        deleteUserRigs(processor->getRigLibrary());
         auto& modelStore = processor->getModelStore();
         const auto used = modelStore.importFile(exampleModels.getChildFile("A2.nam"), state::sources::tone3000);
         const auto unused = modelStore.importFile(exampleModels.getChildFile("wavenet.nam"), state::sources::tone3000);
@@ -1159,8 +1169,40 @@ private:
 
             const auto question = umbriel::ui::HeaderBar::clearTone3000Question(2);
             expect(question.contains("2 downloaded TONE3000 models") && question.contains("open plugin instances")
-                       && question.contains("private or deleted"),
+                       && question.contains("saved rigs") && question.contains("private or deleted"),
                    question);
+        }
+
+        beginTest("Clear downloaded TONE3000 models keeps what a saved rig uses, though no instance plays it");
+        {
+            const auto shared = freshFolder("store");
+            auto other = preparedProcessor(shared);
+            auto& storeOf = other->getModelStore();
+            auto& library = other->getRigLibrary();
+            deleteUserRigs(library);
+            // Files no live processor here plays (the first one above plays A2.nam).
+            const auto inRig = storeOf.importFile(exampleModels.getChildFile("lstm.nam"), state::sources::tone3000);
+            const auto loose = storeOf.importFile(exampleModels.getChildFile("wavenet.nam"), state::sources::tone3000);
+            expect(inRig.ok() && loose.ok(), "precondition: store entries");
+            umbriel::ui::UiModel otherModel(*other);
+            expectEquals(otherModel.countTone3000Downloads(), 2, "precondition: no rig yet, both can be cleared");
+
+            state::Rig rig;
+            rig.name = "F3 rig keeps its capture";
+            auto& amp = rig.slots[0];
+            amp.source = state::rigSources::tone3000;
+            amp.sha256 = inRig.sha256;
+            amp.toneId = 12;
+            amp.modelId = 34;
+            juce::String id;
+            expect(library.saveUserRig(rig, &id).wasOk(), "precondition: the rig is saved");
+            expectEquals(otherModel.countTone3000Downloads(), 1, "the rig's model doesn't count");
+            expectEquals(otherModel.clearTone3000Downloads(), 1);
+            expect(storeOf.find(inRig.sha256) != juce::File(), "the saved rig's model stays");
+            expect(storeOf.find(loose.sha256) == juce::File(), "the unused one is gone");
+
+            expect(library.deleteRig(id).wasOk(), "precondition: the rig is deleted");
+            expectEquals(otherModel.countTone3000Downloads(), 1, "once no rig uses it, it can be cleared");
         }
     }
 
