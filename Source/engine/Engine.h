@@ -100,6 +100,9 @@ public:
     static constexpr double limiterFadeSeconds = 0.02; // Limiter on/off (so a rig switch doesn't step)
     static constexpr int maxGateDelaySamples = 8192;  // detector -> applier delay (a model's inner resampler)
     static constexpr float meterFloorDb = -120.0f;
+    // Meters::lowGlueReductionDb holds each block's peak for at least this long (at most twice it), so a reader
+    // polling at least this often sees every peak, as the comp's exchange()-reset meter does.
+    static constexpr double readoutHoldSeconds = 0.05;
 
     enum class SlotId { amp, cab };
 
@@ -182,6 +185,10 @@ public:
         std::atomic<float> limiterReductionDb { 0.0f };
         std::atomic<float> lowGlueGainReductionDb { 0.0f }; // only while the split is heard
         std::atomic<bool> gateOpen { true };
+        // N3 readouts: this block's values (plain stores, so any number of readers may load them; never exchanged).
+        std::atomic<float> envCutoffHz { 0.0f };        // 0 while the envelope filter is off or only True DI is heard
+        // Peak-held over the last readoutHoldSeconds..2x (not exchanged); 0 at once while Low Glue isn't applied.
+        std::atomic<float> lowGlueReductionDb { 0.0f };
     };
 
     Engine() { setLevelLockGains({}); }
@@ -406,6 +413,14 @@ private:
     std::atomic<double> appliedAlignDelayMs { 0.0 }, appliedAlignHz { 0.0 }, appliedAlignQ { 0.0 };
     ModeMix mixFor(bool capturePresent) const noexcept;
     Meters meters;
+    // Low Glue readout peak hold (audio thread only): the max of the current and the previous hold window.
+    struct ReadoutHold
+    {
+        float previousMax = 0.0f, currentMax = 0.0f;
+        int samplesInCurrent = 0;
+    };
+    ReadoutHold lowGlueHold;
+    int readoutHoldSamples = 2400;
 
     // N14b: the calibrated levels last handed to Comp and Low Glue (set only on a change, so an uncalibrated chain
     // never calls the setters) and the recorder.

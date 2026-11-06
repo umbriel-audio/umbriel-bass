@@ -3,7 +3,7 @@ id: envelope-filter
 name: Envelope filter
 status: building
 since: 2026-10-30
-last-verified: 2026-10-30
+last-verified: 2026-11-05
 ---
 
 # Envelope filter
@@ -12,8 +12,9 @@ last-verified: 2026-10-30
 
 An envelope filter for bass: pick a Sound (Funk, Growl, Tuba or Subtle), then play. The harder you dig in, the further
 the filter opens: Funk gives the quack, Growl the synthy growl. Sweep, Cutoff, Resonance and Mix adjust it. It's
-wired into the plugin: an "Env filter" module on the main panel (On, Sound, Sweep, Cutoff, Resonance, Mix) with an
-Advanced drawer, off in a fresh instance and in old sessions.
+wired into the plugin: the Env filter chip on the chain row (before the split; its lamp shows it on, a click on the
+lamp turns it on or off) opens the Env filter page (On, Sound keys, Sweep, Cutoff, Resonance, Mix, the live response
+and cutoff graphs, the rest under MORE), off in a fresh instance and in old sessions.
 
 ## Why it's built this way
 
@@ -81,9 +82,7 @@ don't need to copy [it] exactly, we just need something to do that role for the 
 - **Threading:** settings and calibration are set on the audio thread from the owner's parameter snapshot. The cutoff
   and envelope meters are atomics an editor can poll.
 - **Still to come:**
-  - The sonar cutoff marker and ENV lamp (the hero display); an "edited" mark on Sound after a knob moves.
-  - Signal order in Tab focus: the Env filter module is reached after Output for now (the accessibility test fixes
-    the six original modules' order).
+  - The sonar cutoff marker (the hero display); an "edited" mark on Sound after a knob moves.
   - Auto level, and its test (16 §7: toggle × each Sound on a synthetic phrase, ±1 dB; automation never changes the
     stored makeup).
   - Per-stage tanh in the ladder (only the loop input saturates for now).
@@ -168,6 +167,10 @@ pending. Peter's gate: Funk and Growl must do the job on two basses (active and 
 
 ## Changelog
 
+- 2026-11-05 — N3 Env filter page: Sound keys draw each Sound's own shape from its defaults (Funk band-pass, Growl deep
+  low-pass: the mockup's swap fixed), a live MORE summary, response and cutoff-over-time graphs (uncommitted).
+- 2026-11-05 — The page's RESPONSE graph and Sound-key curves draw this filter's own small-signal ladder (feedback k
+  with the ring cap, the voicing taps, Bass keep, makeup), tested against the DSP's measured response (uncommitted).
 - 2026-10-30 — Wired into the plugin after the Comp and before the split, detector at the pre-comp tap, Sweep from
   the bass profile's loudest note; parameters, Sound macro, main-panel module and Advanced drawer (e46c3b2).
 - 2026-10-30 — Review fixes: the Sound macro runs only on a player's pick, never on automation. Calibration is kept

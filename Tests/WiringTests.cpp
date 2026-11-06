@@ -21,6 +21,7 @@
 #include "TestSignals.h"
 #include "ui/MainPanel.h"
 #include "ui/UiModel.h"
+#include "ui/pages/Pages.h" // HoldKey (the Phone preview)
 
 namespace
 {
@@ -640,23 +641,34 @@ private:
         expect(!processor->getPhonePreview(), "a restore turns it Off");
 
         // The plugin editor shows no tooltips, so what it does to the output is on the panel itself.
-        beginTest("Phone preview: the panel says it affects the output, and says so in the warning colour while on");
+        beginTest("Phone preview: the panel says it affects the output, and says so in the warning colour while held");
         {
             umbriel::ui::UiModel model(*processor);
             umbriel::ui::MainPanel panel(model);
-            auto& toggle = panel.getPhonePreviewToggle();
+            panel.selectStation(umbriel::ui::Station::translate);
+            auto& key = panel.getPhonePreviewToggle();
             const auto& caption = panel.getPhoneWarning();
-            expect(toggle.getButtonText().containsIgnoreCase("preview"), "the toggle is labelled as a preview");
+            expect(key.getButtonText().containsIgnoreCase("preview"), "the key is labelled as a preview");
             expect(caption.isVisible() && caption.getText().containsIgnoreCase("affects the output"),
                    "visible while off: " + caption.getText());
             const auto offColour = caption.findColour(juce::Label::textColourId);
-            toggle.setToggleState(true, juce::sendNotificationSync);
-            expect(processor->getPhonePreview(), "the toggle turns it on");
-            expect(caption.getText().containsIgnoreCase("output") && caption.getText().containsIgnoreCase("render"),
-                   "while on it names the output and renders: " + caption.getText());
-            expect(caption.findColour(juce::Label::textColourId) != offColour, "while on: the warning colour");
-            toggle.setToggleState(false, juce::sendNotificationSync);
-            expect(!processor->getPhonePreview(), "the toggle turns it off");
+            // N3: hold to listen (Space held here), never a latch: a toggle-state change doesn't turn it on.
+            key.setToggleState(true, juce::sendNotificationSync);
+            expect(!processor->getPhonePreview(), "no latch path: setting the key's toggle state leaves it off");
+            key.setToggleState(false, juce::dontSendNotification);
+            auto* hold = dynamic_cast<umbriel::ui::HoldKey*>(&key);
+            expect(hold != nullptr, "precondition: the Phone preview is a hold key");
+            if (hold != nullptr)
+            {
+                expect(hold->keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)), "Space holds the key");
+                expect(processor->getPhonePreview(), "on while held");
+                expect(caption.getText().containsIgnoreCase("output") && caption.getText().containsIgnoreCase("render"),
+                       "while on it names the output and renders: " + caption.getText());
+                expect(caption.findColour(juce::Label::textColourId) != offColour, "while on: the warning colour");
+                hold->keyStateChanged(false);
+                expect(!processor->getPhonePreview(), "released: off");
+                expect(caption.findColour(juce::Label::textColourId) == offColour, "released: the quiet colour again");
+            }
         }
 
         beginTest("Phone preview: \"audible on phone\" rises with Translate");

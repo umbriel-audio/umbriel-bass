@@ -287,6 +287,7 @@ public:
         ampLevel.setTargetValue(std::isfinite(p.ampGain) ? std::max(0.0f, p.ampGain) : 0.0f);
 
         const bool glueOn = p.lowGluePercent > 0.0f;
+        glueEnabled = glueOn;
         glue.setEnabled(glueOn);
         if (glueOn)
             glue.setAmountPercent(p.lowGluePercent);
@@ -443,6 +444,8 @@ public:
     const float* translateTap() const noexcept { return translateSource.data(); } // N33W
 
     float getGlueGainReductionDb() const noexcept { return glue.getBlockMaxGainReductionDb(); }
+    // Low Glue is set on (Low Glue > 0 %); its detector also runs while off, so this says whether the reduction is applied.
+    bool isGlueEnabled() const noexcept { return glueEnabled; }
     // N14b: LN-low from the active bass profile (detector units after the calibration gain). Audio thread.
     void setLowGlueLoudestNoteDb(double db) noexcept { glue.setLoudestNoteDb(db); }
     bool isFizzEngaged() const noexcept { return fizzOn; }
@@ -455,6 +458,7 @@ private:
     umbriel::dsp::ModeFilter cleanLpf { umbriel::dsp::ModeFilter::Type::lowPass, 1000.0 };
     umbriel::dsp::ModeFilter ampHpf { umbriel::dsp::ModeFilter::Type::highPass, 30.0 };
     umbriel::dsp::comp::LowGlue glue;
+    bool glueEnabled = true;
     umbriel::dsp::Shelf grunt { umbriel::dsp::Shelf::Type::low, gruntHz };
     umbriel::dsp::Shelf attack { umbriel::dsp::Shelf::Type::high, attackHz };
     umbriel::dsp::MatchedDelay matchDelay, diDelay;

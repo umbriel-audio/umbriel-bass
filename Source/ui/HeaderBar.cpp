@@ -7,8 +7,9 @@
 
 namespace umbriel::ui
 {
-HeaderBar::HeaderBar(UiModel& m) : model(m), quality(m, umbriel::params::quality, "Quality", BoundControl::Shape::choice)
+HeaderBar::HeaderBar(UiModel& m) : model(m), quality(m, umbriel::params::quality, "Quality", { "Full", "Lite" })
 {
+    addAndMakeVisible(brandLockup);
     // N23: rig controls.
     rigPrev.setTitle("Previous rig");
     rigPrev.setTooltip("Previous rig");
@@ -22,7 +23,10 @@ HeaderBar::HeaderBar(UiModel& m) : model(m), quality(m, umbriel::params::quality
     rigName.setTitle(rigNameTitle());
     rigName.setTooltip("Rigs: click to browse the factory rigs and your own");
     rigName.onClick = [this] { openRigBrowser(); };
-    for (auto* button : { &rigPrev, &rigNext, &rigSave, &rigName })
+    rigsButton.setTitle("Rig browser");
+    rigsButton.setTooltip("Rigs: browse the factory rigs and your own");
+    rigsButton.onClick = [this] { openRigBrowser(); };
+    for (auto* button : { &rigPrev, &rigName, &rigNext, &rigSave, &rigsButton })
         addAndMakeVisible(*button);
 
     // N14b: the Bass profile picker and the "Calibrate" hint.
@@ -36,7 +40,9 @@ HeaderBar::HeaderBar(UiModel& m) : model(m), quality(m, umbriel::params::quality
     addChildComponent(calibrateHint);
     model.onCalibrateRequested = [this] { openCalibrationDialog(); };
 
-    quality.setTooltip("A2 captures: Full or Lite (less CPU)");
+    quality.horizontal = true;
+    for (int i = 0; i < quality.getNumKeys(); ++i)
+        quality.getKey(i).setTooltip("A2 captures: Full or Lite (less CPU)");
     addAndMakeVisible(quality);
     qualityHint.setFont(juce::FontOptions(11.0f));
     qualityHint.setJustificationType(juce::Justification::centredLeft);
@@ -295,7 +301,7 @@ void HeaderBar::refresh(bool slow)
     if (!slow)
         return;
     // Full/Lite only means something for A2 captures.
-    const bool available = quality.isBound() && model.isQualityAvailable();
+    const bool available = model.findParameter(umbriel::params::quality) != nullptr && model.isQualityAvailable();
     quality.setEnabled(available);
     const auto error = model.getQualityError();
     qualityHint.setText(error.isNotEmpty() ? error : available ? juce::String() : juce::String("A2 only"),
@@ -431,36 +437,49 @@ void HeaderBar::showSettingsMenu()
 
 void HeaderBar::paint(juce::Graphics& g)
 {
-    g.setColour(tokenColour(*this, Token::surfaceRaised));
+    g.setColour(tokenColour(*this, Token::surface));
     g.fillRect(getLocalBounds());
     g.setColour(tokenColour(*this, Token::outline));
     g.fillRect(getLocalBounds().removeFromBottom(1));
-    g.setColour(tokenColour(*this, Token::accentStrong));
-    g.setFont(juce::FontOptions(20.0f).withStyle("Bold"));
-    g.drawText("UMBRIEL BASS", getLocalBounds().reduced(12, 0).removeFromLeft(180), juce::Justification::centredLeft);
+
+    // Section captions before their controls (the brand lockup draws itself in the brand slot).
+    g.setColour(tokenColour(*this, Token::inkMuted));
+    g.setFont(juce::FontOptions(12.0f).withStyle("Bold"));
+    const auto caption = [&](const char* text, const juce::Component& before)
+    { g.drawText(text, before.getX() - 74, 0, 66, getHeight(), juce::Justification::centredRight, false); };
+    caption("RIG", rigPrev);
+    caption("BASS", profileButton);
 }
 
 void HeaderBar::resized()
 {
-    auto area = getLocalBounds().reduced(12, 0);
-    area.removeFromLeft(190);
+    auto area = getLocalBounds().reduced(20, 0);
+    brandSlot = area.removeFromLeft(260).withSizeKeepingCentre(260, 36);
+    brandLockup.setBounds(brandSlot.withWidth(juce::jmin(brandSlot.getWidth(),
+                                                         brand::BrandLockup::preferredWidthForHeight(brandSlot.getHeight()))));
+    area.removeFromLeft(80);
 
     auto centred = [](juce::Rectangle<int> r, int h) { return r.withSizeKeepingCentre(r.getWidth(), h); };
-    rigPrev.setBounds(centred(area.removeFromLeft(28), 26));
-    rigName.setBounds(centred(area.removeFromLeft(150), 26));
-    rigNext.setBounds(centred(area.removeFromLeft(28), 26));
+    rigPrev.setBounds(centred(area.removeFromLeft(26), 28));
+    area.removeFromLeft(4);
+    rigName.setBounds(centred(area.removeFromLeft(140), 28));
+    area.removeFromLeft(4);
+    rigNext.setBounds(centred(area.removeFromLeft(26), 28));
+    area.removeFromLeft(10);
+    rigSave.setBounds(centred(area.removeFromLeft(60), 28));
     area.removeFromLeft(6);
-    rigSave.setBounds(centred(area.removeFromLeft(56), 26));
-    area.removeFromLeft(20);
-    profileButton.setBounds(centred(area.removeFromLeft(160), 26));
+    rigsButton.setBounds(centred(area.removeFromLeft(70), 28));
+    area.removeFromLeft(84);
+    profileButton.setBounds(centred(area.removeFromLeft(130), 28));
     area.removeFromLeft(6);
-    calibrateHint.setBounds(centred(area.removeFromLeft(84), 26));
+    calibrateHint.setBounds(centred(area.removeFromLeft(80), 28));
 
-    devPanelButton.setBounds(centred(area.removeFromRight(90), 26));
+    devPanelButton.setBounds(centred(area.removeFromRight(84), 28));
     area.removeFromRight(8);
-    settingsButton.setBounds(centred(area.removeFromRight(80), 26));
-    area.removeFromRight(20);
-    qualityHint.setBounds(area.removeFromRight(110).reduced(0, 8));
-    quality.setBounds(area.removeFromRight(96).withTrimmedBottom(2));
+    settingsButton.setBounds(centred(area.removeFromRight(90), 28));
+    area.removeFromRight(14);
+    quality.setBounds(centred(area.removeFromRight(112), 28));
+    area.removeFromRight(4);
+    qualityHint.setBounds(area.removeFromRight(110).reduced(0, 14));
 }
 } // namespace umbriel::ui

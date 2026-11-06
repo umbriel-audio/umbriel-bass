@@ -1,0 +1,691 @@
+// SPDX-FileCopyrightText: 2026 Peter Kruger and the Umbriel Bass contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The N3 editor structure (U2) on the real processor: every station and chip opens its page (only one page shows, the
+// < > keys walk the chain, the choice is editor-only and never in the session); Tab follows the signal and the tabs
+// have descriptive accessible names; the chain row's mirrors move their parameter with one host gesture per drag,
+// click or key and follow automation, and none is a BoundControl; no "+" keys or grips exist in 1.0; every BoundControl
+// in the editor is one getControls() reports (hidden pages included), the tuner's Mute and A4 among them; a missing
+// capture shows the warning look; the footer reads the readouts; nothing on the row or the pages runs a timer while
+// hidden.
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+#include <cmath>
+#include <optional>
+
+#include "PluginEditor.h"
+#include "analysis/Tuner.h"
+#include "PluginProcessor.h"
+#include "ui/MainPanel.h"
+#include "ui/UiSettings.h"
+#include "ui/pages/Pages.h"
+
+namespace
+{
+using umbriel::ui::BoundControl;
+using umbriel::ui::MainPanel;
+using umbriel::ui::Station;
+using umbriel::ui::UiModel;
+using Slot = UmbrielProcessor::Slot;
+namespace pid = umbriel::params;
+
+const juce::File stateFixtures { UMBRIEL_STATE_FIXTURES };
+
+struct ScratchDir
+{
+    juce::File dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                         .getChildFile("umbriel-chainrow-test-" + juce::Uuid().toString());
+    ScratchDir() { dir.createDirectory(); }
+    ~ScratchDir() { dir.deleteRecursively(); }
+};
+
+class GestureCounter : public juce::AudioProcessorListener
+{
+public:
+    void audioProcessorParameterChanged(juce::AudioProcessor*, int, float) override {}
+    void audioProcessorChanged(juce::AudioProcessor*, const ChangeDetails&) override {}
+    void audioProcessorParameterChangeGestureBegin(juce::AudioProcessor*, int) override { ++begins; }
+    void audioProcessorParameterChangeGestureEnd(juce::AudioProcessor*, int) override { ++ends; }
+    int begins = 0, ends = 0;
+};
+
+juce::MouseEvent mouseAt(juce::Component& c, juce::Point<float> local, juce::Time downTime, int heldMs = 0)
+{
+    auto source = juce::Desktop::getInstance().getMainMouseSource();
+    const auto eventTime = downTime + juce::RelativeTime::milliseconds(heldMs);
+    return juce::MouseEvent(source, local, juce::ModifierKeys::leftButtonModifier, juce::MouseInputSource::defaultPressure,
+                            0.0f, 0.0f, 0.0f, 0.0f, &c, &c, eventTime, local, downTime, 1, false);
+}
+
+struct WindowedEditor
+{
+    explicit WindowedEditor(UmbrielProcessor& p) : processor(p)
+    {
+        editor.reset(dynamic_cast<UmbrielEditor*>(processor.createEditorIfNeeded()));
+        if (editor == nullptr)
+            return;
+        window.setSize(editor->getWidth(), editor->getHeight());
+        window.addAndMakeVisible(*editor);
+        window.addToDesktop(0);
+        window.setVisible(true);
+    }
+    ~WindowedEditor()
+    {
+        if (editor != nullptr)
+        {
+            window.removeChildComponent(editor.get());
+            processor.editorBeingDeleted(editor.get());
+            editor.reset();
+        }
+        window.removeFromDesktop();
+    }
+    UmbrielProcessor& processor;
+    juce::Component window;
+    std::unique_ptr<UmbrielEditor> editor;
+};
+
+template <typename Fn>
+void visitTree(juce::Component& root, Fn&& fn)
+{
+    fn(root);
+    for (auto* child : root.getChildren())
+        visitTree(*child, fn);
+}
+
+juce::MemoryBlock stateOf(UmbrielProcessor& processor)
+{
+    juce::MemoryBlock block;
+    processor.getStateInformation(block);
+    return block;
+}
+
+class ChainRowTests : public juce::UnitTest
+{
+public:
+    ChainRowTests() : juce::UnitTest("N3 chain row and pages", "ChainRow") {}
+
+    void runTest() override
+    {
+        ScratchDir settingsDir;
+        umbriel::ui::UiSettings::setDefaultDirectoryForTesting(settingsDir.dir);
+        pagesOpen();
+        keyboardAndNames();
+        mirrors();
+        noOneDotXAffordances();
+        bindingIncludesHiddenPages();
+        warningForMissingCapture();
+        footerReadouts();
+        tunerNoteFits();
+        stationMemoryDiesWithTheProcessor();
+        timersStopWhenHidden();
+        writeEditorShots();
+        umbriel::ui::UiSettings::setDefaultDirectoryForTesting({});
+    }
+
+private:
+    int visiblePages(MainPanel& panel)
+    {
+        int n = 0;
+        for (auto s : umbriel::ui::allStations)
+            n += panel.getPageHost().getPage(s).isVisible() ? 1 : 0;
+        return n;
+    }
+
+    void pagesOpen()
+    {
+        beginTest("Every station and chip opens its page, only one page shows, < > walk the chain, never in the session");
+        UmbrielProcessor processor;
+        UiModel model(processor);
+        MainPanel panel(model);
+        panel.setBounds(0, 0, MainPanel::preferredWidth, MainPanel::preferredHeight);
+        auto& row = panel.getChainRow();
+        auto& host = panel.getPageHost();
+        expect(host.getSelected() == Station::input, "a new processor's editor opens on Input");
+        expectEquals(visiblePages(panel), 1, "one page shows");
+        const auto before = stateOf(processor);
+
+        for (auto s : umbriel::ui::allStations)
+        {
+            auto& tab = row.getTab(s);
+            expect(tab.onClick != nullptr, "precondition: the tab is clickable");
+            tab.onClick();
+            const auto name = umbriel::ui::stationName(s);
+            expect(host.getSelected() == s, name + ": its click selects it");
+            expect(host.getPage(s).isVisible(), name + ": its page shows");
+            expectEquals(visiblePages(panel), 1, name + ": and only its page");
+            expect(host.getPage(s).getWidth() > 0, name + ": the page is laid out");
+            for (auto other : umbriel::ui::allStations)
+                expect(row.getTab(other).getToggleState() == (other == s), name + ": only its tab is checked");
+        }
+        expect(stateOf(processor) == before, "selecting pages never touches the session");
+
+        // < > walk the chain; the ends have no key past them.
+        host.select(Station::input);
+        expect(!host.getPreviousKey().isVisible() && host.getNextKey().isVisible(), "Input: only the next key");
+        for (size_t i = 1; i < std::size(umbriel::ui::allStations); ++i)
+        {
+            host.getNextKey().onClick();
+            expect(host.getSelected() == umbriel::ui::allStations[i], "> walks to " + umbriel::ui::stationName(umbriel::ui::allStations[i]));
+            expect(row.getTab(umbriel::ui::allStations[i]).getToggleState(), "the chain row follows");
+        }
+        expect(host.getPreviousKey().isVisible() && !host.getNextKey().isVisible(), "Output: only the previous key");
+        host.getPreviousKey().onClick();
+        expect(host.getSelected() == Station::translate, "< walks back");
+
+        // Editor-only memory: another editor of this processor opens on the last page; another processor on Input.
+        host.select(Station::eq);
+        MainPanel again(model);
+        expect(again.getPageHost().getSelected() == Station::eq, "the next editor of this processor opens on EQ");
+        UmbrielProcessor other;
+        UiModel otherModel(other);
+        MainPanel fresh(otherModel);
+        expect(fresh.getPageHost().getSelected() == Station::input, "another processor's editor opens on Input");
+    }
+
+    void stationMemoryDiesWithTheProcessor()
+    {
+        beginTest("The remembered page dies with its processor: a new one in the same memory opens on Input");
+        // Same storage on purpose: the new instance sits where the deleted one was, as a host's allocator may place it.
+        auto storage = std::make_unique<std::optional<UmbrielProcessor>>();
+        auto& slot = *storage;
+        slot.emplace();
+        const void* firstAddress = &*slot;
+        {
+            UiModel model(*slot);
+            MainPanel panel(model);
+            panel.getPageHost().select(Station::output);
+        }
+        {
+            UiModel model(*slot);
+            MainPanel panel(model);
+            expect(panel.getPageHost().getSelected() == Station::output, "precondition: the same instance remembers Output");
+        }
+        slot.reset();
+        slot.emplace();
+        expect(&*slot == firstAddress, "precondition: the new instance reuses the old one's address");
+        UiModel model(*slot);
+        MainPanel panel(model);
+        expect(panel.getPageHost().getSelected() == Station::input, "a new instance opens on Input");
+        expect(panel.getPageHost().getPage(Station::input).isVisible(), "with the Input page showing");
+    }
+
+    void keyboardAndNames()
+    {
+        beginTest("Keyboard: Tab follows the signal through the stations to the open page; tabs have descriptive names");
+        UmbrielProcessor processor;
+        WindowedEditor host(processor);
+        auto* editor = host.editor.get();
+        expect(editor != nullptr && editor->getPeer() != nullptr, "precondition: the editor is in a window");
+        if (editor == nullptr)
+            return;
+        auto& panel = editor->getMainPanel();
+        auto& row = panel.getChainRow();
+        panel.selectStation(Station::comp);
+        editor->refreshNow();
+
+        juce::KeyboardFocusTraverser traverser;
+        const auto order = traverser.getAllComponents(editor);
+        const auto indexOf = [&order](juce::Component* c)
+        {
+            const auto it = std::find(order.begin(), order.end(), c);
+            return it == order.end() ? -1 : (int) (it - order.begin());
+        };
+        int previous = indexOf(&editor->getHeader().getSettingsButton());
+        expect(previous >= 0, "precondition: the header is reachable");
+        expect(indexOf(&panel.getHero().getListenButton(UiModel::ListenMode::soloClean)) > previous, "the window after the header");
+        previous = juce::jmax(previous, indexOf(&panel.getHero().getTunerMute().getFocusTarget()));
+        for (auto s : umbriel::ui::allStations)
+        {
+            const int index = indexOf(&row.getTab(s));
+            expect(index > previous, umbriel::ui::stationName(s) + " is reached in signal order");
+            previous = index;
+        }
+        // The open page's controls come after the row; a hidden page's can't be reached, nor can the open page's while
+        // they are hidden (folded under MORE, or a choice the page shows as keys: its keys are reached instead).
+        int pageControls = 0, choiceKeys = 0;
+        for (auto* control : panel.getControls())
+        {
+            if (!control->isEnabled())
+                continue;
+            const bool onShownPage = panel.getPageHost().getPage(Station::comp).isParentOf(control);
+            const int index = indexOf(&control->getFocusTarget());
+            if (onShownPage && control->isShowing())
+            {
+                ++pageControls;
+                expect(index > previous, control->getParameterId() + ": the open page comes after the row");
+            }
+            else if (onShownPage)
+            {
+                expect(index < 0, control->getParameterId() + ": hidden on the open page, so it can't be reached with Tab");
+                if (auto* keys = dynamic_cast<umbriel::ui::ChoiceKeys*>(control->getParentComponent()); keys != nullptr)
+                    for (int k = 0; k < keys->getNumKeys(); ++k, ++choiceKeys)
+                        expect(indexOf(&keys->getKey(k)) > previous,
+                               control->getParameterId() + ": its keys come after the row");
+            }
+            else if (!panel.getHero().isParentOf(control))
+            {
+                expect(index < 0, control->getParameterId() + ": a hidden page's control can't be reached with Tab");
+            }
+        }
+        expectGreaterThan(pageControls, 3, "precondition: the Comp page's controls were checked");
+        expectGreaterThan(choiceKeys, 1, "precondition: the Comp page's Style keys were checked");
+        // MORE open: the folded controls are reached after the row too.
+        if (auto* comp = dynamic_cast<umbriel::ui::StationPage*>(&panel.getPageHost().getPage(Station::comp)))
+        {
+            comp->setMoreOpen(true);
+            const auto withMore = traverser.getAllComponents(editor);
+            const auto at = [&withMore](juce::Component* c)
+            {
+                const auto it = std::find(withMore.begin(), withMore.end(), c);
+                return it == withMore.end() ? -1 : (int) (it - withMore.begin());
+            };
+            const int rowEnd = at(&row.getTab(Station::output));
+            expect(rowEnd >= 0, "precondition: the row is reachable");
+            int folded = 0;
+            for (const auto& id : comp->getMoreIds())
+                if (auto* control = comp->findControl(id); control != nullptr && control->isEnabled())
+                {
+                    expect(at(&control->getFocusTarget()) > rowEnd, id + ": under MORE, reached after the row once MORE is open");
+                    ++folded;
+                }
+            expectGreaterThan(folded, 5, "precondition: the Comp page's MORE controls were checked");
+            comp->setMoreOpen(false);
+        }
+        else
+            expect(false, "precondition: the Comp page is a StationPage");
+
+        // Return on a tab opens its page.
+        expect(row.getTab(Station::output).keyPressed(juce::KeyPress(juce::KeyPress::returnKey)), "Return is handled");
+        expect(panel.getPageHost().getSelected() == Station::output, "Return opens the Output page");
+        expect(row.getTab(Station::split).keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)), "Space is handled");
+        expect(panel.getPageHost().getSelected() == Station::split, "Space opens the Split page");
+
+        // Names say what the station shows.
+        auto* amount = processor.parameters.getParameter(pid::compAmount);
+        auto* compOn = processor.parameters.getParameter(pid::compOn);
+        expect(amount != nullptr && compOn != nullptr, "precondition: Comp parameters");
+        if (amount == nullptr || compOn == nullptr)
+            return;
+        compOn->setValueNotifyingHost(1.0f);
+        amount->setValueNotifyingHost(amount->convertTo0to1(6.0f));
+        editor->refreshNow();
+        const auto compName = row.getTab(Station::comp).getTitle();
+        logMessage("  Comp chip: \"" + compName + "\"");
+        expect(compName.startsWith("Comp, on, 6.0 dB") && compName.contains("GR"), "Comp's name: " + compName);
+        compOn->setValueNotifyingHost(0.0f);
+        editor->refreshNow();
+        expect(row.getTab(Station::comp).getTitle().startsWith("Comp, off"), "and follows the parameter");
+        for (auto s : umbriel::ui::allStations)
+        {
+            auto* handler = row.getTab(s).getAccessibilityHandler();
+            expect(handler != nullptr, "precondition: accessibility");
+            if (handler == nullptr)
+                continue;
+            expect(handler->getTitle().startsWith(umbriel::ui::stationName(s) + ","),
+                   umbriel::ui::stationName(s) + ": its name leads: " + handler->getTitle());
+            expect(handler->getDescription().contains("page"), "says it opens a page");
+            expect(row.getTab(s).getWantsKeyboardFocus(), "takes keyboard focus");
+        }
+        expect(row.getTab(Station::translate).getTitle().contains("%"), "Translate names its amount");
+    }
+
+    void mirrors()
+    {
+        beginTest("Mirrors move their parameter with one gesture per drag, click or key, follow automation, and aren't "
+                  "BoundControls");
+        UmbrielProcessor processor;
+        GestureCounter gestures;
+        processor.addListener(&gestures);
+        {
+            UiModel model(processor);
+            MainPanel panel(model);
+            panel.setBounds(0, 0, MainPanel::preferredWidth, MainPanel::preferredHeight);
+            auto& row = panel.getChainRow();
+            for (auto* mirror : row.getMirrors())
+            {
+                expect(dynamic_cast<BoundControl*>(mirror) == nullptr, mirror->getTitle() + " is a mirror, not a BoundControl");
+                visitTree(*mirror, [&](juce::Component& c)
+                          { expect(dynamic_cast<BoundControl*>(&c) == nullptr, "no BoundControl inside a mirror"); });
+            }
+
+            // A knob: one drag, one gesture; it moves the parameter up.
+            auto& drive = row.getDrive();
+            auto* driveParameter = processor.parameters.getParameter(pid::drive);
+            expect(drive.isBound() && driveParameter != nullptr && drive.getWidth() > 0, "precondition: Drive mirror");
+            const float start = model.getValue(pid::drive);
+            gestures.begins = gestures.ends = 0;
+            const auto down = juce::Time::getCurrentTime();
+            const auto centre = drive.getLocalBounds().getCentre().toFloat();
+            drive.mouseDown(mouseAt(drive, centre, down));
+            drive.mouseDrag(mouseAt(drive, centre.translated(0.0f, -20.0f), down, 20));
+            drive.mouseDrag(mouseAt(drive, centre.translated(0.0f, -40.0f), down, 40));
+            drive.mouseUp(mouseAt(drive, centre.translated(0.0f, -40.0f), down, 60));
+            expectEquals(gestures.begins, 1, "one gesture begins for the drag");
+            expectEquals(gestures.ends, 1, "and ends on release");
+            const float moved = model.getValue(pid::drive);
+            expectGreaterThan(moved, start + 1.0f, "dragging up raises Drive");
+            expectWithinAbsoluteError(driveParameter->getValue() - driveParameter->convertTo0to1(start),
+                                      40.0f / umbriel::ui::MirrorKnob::dragPixels, 0.02f, "by its travel");
+            // The page's bound control shows the same value.
+            if (auto* bound = panel.findControl(pid::drive))
+                expectWithinAbsoluteError((float) bound->getSlider().getValue(), moved, 0.05f, "the page's Drive follows");
+            else
+                expect(false, "precondition: the page has the Drive control");
+            // Automation moves the mirror.
+            driveParameter->setValueNotifyingHost(driveParameter->convertTo0to1(-6.0f));
+            expectWithinAbsoluteError(drive.getValue(), -6.0f, 0.05f, "automation moves the mirror");
+            // A key: one gesture each.
+            gestures.begins = gestures.ends = 0;
+            expect(drive.keyPressed(juce::KeyPress(juce::KeyPress::upKey)), "Up is handled");
+            expectEquals(gestures.begins, 1, "one gesture per key");
+            expectEquals(gestures.ends, 1);
+            expectGreaterThan(model.getValue(pid::drive), -6.0f, "Up raises it");
+
+            // A key mirror: each click flips the parameter in one gesture; automation lights it.
+            auto& lamp = row.getCompLamp();
+            const bool wasOn = model.getValue(pid::compOn) > 0.5f;
+            gestures.begins = gestures.ends = 0;
+            lamp.flip(); // a click's action (triggerClick goes through the message loop)
+            expect((model.getValue(pid::compOn) > 0.5f) != wasOn, "the Comp lamp flips Comp");
+            expectEquals(gestures.begins, 1, "in one gesture");
+            expectEquals(gestures.ends, 1);
+            processor.parameters.getParameter(pid::compOn)->setValueNotifyingHost(wasOn ? 1.0f : 0.0f);
+            expect(lamp.getToggleState() == wasOn, "automation sets the lamp");
+
+            // Mode keys: Blend swaps the Split knob for the Blend knob (Split does nothing in Blend).
+            auto& modes = row.getModeKeys();
+            expectEquals(modes.getNumKeys(), 4, "Split / Blend / Amp / DI");
+            modes.getKey(pid::modeBlend).onClick();
+            expectEquals(juce::roundToInt(model.getValue(pid::mode)), pid::modeBlend, "the Blend key sets Blend mode");
+            expect(row.getBlend().isVisible() && !row.getSplit().isVisible(), "Blend mode: the Blend knob");
+            processor.parameters.getParameter(pid::mode)->setValueNotifyingHost(
+                processor.parameters.getParameter(pid::mode)->convertTo0to1((float) pid::modeSplit));
+            expect(!row.getBlend().isVisible() && row.getSplit().isVisible(), "automation back to Split: the Split knob");
+        }
+        processor.removeListener(&gestures);
+    }
+
+    void noOneDotXAffordances()
+    {
+        beginTest("1.0 has no \"+\" add-effect keys, no drag grips and no amp-lane slot");
+        UmbrielProcessor processor;
+        UiModel model(processor);
+        MainPanel panel(model);
+        int buttons = 0;
+        visitTree(panel, [&](juce::Component& c)
+                  {
+                      if (auto* button = dynamic_cast<juce::Button*>(&c))
+                      {
+                          ++buttons;
+                          const auto text = button->getButtonText().trim();
+                          expect(text != "+" && !text.startsWith("+ "), "a \"+\" key: " + button->getTitle());
+                      }
+                      const auto words = (c.getTitle() + " " + c.getName() + " " + c.getComponentID()).toLowerCase();
+                      expect(!words.contains("grip") && !words.contains("add effect") && !words.contains("empty slot"),
+                             "a 1.x affordance: " + words);
+                  });
+        expectGreaterThan(buttons, 20, "precondition: the walk found the keys");
+    }
+
+    void bindingIncludesHiddenPages()
+    {
+        beginTest("Every BoundControl in the editor is one the panel reports, once per ID, hidden pages included; the "
+                  "tuner's Mute and A4 are bound in the window");
+        UmbrielProcessor processor;
+        WindowedEditor host(processor);
+        auto* editor = host.editor.get();
+        expect(editor != nullptr);
+        if (editor == nullptr)
+            return;
+        auto& panel = editor->getMainPanel();
+        const auto reported = panel.getControls();
+        std::vector<BoundControl*> found;
+        visitTree(panel, [&](juce::Component& c)
+                  {
+                      if (auto* control = dynamic_cast<BoundControl*>(&c))
+                          found.push_back(control);
+                  });
+        expectEquals((int) found.size(), (int) reported.size(), "the panel reports every BoundControl it holds");
+        int hidden = 0;
+        juce::StringArray ids;
+        for (auto* control : found)
+        {
+            expect(std::find(reported.begin(), reported.end(), control) != reported.end(),
+                   control->getParameterId() + " is a BoundControl the panel doesn't report");
+            expect(!ids.contains(control->getParameterId()), control->getParameterId() + " is bound twice");
+            ids.add(control->getParameterId());
+            hidden += control->isShowing() ? 0 : 1;
+        }
+        expectGreaterThan(hidden, 40, "precondition: most controls sit on hidden pages");
+        expectEquals(ids.size(), (int) umbriel::params::registry.size(), "every parameter, Quality included (on Amp + Cab)");
+        int inHeader = 0;
+        visitTree(editor->getHeader(), [&](juce::Component& c) { inHeader += dynamic_cast<BoundControl*>(&c) != nullptr ? 1 : 0; });
+        expectEquals(inHeader, 0, "the header binds nothing: its Full / Lite is a mirror");
+
+        auto& mute = panel.getHero().getTunerMute();
+        auto& reference = panel.getHero().getTunerReference();
+        expect(mute.isBound() && mute.getParameterId() == pid::tunerMute && mute.isShowing(), "the window binds Tuner Mute");
+        expect(reference.isBound() && reference.getParameterId() == pid::tunerReference && reference.isShowing(),
+               "the window binds the A4 reference");
+        auto* muteParameter = processor.parameters.getParameter(pid::tunerMute);
+        mute.getToggle().setToggleState(true, juce::sendNotificationSync);
+        expect(muteParameter->getValue() > 0.5f, "the Mute key mutes the tuner");
+        mute.getToggle().setToggleState(false, juce::sendNotificationSync);
+        reference.getSlider().setValue(432.0, juce::sendNotificationSync);
+        expectWithinAbsoluteError(UiModel(processor).getValue(pid::tunerReference), 432.0f, 0.51f, "A4 432 Hz");
+    }
+
+    void warningForMissingCapture()
+    {
+        beginTest("A session's missing capture shows the warning look on the Amp + Cab station");
+        juce::MemoryBlock blob;
+        expect(stateFixtures.getChildFile("session-schema0.bin").loadFileAsData(blob) && blob.getSize() > 8,
+               "precondition: state fixture");
+        UmbrielProcessor processor;
+        {
+            UiModel model(processor);
+            MainPanel panel(model);
+            expect(!panel.getChainRow().isCaptureWarning(), "no capture: no warning");
+            expectEquals(panel.getChainRow().getCaptureName().getText(), juce::String("No capture"));
+        }
+        processor.setStateInformation(blob.getData(), (int) blob.getSize());
+        expect(processor.getSlotReference(Slot::model).status == umbriel::state::SlotStatus::missing,
+               "precondition: the fixture's capture is missing");
+        UiModel model(processor);
+        MainPanel panel(model);
+        auto& row = panel.getChainRow();
+        expect(row.isCaptureWarning(), "missing: the warning look");
+        expect(row.getCaptureName().getText().startsWith("Missing: A2.nam"), "names it: " + row.getCaptureName().getText());
+        expect(row.getCaptureName().findColour(juce::Label::textColourId)
+                   == umbriel::ui::tokenColour(row, umbriel::ui::Token::warning),
+               "in the warning colour");
+        expect(row.getTab(Station::ampCab).getTitle().contains("Missing"), "and says so to screen readers");
+    }
+
+    // A readout source with the UiModel's two readout accessors, at chosen nonzero values.
+    struct FakeReadouts
+    {
+        float cpu = 0.0f, latency = 0.0f;
+        float getCpuLoad() const { return cpu; }
+        float getLatencyMs() const { return latency; }
+    };
+
+    void footerReadouts()
+    {
+        beginTest("The footer reads CPU and latency from the readouts, the host rate and the engine rate");
+        UmbrielProcessor processor;
+        processor.setRateAndBufferSizeDetails(44100.0, 256);
+        processor.prepareToPlay(44100.0, 256);
+        expect(processor.getLatencySamples() > 0, "precondition: 44.1 kHz reports a latency (the boundary resampler)");
+        UiModel model(processor);
+        {
+            // The real editor's footer shows the real processor's readouts (UiModel over U4's published values): the
+            // latency the processor reports to the host, in ms at 44.1 kHz (nonzero: the boundary resampler), and the
+            // audio callback's load after it processed (nonzero: a capture plays).
+            const double expectedMs = 1000.0 * processor.getLatencySamples() / 44100.0;
+            expectWithinAbsoluteError((double) model.getLatencyMs(), expectedMs, 1.0e-3, "precondition: the latency readout");
+            expect(processor.loadFile(Slot::model, juce::File(UMBRIEL_EXAMPLE_MODELS).getChildFile("A2.nam")).isEmpty(),
+                   "precondition: a capture loads");
+            juce::AudioBuffer<float> buffer(2, 256);
+            juce::MidiBuffer midi;
+            for (int k = 0; k < 200; ++k)
+            {
+                for (int i = 0; i < 256; ++i)
+                    buffer.setSample(0, i, 0.3f * (float) std::sin(2.0 * juce::MathConstants<double>::pi * 55.0 * (k * 256 + i) / 44100.0));
+                buffer.clear(1, 0, 256);
+                processor.processBlock(buffer, midi);
+            }
+            const float load = model.getCpuLoad();
+            expect(umbriel::ui::Footer::formatCpu(load) != umbriel::ui::Footer::formatCpu(0.0f),
+                   "precondition: a measurable CPU load (" + juce::String(load, 4) + ")");
+            WindowedEditor host(processor);
+            expect(host.editor != nullptr, "precondition: the editor opens");
+            if (host.editor != nullptr)
+            {
+                host.editor->refreshNow();
+                const auto text = host.editor->getMainPanel().getFooter().getText();
+                logMessage("  editor footer: " + text);
+                expect(text.contains(umbriel::ui::Footer::formatLatency((float) expectedMs)),
+                       "the editor's footer shows the reported latency (" + juce::String(expectedMs, 2) + " ms): " + text);
+                expect(!text.contains(umbriel::ui::Footer::formatLatency(0.0f)), "not a zero latency: " + text);
+                expect(text.contains(umbriel::ui::Footer::formatCpu(model.getCpuLoad())), "the CPU readout: " + text);
+                expect(!text.contains(umbriel::ui::Footer::formatCpu(0.0f)), "not a zero CPU load: " + text);
+                expect(text.contains("44.1 kHz") && text.contains("256"), "rate and block: " + text);
+                expect(text.contains("Engine 48 kHz"), "the engine rate");
+            }
+        }
+
+        // The same reading path (readoutsOf + refresh) over a source with nonzero values: a footer that ignores its
+        // source, or a readoutsOf that doesn't call it, fails here.
+        FakeReadouts source { 0.375f, 2.7f };
+        umbriel::ui::Footer fake(model, umbriel::ui::Footer::readoutsOf(source));
+        logMessage("  footer: " + fake.getText());
+        expect(fake.getText().contains("CPU 37.5 %"), "a CPU readout of 0.375 reads 37.5 %: " + fake.getText());
+        expect(fake.getText().contains("Latency 2.7 ms"), "a latency readout of 2.7 ms: " + fake.getText());
+        source.cpu = 0.5f;
+        source.latency = 11.6f;
+        fake.refresh();
+        expect(fake.getText().contains("CPU 50.0 %") && fake.getText().contains("Latency 11.6 ms"),
+               "refresh() follows the readouts: " + fake.getText());
+        processor.releaseResources();
+    }
+
+    void tunerNoteFits()
+    {
+        beginTest("The tuner's big note fits every note name (sharps too) and its octave follows the note");
+        UmbrielProcessor processor;
+        UiModel model(processor);
+        MainPanel panel(model);
+        panel.setBounds(0, 0, MainPanel::preferredWidth, MainPanel::preferredHeight);
+        auto& hero = panel.getHero();
+        expect(hero.getWidth() > 0, "precondition: the window is laid out");
+        const juce::Font noteFont { juce::FontOptions { umbriel::ui::HeroDisplay::tunerNoteHeight } };
+        const juce::Font centsFont { juce::FontOptions { umbriel::ui::HeroDisplay::tunerCentsHeight } };
+        int sharps = 0;
+        for (int semitone = 0; semitone < 12; ++semitone)
+        {
+            umbriel::analysis::TunerReading reading;
+            reading.hz = 440.0 * std::pow(2.0, (semitone - 9) / 12.0) / 8.0; // C1 .. B1
+            umbriel::analysis::Tuner::describeNote(reading, 440.0);
+            const juce::String name(reading.noteName);
+            sharps += name.containsChar('#') ? 1 : 0;
+            const auto layout = hero.getTunerNoteLayout(name);
+            const float width = juce::GlyphArrangement::getStringWidth(noteFont, name);
+            expect((float) layout.note.getWidth() >= width, name + ": the note box (" + juce::String(layout.note.getWidth())
+                                                                + " px) holds the note (" + juce::String(width, 1) + " px)");
+            expect((float) layout.octave.getX() >= (float) layout.note.getX() + width, name + ": the octave follows the note");
+            expect(layout.octave.getWidth() >= 10 && layout.octave.getRight() <= hero.getTunerMute().getX(),
+                   name + ": the octave has room before the Mute key");
+            expect((float) layout.rest.getWidth()
+                       >= juce::GlyphArrangement::getStringWidth(centsFont, "-50" + juce::String::fromUTF8("\xc2\xa2")),
+                   name + ": the cents fit after it");
+        }
+        expectEquals(sharps, 5, "precondition: the tuner names five sharps");
+    }
+
+    void timersStopWhenHidden()
+    {
+        beginTest("Nothing on the chain row or the pages runs a timer while hidden; the editor's tick stops when hidden");
+        UmbrielProcessor processor;
+        WindowedEditor host(processor);
+        auto* editor = host.editor.get();
+        expect(editor != nullptr && editor->getPeer() != nullptr, "precondition: the editor is in a window");
+        if (editor == nullptr)
+            return;
+        auto& panel = editor->getMainPanel();
+        // Sees components that are publicly a juce::Timer (a private Timer base is invisible to dynamic_cast), and the
+        // station pages' own UI timers (StationPage's private Timer, through isTicking()).
+        const auto runningTimers = [](juce::Component& root, bool onlyHidden)
+        {
+            int n = 0;
+            visitTree(root, [&](juce::Component& c)
+                      {
+                          const bool hiddenOk = !onlyHidden || !c.isShowing();
+                          if (auto* timer = dynamic_cast<juce::Timer*>(&c); timer != nullptr && timer->isTimerRunning() && hiddenOk)
+                              ++n;
+                          if (auto* page = dynamic_cast<umbriel::ui::StationPage*>(&c); page != nullptr && page->isTicking() && hiddenOk)
+                              ++n;
+                      });
+            return n;
+        };
+        for (auto s : umbriel::ui::allStations)
+        {
+            panel.selectStation(s);
+            editor->refreshNow();
+            expectEquals(runningTimers(panel.getPageHost(), true), 0,
+                         umbriel::ui::stationName(s) + " shown: no hidden page runs a timer");
+            auto* shown = dynamic_cast<umbriel::ui::StationPage*>(&panel.getPageHost().getPage(s));
+            expect(shown != nullptr && shown->isTicking(), umbriel::ui::stationName(s) + ": precondition: the shown page ticks");
+        }
+        expect(editor->isRefreshTimerRunning(), "precondition: the editor ticks while shown");
+        editor->setVisible(false);
+        expect(!editor->isRefreshTimerRunning(), "hidden: the editor's tick stops (the row and pages refresh from it)");
+        expectEquals(runningTimers(panel.getChainRow(), false) + runningTimers(panel.getPageHost(), false), 0,
+                     "hidden: no row or page timer runs");
+        editor->setVisible(true);
+        expect(editor->isRefreshTimerRunning(), "shown again: it ticks");
+    }
+
+    // Not a check: with UMBRIEL_WRITE_EDITOR_SHOTS=<dir> set, renders the real editor at 100 % (1440 x 900, dark, an A2
+    // capture at 48 kHz) with each station's page selected, as <dir>/editor-<station>.png, for looking at the layout.
+    void writeEditorShots()
+    {
+        const auto dir = juce::SystemStats::getEnvironmentVariable("UMBRIEL_WRITE_EDITOR_SHOTS", {});
+        if (dir.isEmpty())
+            return;
+        beginTest("Editor shots (UMBRIEL_WRITE_EDITOR_SHOTS)");
+        const juce::File out(dir);
+        expect(out.createDirectory().wasOk(), "the shots directory: " + dir);
+        UmbrielProcessor processor;
+        processor.setRateAndBufferSizeDetails(48000.0, 128);
+        processor.prepareToPlay(48000.0, 128);
+        expect(processor.loadFile(Slot::model, juce::File(UMBRIEL_EXAMPLE_MODELS).getChildFile("A2.nam")).isEmpty(),
+               "precondition: a capture loads");
+        UmbrielEditor::forgetInstanceSizesForTesting();
+        WindowedEditor host(processor);
+        auto* editor = host.editor.get();
+        expect(editor != nullptr && editor->getWidth() == 1440 && editor->getHeight() == 900,
+               "precondition: the editor at 100 %");
+        if (editor == nullptr)
+            return;
+        editor->setThemeVariant(umbriel::ui::ThemeVariant::dark);
+        for (auto s : umbriel::ui::allStations)
+        {
+            editor->getMainPanel().selectStation(s);
+            editor->refreshNow();
+            const auto image = editor->createComponentSnapshot(editor->getLocalBounds(), true, 1.0f);
+            auto name = umbriel::ui::stationName(s).toLowerCase().removeCharacters(" +").replaceCharacter(' ', '-');
+            const auto file = out.getChildFile("editor-" + name + ".png");
+            file.deleteFile();
+            juce::FileOutputStream stream(file);
+            juce::PNGImageFormat png;
+            expect(stream.openedOk() && png.writeImageToStream(image, stream), "wrote " + file.getFullPathName());
+            logMessage("  " + file.getFullPathName());
+        }
+        processor.releaseResources();
+    }
+};
+
+static ChainRowTests chainRowTests;
+} // namespace

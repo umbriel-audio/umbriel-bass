@@ -44,7 +44,7 @@ UmbrielEditor::UmbrielEditor(UmbrielProcessor& p)
     if (const auto it = instanceWidths().find(&p); it != instanceWidths().end())
         width = it->second;
     else if (settingsData.editorWidth > 0)
-        width = settingsData.editorWidth;
+        width = settingsData.editorWidthForBase(baseWidth); // same scale, even if saved under the pre-N3 base
     width = juce::jlimit(juce::roundToInt(baseWidth * minScale), juce::roundToInt(baseWidth * maxScale), width);
 
     setOpaque(true);
@@ -139,6 +139,11 @@ void UmbrielEditor::closeFirstRun()
     tick(true);
 }
 
+void UmbrielEditor::forgetInstanceSizesForTesting()
+{
+    instanceWidths().clear();
+}
+
 void UmbrielEditor::setSizeConstrained(int width, int height)
 {
     getConstrainer()->setBoundsForComponent(this, getBounds().withSize(width, height), false, false, true, true);
@@ -207,6 +212,7 @@ void UmbrielEditor::resized()
         (float) (getWidth() - baseWidth * uiScale) * 0.5f, (float) (getHeight() - baseHeight * uiScale) * 0.5f));
     instanceWidths()[&processor] = getWidth();
     settingsData.editorWidth = getWidth();
+    settingsData.editorBaseWidth = baseWidth;
 
     auto area = content.getLocalBounds();
     header.setBounds(area.removeFromTop(umbriel::ui::HeaderBar::height));

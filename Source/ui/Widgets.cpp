@@ -32,6 +32,8 @@ void MeterBar::setLevel(float normalised)
 void MeterBar::paint(juce::Graphics& g)
 {
     const auto area = getLocalBounds().toFloat();
+    if (const auto* theme = themeOf(*this))
+        return theme->drawSegmentedMeter(g, area, level, vertical, fill); // N3: segmented
     g.setColour(tokenColour(*this, Token::surfaceSunken));
     g.fillRoundedRectangle(area, 2.0f);
     const auto lit = vertical ? area.withTrimmedTop(area.getHeight() * (1.0f - level))

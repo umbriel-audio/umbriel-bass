@@ -101,6 +101,8 @@ juce_add_plugin(UmbrielBass
     BUNDLE_ID com.umbrielaudio.umbriel-bass
     FORMATS VST3 Standalone
     PRODUCT_NAME "Umbriel Bass"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icons/umbriel-bass-512.png"
+    ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icons/umbriel-bass-16.png"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
@@ -531,3 +533,32 @@ target_sources(UmbrielBassTests PRIVATE Tests/VersionFixtureTests.cpp)
 target_compile_definitions(UmbrielBassTests PRIVATE
     UMBRIEL_VERSION_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/Tests/fixtures/versions"
     UMBRIEL_PROJECT_VERSION="${PROJECT_VERSION}")
+# ---- N3 look (U1): theme tokens, moon knobs + keys (ThemeLookAndFeel), the Low orbit sigil and lockups -----------
+# The app icons (Resources/icons, ICON_BIG/ICON_SMALL above) are rendered by Source/ui/Brand.cpp; the "Look" tests
+# check they still match and rewrite them when UMBRIEL_WRITE_ICONS=<dir> is set.
+target_sources(UmbrielBass PRIVATE Source/ui/Brand.cpp)
+target_sources(UmbrielBassTests PRIVATE Source/ui/Brand.cpp Tests/LookTests.cpp)
+target_compile_definitions(UmbrielBassTests PRIVATE UMBRIEL_ICON_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Resources/icons")
+# ---- N3 station pages (U3): every parameter's home on the page below the chain row (createStationPage) -----------
+set(UMBRIEL_PAGES_SOURCES
+    Source/ui/pages/Pages.cpp
+    Source/ui/pages/InputPage.cpp
+    Source/ui/pages/CompPage.cpp
+    Source/ui/pages/EnvFilterPage.cpp
+    Source/ui/pages/SplitPage.cpp
+    Source/ui/pages/AmpCabPage.cpp
+    Source/ui/pages/EqPage.cpp
+    Source/ui/pages/TranslatePage.cpp
+    Source/ui/pages/OutputPage.cpp
+    Source/ui/pages/graphs/Graphs.cpp
+    Source/ui/pages/graphs/EqCurve.cpp)
+target_sources(UmbrielBass PRIVATE ${UMBRIEL_PAGES_SOURCES})
+target_sources(UmbrielBassTests PRIVATE ${UMBRIEL_PAGES_SOURCES} Tests/PagesTests.cpp)
+# ---- N3 editor structure (U2): chain row + mirrors, page host (its pages: UMBRIEL_PAGES_SOURCES above), footer ------
+set(UMBRIEL_N3_STRUCTURE_SOURCES Source/ui/row/Mirror.cpp Source/ui/ChainRow.cpp Source/ui/PageHost.cpp)
+target_sources(UmbrielBass PRIVATE ${UMBRIEL_N3_STRUCTURE_SOURCES})
+target_sources(UmbrielBassTests PRIVATE ${UMBRIEL_N3_STRUCTURE_SOURCES} Tests/ChainRowTests.cpp)
+target_compile_definitions(UmbrielBass PRIVATE UMBRIEL_EDITOR_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(UmbrielBassTests PRIVATE UMBRIEL_EDITOR_VERSION="${PROJECT_VERSION}")
+# ---- N3 readouts (U4): env cutoff, Low Glue GR, CPU load, latency ms -------------------------------------------------
+target_sources(UmbrielBassTests PRIVATE Tests/ReadoutTests.cpp)

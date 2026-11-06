@@ -129,6 +129,9 @@ void UmbrielProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
         currentSampleRate = sampleRate;
         currentBlockSize = juce::jmax(1, samplesPerBlock);
         scratch.assign((size_t) currentBlockSize, 0.0f);
+        // U4 readouts: the load starts at 0 for the new settings.
+        loadMeasurer.reset(currentSampleRate, currentBlockSize);
+        readoutHostRate.store(currentSampleRate, std::memory_order_relaxed);
 
         // Settles pending swaps and re-prepares the slots' models; one that can't run at the new settings is
         // dropped rather than letting the exception reach the host. Gains start at the current settings.
@@ -288,6 +291,10 @@ void UmbrielProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
         buffer.clear();
         return;
     }
+    if (numSamples <= 0)
+        return;
+    // U4 readouts: times this block against its real-time budget (two clock reads and a try-lock; no allocation).
+    const juce::AudioProcessLoadMeasurer::ScopedTimer loadTimer(loadMeasurer, numSamples);
 
     const auto parameters = currentParameters();
 
@@ -1117,6 +1124,29 @@ void UmbrielProcessor::publish(Slot slot, std::unique_ptr<NamModel> newModel, co
     else
         slotReferences.forget(slotIndex(slot));
 }
+
+// U4 readouts
+float UmbrielProcessor::getEnvCutoffReadoutHz() const noexcept
+{
+    return engine.getMeters().envCutoffHz.load(std::memory_order_relaxed);
+}
+
+float UmbrielProcessor::getLowGlueReductionReadoutDb() const noexcept
+{
+    return engine.getMeters().lowGlueReductionDb.load(std::memory_order_relaxed);
+}
+
+float UmbrielProcessor::getCpuLoadReadout() const noexcept
+{
+    return (float) loadMeasurer.getLoadAsProportion();
+}
+
+float UmbrielProcessor::getLatencyReadoutMs() const noexcept
+{
+    const double rate = readoutHostRate.load(std::memory_order_relaxed);
+    return rate > 0.0 ? (float) (1000.0 * getLatencySamples() / rate) : 0.0f;
+}
+// end U4 readouts
 
 void UmbrielProcessor::updateLatency()
 {

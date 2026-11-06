@@ -125,6 +125,13 @@ public:
     // Peak-hold meters (take each with exchange()) and the NaN guard's trip count, for the editor; any thread.
     engine::Engine::Meters& getMeters() { return engine.getMeters(); }
     int getNanTripCount() const { return engine.getNanTripCount(); }
+    // U4 readouts (N3 editor; any thread, real-time safe loads). The envelope filter's cutoff (Hz; 0 while off), Low
+    // Glue's gain reduction in the last block (dB, same sign as the comp meter; 0 unless heard), the audio callback's
+    // smoothed load (0..1 of the block's real time; 0 before any block), the reported latency in ms at the host rate.
+    float getEnvCutoffReadoutHz() const noexcept;
+    float getLowGlueReductionReadoutDb() const noexcept;
+    float getCpuLoadReadout() const noexcept;
+    float getLatencyReadoutMs() const noexcept;
     // Message thread (the timer calls it). Runs the tuner on what the audio thread pushed and keeps the result,
     // which getTunerReading() returns.
     umbriel::analysis::TunerReading analyseTuner();
@@ -394,6 +401,10 @@ public:
     static umbriel::state::ModelReference toModelReference(const umbriel::state::RigSlot& slot);
     static umbriel::state::RigSlot toRigSlot(const umbriel::state::SlotReference& slot);
     // ---- end N23 ----
+    // ---- U2 structure: the station page this instance's editors showed last (editor-only, message thread, never in
+    // the session or a rig, so it can't change the sound; 0 = Input). It dies with the instance. ----
+    int editorStation = 0;
+    // ---- end U2 structure ----
 
     juce::AudioProcessorValueTreeState parameters;
 
@@ -427,6 +438,9 @@ private:
 
     double currentSampleRate = 48000.0;
     int currentBlockSize = 512;
+    // U4 readouts: reset in prepareToPlay; a ScopedTimer (no allocation) times each processBlock.
+    juce::AudioProcessLoadMeasurer loadMeasurer;
+    std::atomic<double> readoutHostRate { 0.0 };
     std::vector<float> scratch;
 
     // Every registry parameter's value, in registry order (state/ParamIds.h).

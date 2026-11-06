@@ -7,6 +7,8 @@
 // slot card's states (changed, missing, located), the EQ order, the UI settings file (round trip, damage, atomic write)
 // and its use for theme and size, resizing at a fixed aspect ratio, and the "embed my capture files" setting.
 
+#include <algorithm>
+#include <functional>
 #include <map>
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -155,8 +157,9 @@ private:
                 }
                 if (i % 25 == 0)
                     editor->setSizeConstrained(editor->getWidth() + (i % 2 == 0 ? 120 : -120), editor->getHeight());
-                if (i % 25 == 0)
-                    editor->getMainPanel().toggleDrawer(i % editor->getMainPanel().getNumDrawers());
+                if (i % 25 == 0) // N3: pages replaced the drawers; open a different page each time
+                    editor->getMainPanel().selectStation(
+                        umbriel::ui::allStations[(size_t) (i / 25) % std::size(umbriel::ui::allStations)]);
                 closeEditor(processor, editor);
                 expect(processor.getActiveEditor() == nullptr);
             }
@@ -262,8 +265,75 @@ private:
             expect(editor != nullptr);
             if (editor == nullptr)
                 return;
-            auto controls = editor->getMainPanel().getControls();
-            controls.push_back(&editor->getHeader().getQuality());
+            auto& panel = editor->getMainPanel();
+            const auto controls = panel.getControls();
+
+            // N3 binding rule: every registry parameter has exactly one BoundControl in the editor. The window holds
+            // the tuner's two; each page (all eight, hidden ones included) holds the rest; the header holds none (its
+            // Full / Lite is a mirror of Quality, which is bound on Amp + Cab).
+            std::function<void(juce::Component&, std::vector<BoundControl*>&)> collect =
+                [&](juce::Component& c, std::vector<BoundControl*>& out)
+            {
+                if (auto* control = dynamic_cast<BoundControl*>(&c))
+                    out.push_back(control);
+                for (auto* child : c.getChildren())
+                    collect(*child, out);
+            };
+            {
+                std::vector<BoundControl*> fromWindowAndPages, inWindow;
+                collect(panel.getHero(), inWindow);
+                fromWindowAndPages = inWindow;
+                for (auto s : umbriel::ui::allStations)
+                {
+                    std::vector<BoundControl*> onPage;
+                    collect(panel.getPageHost().getPage(s), onPage);
+                    expectGreaterThan((int) onPage.size(), 0, umbriel::ui::stationName(s) + ": its page binds controls");
+                    fromWindowAndPages.insert(fromWindowAndPages.end(), onPage.begin(), onPage.end());
+                }
+                juce::StringArray windowIds;
+                for (auto* control : inWindow)
+                    windowIds.add(control->getParameterId());
+                windowIds.sort(false);
+                expectEquals(windowIds.joinIntoString(","),
+                             juce::String(umbriel::params::tunerMute) + "," + umbriel::params::tunerReference,
+                             "the window binds exactly the tuner's Mute and A4");
+                std::map<juce::String, int> perId;
+                for (auto* control : fromWindowAndPages)
+                    ++perId[control->getParameterId()];
+                for (const auto& spec : umbriel::params::registry)
+                    expectEquals(perId[spec.id], 1, juce::String(spec.id) + ": BoundControls in the window and the pages");
+                expectEquals((int) perId.size(), (int) umbriel::params::registry.size(),
+                             "the window and the pages bind nothing outside the registry");
+                std::vector<BoundControl*> inHeader;
+                collect(editor->getHeader(), inHeader);
+                expectEquals((int) inHeader.size(), 0, "the header holds no BoundControl (Full / Lite is a mirror)");
+                expect(std::is_permutation(fromWindowAndPages.begin(), fromWindowAndPages.end(), controls.begin(),
+                                           controls.end()),
+                       "getControls() reports exactly the window's and the pages' BoundControls");
+            }
+
+            // N3: the pages hold their controls even while hidden; getControls() must find those too, and every
+            // BoundControl in the editor must be one it reports (the chain row's mirrors are not BoundControls).
+            int onHiddenPages = 0;
+            for (auto* control : controls)
+            {
+                bool shown = true;
+                for (juce::Component* c = control; c != nullptr && c != editor.get(); c = c->getParentComponent())
+                    shown = shown && c->isVisible();
+                onHiddenPages += shown ? 0 : 1;
+            }
+            expectGreaterThan(onHiddenPages, 0, "precondition: getControls() looks into the hidden pages");
+            {
+                std::function<int(juce::Component&)> countBound = [&](juce::Component& c)
+                {
+                    int n = dynamic_cast<BoundControl*>(&c) != nullptr ? 1 : 0;
+                    for (auto* child : c.getChildren())
+                        n += countBound(*child);
+                    return n;
+                };
+                expectEquals(countBound(editor->getMainPanel()) + countBound(editor->getHeader()), (int) controls.size(),
+                             "every BoundControl in the editor is one the panel reports");
+            }
 
             int bound = 0;
             juce::StringArray seen;
@@ -283,7 +353,7 @@ private:
                 checkRoundTrip(*control, *parameter);
                 ++bound;
             }
-            // Every parameter that exists today has a home on the main panel (header included).
+            // Every parameter that exists today has a home on the main panel (the window or a page).
             expectGreaterOrEqual(bound, (int) umbriel::params::registry.size(),
                                  "precondition: the panel bound every registry parameter");
             for (const auto& spec : umbriel::params::registry)
@@ -337,7 +407,10 @@ private:
             auto* liveMix = after.findControl(pid::compMix);
             expect(liveMix != nullptr && liveMix->isBound() && liveMix->isEnabled(), "existing compMix must be live");
 
-            // Without the injected lookup, the contract IDs are placeholders exactly while the registry lacks them.
+            // Without the injected lookup, the contract IDs are placeholders exactly while the registry lacks them. In
+            // Blend mode, where the Blend filters (cleanLpf, ampHpf) apply: the Split page greys them out in the others.
+            if (auto* mode = processor.parameters.getParameter(pid::mode))
+                mode->setValueNotifyingHost(mode->convertTo0to1((float) pid::modeBlend));
             umbriel::ui::UiModel real(processor);
             umbriel::ui::MainPanel today(real);
             auto* split = today.findControl("splitFreq");
@@ -468,6 +541,26 @@ private:
             expectEquals(capture.getNameLabel().getText(), juce::String("A2.nam"));
             expect(model.getSlotInfo(Slot::model).state == umbriel::ui::UiModel::SlotState::loaded);
             expect(editor->getHeader().getQuality().isEnabled(), "an A2 capture enables Full/Lite");
+            {
+                // The header's Full / Lite mirrors Quality: a click writes the parameter (one gesture) and the Amp + Cab
+                // page's bound control follows it.
+                auto* qualityParameter = processor.parameters.getParameter(umbriel::params::quality);
+                auto* bound = editor->getMainPanel().findControl(umbriel::params::quality);
+                expect(qualityParameter != nullptr && bound != nullptr, "precondition: Quality is bound on a page");
+                auto& header = editor->getHeader().getQuality();
+                expect(header.getNumKeys() == 2 && header.getKey(1).onClick != nullptr, "precondition: Full and Lite keys");
+                if (qualityParameter != nullptr && bound != nullptr && header.getNumKeys() == 2)
+                {
+                    header.getKey(1).onClick();
+                    expectEquals(juce::roundToInt(qualityParameter->convertFrom0to1(qualityParameter->getValue())), 1,
+                                 "Lite from the header");
+                    expectEquals(bound->getCombo().getSelectedItemIndex(), 1, "the page's Quality control follows");
+                    expect(header.getKey(1).getToggleState() && !header.getKey(0).getToggleState(), "the header shows Lite");
+                    header.getKey(0).onClick();
+                    expectEquals(juce::roundToInt(qualityParameter->convertFrom0to1(qualityParameter->getValue())), 0,
+                                 "Full again");
+                }
+            }
 
             model.clear(Slot::model);
             editor->refreshNow();
@@ -683,18 +776,19 @@ private:
         {
             ScratchDir scratch;
             UiSettings settings(scratch.dir);
-            for (const auto* text : { "", "not xml at all", "<UMBRIEL_UI_SETTINGS theme=\"dark\" editorWidth=",
-                                      "<OTHER theme=\"dark\" editorWidth=\"1400\"/>",
+            // N3: dark is the default, so the damaged files name the other theme.
+            for (const auto* text : { "", "not xml at all", "<UMBRIEL_UI_SETTINGS theme=\"light\" editorWidth=",
+                                      "<OTHER theme=\"light\" editorWidth=\"1400\"/>",
                                       "<UMBRIEL_UI_SETTINGS theme=\"purple\" editorWidth=\"-5\"/>",
                                       "<UMBRIEL_UI_SETTINGS editorWidth=\"999999999\"/>" })
             {
                 expect(settings.getFile().replaceWithText(text));
                 const auto data = settings.load();
-                expect(data.theme == ThemeVariant::light && data.editorWidth == 0,
+                expect(data.theme == ThemeVariant::dark && data.editorWidth == 0,
                        juce::String("defaults for: ") + text);
             }
-            expect(settings.save({ ThemeVariant::dark, 1300 }), "a damaged file is simply replaced");
-            expect(settings.load().theme == ThemeVariant::dark);
+            expect(settings.save({ ThemeVariant::light, 1300 }), "a damaged file is simply replaced");
+            expect(settings.load().theme == ThemeVariant::light);
         }
 
         beginTest("UI settings file: a failed write leaves the old file intact and no stray files");
@@ -735,7 +829,7 @@ private:
         expect(editor != nullptr);
         if (editor == nullptr)
             return;
-        editor->setThemeVariant(ThemeVariant::dark);
+        editor->setThemeVariant(ThemeVariant::light); // N3: not the default (dark), so it's provably saved
         editor->setSizeConstrained(1000, 536);
         const int firstWidth = editor->getWidth();
         closeEditor(first, editor);
@@ -745,7 +839,7 @@ private:
         expect(stateAfter == stateBefore, "theme and size must not change the session");
 
         const auto saved = umbriel::ui::UiSettings(umbriel::ui::UiSettings::defaultDirectory()).load();
-        expect(saved.theme == ThemeVariant::dark, "the theme is in the settings file");
+        expect(saved.theme == ThemeVariant::light, "the theme is in the settings file");
         expectEquals(saved.editorWidth, firstWidth, "the size is in the settings file");
 
         editor = openEditor(second);
@@ -753,7 +847,7 @@ private:
         if (editor == nullptr)
             return;
         expectEquals(editor->getWidth(), firstWidth, "a new instance opens at the last saved size");
-        expect(editor->getThemeVariant() == ThemeVariant::dark, "and in the saved theme");
+        expect(editor->getThemeVariant() == ThemeVariant::light, "and in the saved theme");
         editor->setSizeConstrained(1600, 857);
         const int secondWidth = editor->getWidth();
         expect(secondWidth != firstWidth, "precondition: a different size");
@@ -764,7 +858,7 @@ private:
         if (editor == nullptr)
             return;
         expectEquals(editor->getWidth(), firstWidth, "an instance reopens at its own size");
-        editor->setThemeVariant(ThemeVariant::light);
+        editor->setThemeVariant(ThemeVariant::dark);
         closeEditor(first, editor);
     }
 
@@ -827,15 +921,22 @@ private:
 
             const auto bounds = editor->getLocalBounds().expanded(1);
             int checked = 0;
-            for (auto* control : editor->getMainPanel().getControls())
+            // N3: one page shows at a time, so every station's page is opened in turn (the window's controls each time).
+            for (auto station : umbriel::ui::allStations)
             {
-                if (!control->isShowing() && !control->getParentComponent()->isVisible())
-                    continue;
-                const auto area = editor->getLocalArea(control, control->getLocalBounds());
-                expect(bounds.contains(area), label + ": " + control->getParameterId() + " is outside the editor");
-                ++checked;
+                editor->getMainPanel().selectStation(station);
+                for (auto* control : editor->getMainPanel().getControls())
+                {
+                    if (!control->isShowing() && !control->getParentComponent()->isVisible())
+                        continue;
+                    const auto area = editor->getLocalArea(control, control->getLocalBounds());
+                    expect(bounds.contains(area), label + ": " + control->getParameterId() + " is outside the editor ("
+                                                      + umbriel::ui::stationName(station) + " page)");
+                    ++checked;
+                }
             }
-            expectGreaterThan(checked, 20, "precondition: controls were checked");
+            expectGreaterThan(checked, 40, "precondition: controls were checked");
+            editor->getMainPanel().selectStation(umbriel::ui::Station::input);
         }
 
         // Text must be drawn as vectors at any scale: nothing in the editor caches itself as a bitmap.

@@ -3,7 +3,7 @@ id: realtime-safety
 name: Real-time safety
 status: shipped
 since: 2026-10-22 (a91785a)
-last-verified: 2026-10-30
+last-verified: 2026-11-05
 ---
 
 # Real-time safety
@@ -89,3 +89,6 @@ n/a
 - 2026-10-30 — soak review fixes: self-tests judge with the nightly's tolerances; short runs scale event intervals so
   state restores and the memory verdict always happen; steady-dropout and burst glitch verdicts beside the rate
   (076ba0b).
+- 2026-11-05 — processBlock times itself for the N3 CPU readout (AudioProcessLoadMeasurer::ScopedTimer: two clock
+  reads and a try-lock); the readouts test proves zero allocations and bit-identical output with and without reading
+  (uncommitted).

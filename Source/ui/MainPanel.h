@@ -3,90 +3,102 @@
 
 #pragma once
 
-// The designed main panel (spec §4.1), one signal line left to right: Input, hero display, Output on top; Comp,
-// Split, Amp, EQ below; one Advanced drawer at a time underneath. Controls bind to parameters by ID through the
-// UiModel; IDs that don't exist yet are disabled placeholders.
+// The N3 main panel ("frame + slots", 15 §4.1 UI direction 2026-11-05), under the header at the 1440 x 900 base size:
+// the window (low-end view + tuner) on top, the chain row (stations and effect chips, each a tab with its daily
+// controls as mirrors), the selected station's page below it, and the footer (CPU, latency, rates, a hint, the
+// credit and the version). Every registry parameter has exactly one BoundControl: the tuner's two in the window,
+// every other one on its page (the pages always exist, hidden while another one shows).
 
 #include "BoundControl.h"
+#include "ChainRow.h"
 #include "HeroDisplay.h" // N19: the sonar display, Split line, band handles, sum health, Listen, tuner
+#include "PageHost.h"
 #include "Widgets.h"
 
 namespace umbriel::ui
 {
+// Where the footer's CPU and latency come from: the UiModel's readouts in the editor (Footer::readoutsOf(model)).
+struct FooterReadouts
+{
+    std::function<float()> cpuLoad, latencyMs;
+};
+
+// The footer: CPU and latency (UiModel readouts), the host rate and block size, the engine rate, a hint line, the
+// "Captures from TONE3000" credit and the version.
+class Footer : public juce::Component
+{
+public:
+    Footer(UiModel& model, FooterReadouts readouts);
+    // Reads any source with getCpuLoad() and getLatencyMs() (the UiModel; a fake one in tests). `source` must outlive
+    // the footer.
+    template <typename Source>
+    static FooterReadouts readoutsOf(const Source& source)
+    {
+        return { [&source] { return source.getCpuLoad(); }, [&source] { return source.getLatencyMs(); } };
+    }
+    void refresh();
+    juce::String getText() const; // every field, in order (tests)
+    static juce::String formatCpu(float load);
+    static juce::String formatLatency(float ms);
+    static juce::String formatRate(double hostRate, int blockSize);
+    void paint(juce::Graphics&) override;
+
+private:
+    UiModel& model;
+    FooterReadouts readouts;
+    juce::String cpuText, latencyText, rateText, engineText;
+};
+
 class MainPanel : public juce::Component
 {
 public:
     explicit MainPanel(UiModel& model);
     ~MainPanel() override;
 
-    // Per UI tick, after UiModel::poll(). `slow` (a few times a second) also refreshes the slots and drawer dots.
+    // Per UI tick, after UiModel::poll(). `slow` (a few times a second) also refreshes slots, names and the footer.
     void refresh(bool slow);
     void showAutoAlignValues(); // N13
 
     void paint(juce::Graphics&) override;
     void resized() override;
 
-    // N33W: a third module row (Env filter, Extras) added 134 px to the original 600.
-    static constexpr int preferredWidth = 1210, preferredHeight = 734;
+    static constexpr int preferredWidth = 1440, preferredHeight = 840; // + the header's 60: 1440 x 900
+    static constexpr int windowHeight = 228, footerHeight = 30;
 
     // ---- For the editor and tests --------------------------------------------------------------------------------
+    // Every BoundControl: the tuner's two, then each page's (hidden pages included), in station order.
     std::vector<BoundControl*> getControls() const;
     BoundControl* findControl(const juce::String& id) const;
-    int getNumDrawers() const noexcept { return (int) drawers.size(); }
-    void toggleDrawer(int index);
-    int getOpenDrawer() const noexcept { return openDrawer; }
-    juce::String getDrawerTitle(int index) const;
-    SlotView& getSlotView(UiModel::Slot slot) noexcept { return slot == UiModel::Slot::model ? captureSlot : cabSlot; }
     HeroDisplay& getHero() noexcept { return hero; }
-    // N33W: the Extras module's Phone preview toggle (not a parameter) and its "audible on phone" readout.
-    juce::ToggleButton& getPhonePreviewToggle() noexcept { return phoneToggle; }
-    const juce::Label& getPhoneReadout() const noexcept { return phoneLabel; }
-    // Its visible caption: says the preview affects the output (and renders), in the warning colour while on.
-    const juce::Label& getPhoneWarning() const noexcept { return phoneWarning; }
+    ChainRow& getChainRow() noexcept { return chainRow; }
+    PageHost& getPageHost() noexcept { return pages; }
+    Footer& getFooter() noexcept { return footer; }
+    void selectStation(Station station) { pages.select(station); }
+
+    // Components the pages provide by component ID (pages own them; the panel finds them for refreshes and tests):
+    // "slot.capture", "slot.cab" (SlotView), "phonePreview" (a Button), "phoneWarning" (a Label).
+    static constexpr const char* captureSlotId = "slot.capture";
+    static constexpr const char* cabSlotId = "slot.cab";
+    static constexpr const char* phonePreviewId = "phonePreview";
+    static constexpr const char* phoneWarningId = "phoneWarning";
+    juce::Component* findPageComponent(const juce::String& componentId) const;
+    SlotView& getSlotView(UiModel::Slot slot) noexcept;
+    juce::Button& getPhonePreviewToggle() noexcept;
+    const juce::Label& getPhoneWarning() noexcept;
     // The slot card's contextual button: Reconnect (missing/failed) or "Use this file" (changed).
     void runSlotAction(UiModel::Slot slot);
+    static void runSlotAction(UiModel& model, UiModel::Slot slot);
 
 private:
-    struct Drawer
-    {
-        juce::String buttonText;
-        juce::StringArray ids;
-        std::unique_ptr<juce::TextButton> button;
-        std::unique_ptr<ModulePanel> panel;
-    };
-
-    BoundControl& add(ModulePanel& module, const char* id, const juce::String& label,
-                      BoundControl::Shape placeholderShape = BoundControl::Shape::knob);
-    Drawer& addDrawer(ModulePanel& owner, const juce::String& buttonText, const juce::String& title,
-                      std::initializer_list<std::tuple<const char*, const char*, BoundControl::Shape>> controls);
-
     UiModel& model;
-    SlotLoader loader;
-    std::vector<std::unique_ptr<BoundControl>> controls;
-
-    ModulePanel inputModule { "Input", 1 }, outputModule { "Output", 3 }, compModule { "Comp", 3 },
-        splitModule { "Split", 3 }, ampModule { "Amp", 4 }, eqModule { "EQ", 4 };
     HeroDisplay hero { model };
-
-    MeterBar inputMeter, outputMeter, grMeter { false, Token::accent };
-    juce::TextButton calibrateButton { "Calibrate" }, phaseChip { "Phase" }, styleDefaults { "Style defaults" };
-    Lamp limiterLamp { "Limiter", Token::meterHot }, gateLamp { "Gate open", Token::meterLow },
-        nanLamp { "NaN guard", Token::warning };
-    juce::Label grLabel;
-    Cell outputMeterCell, compGrCell, inputMeterCell, calibrateCell, phaseCell;
-    SlotView captureSlot { "Capture" }, cabSlot { "Cab IR" };
-
-    // N33W: the envelope filter's simple layer and the Extras (Translate, Phone preview + "audible on phone").
-    // The Phone preview cell spans two columns, so its visible "affects the output" caption fits.
-    ModulePanel envModule { "Env filter", 6 }, extrasModule { "Extras", 4 };
-    juce::ToggleButton phoneToggle { "Phone preview" };
-    juce::Label phoneLabel, phoneWarning;
-    MeterBar phoneMeter { false, Token::accent };
-    Cell phoneCell, phoneMeterCell;
-    void showPhoneWarning();
-
-    std::vector<std::unique_ptr<Drawer>> drawers;
-    int openDrawer = -1;
+    ChainRow chainRow { model };
+    PageHost pages { model };
+    Footer footer { model, Footer::readoutsOf(model) };
+    // Stand-ins returned only when a page lacks the component (a test then fails on its state, never crashes).
+    SlotView missingSlot { "Missing" };
+    juce::ToggleButton missingToggle;
+    juce::Label missingLabel;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MainPanel)
 };

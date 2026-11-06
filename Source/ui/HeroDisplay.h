@@ -11,6 +11,7 @@
 #include <array>
 #include <optional>
 
+#include "BoundControl.h"
 #include "Sonar.h"
 #include "Widgets.h"
 
@@ -21,6 +22,13 @@ namespace umbriel::ui
 // the two grid fits around it (clamped to the grid's ends). Where one neighbour has no prediction it takes the other
 // only if that is the nearer one; nullopt when there is nothing to go on.
 std::optional<double> predictedNotchDb(const engine::autoalign::Table& table, double splitHz, bool lr4);
+
+// The tuner panel's big note row (HeroDisplay::getTunerNoteLayout): the note, its octave after it, the rest for the
+// cents and the flat/sharp words.
+struct TunerNoteLayout
+{
+    juce::Rectangle<int> note, octave, rest;
+};
 
 struct SumHealth
 {
@@ -72,7 +80,8 @@ public:
     enum class Style
     {
         line, // the Split line: a narrow full-height strip with a grab tab at the top
-        pill  // a band level: a small labelled pill
+        pill, // a band level: a small labelled pill
+        knob  // N3: a small moon knob (the chain row's mirrors, row/Mirror.h)
     };
     ParameterHandle(UiModel& model, const juce::String& parameterId, const juce::String& name, Style style);
     ~ParameterHandle() override;
@@ -195,10 +204,24 @@ public:
     const juce::String& getTunerDetail() const noexcept { return tunerDetail; }
     int getLitString() const noexcept { return litString; }
 
+    // ---- N3: the window's tuner panel (big note, cents scale, Hz) ----
+    // The tuner's Mute key and A4 reference are the window's own controls: the only BoundControls outside the pages.
+    BoundControl& getTunerMute() noexcept { return tunerMute; }
+    BoundControl& getTunerReference() noexcept { return tunerReference; }
+    // The Phase chip beside the sum readout: auto-align's state; a click re-aligns (disabled with no capture).
+    juce::TextButton& getPhaseChip() noexcept { return phaseChip; }
+    double getTunerCents() const noexcept { return tunerCents; }
+    bool hasTunerNote() const noexcept { return tunerHasNote; }
+    // Where the big note, its octave and the cents/flat-sharp text go, sized from the note's measured width so a sharp
+    // ("D#") is never clipped and the octave follows it instead of covering its second glyph.
+    TunerNoteLayout getTunerNoteLayout(const juce::String& note) const;
+    static constexpr float tunerNoteHeight = 64.0f, tunerOctaveHeight = 16.0f, tunerCentsHeight = 30.0f;
+
 private:
     void updateFromParameters();
     void layoutHandles();
     void syncListenButtons();
+    void showPhaseChip(const UmbrielProcessor::AlignChipInfo& chip);
 
     UiModel& model;
     SonarView sonar;
@@ -206,8 +229,14 @@ private:
     ListenButton soloClean, soloAmp, xray;
     ListenLatch latch;
     juce::Label sumCaption, sumLabel;
+    BoundControl tunerMute, tunerReference;
+    juce::TextButton phaseChip { "Phase" };
 
     juce::String tunerText { "--" }, tunerDetail, contextText;
+    juce::String tunerNote, tunerOctave, tunerHz;
+    double tunerCents = 0.0;
+    bool tunerHasNote = false;
+    juce::Rectangle<int> tunerArea, centsArea;
     int litString = -1;
     SumHealth health;
     engine::autoalign::Table lastTable;

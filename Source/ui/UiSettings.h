@@ -17,17 +17,29 @@ namespace umbriel::ui
 {
 struct UiSettingsData
 {
-    ThemeVariant theme = ThemeVariant::light;
+    ThemeVariant theme = ThemeVariant::dark; // N3: dark is the product theme, light a Settings option
     int editorWidth = 0; // 0: the editor's default size
     // N24: the first-run setup this machine has finished or skipped (0: never). A later build can raise
     // currentSetupVersion to offer a changed setup once more. Old files have no attribute and read as 0.
     int setupVersion = 0;
     static constexpr int currentSetupVersion = 1;
     bool isSetupDone() const noexcept { return setupVersion >= currentSetupVersion; }
+    // N3: the base layout width editorWidth was saved under. Files from before N3 have no attribute: they were saved
+    // under the 1210 px base, and read back at the same scale on the 1440 px base.
+    int editorBaseWidth = currentEditorBaseWidth;
+    static constexpr int legacyEditorBaseWidth = 1210, currentEditorBaseWidth = 1440;
+    // The saved size at the same scale on a base layout `baseWidth` wide (0: no saved size).
+    int editorWidthForBase(int baseWidth) const noexcept
+    {
+        if (editorWidth <= 0 || editorBaseWidth <= 0)
+            return 0;
+        return juce::roundToInt((double) editorWidth * baseWidth / editorBaseWidth);
+    }
 
     bool operator==(const UiSettingsData& other) const noexcept
     {
-        return theme == other.theme && editorWidth == other.editorWidth && setupVersion == other.setupVersion;
+        return theme == other.theme && editorWidth == other.editorWidth && setupVersion == other.setupVersion
+            && editorBaseWidth == other.editorBaseWidth;
     }
     bool operator!=(const UiSettingsData& other) const noexcept { return !(*this == other); }
 };

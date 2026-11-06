@@ -37,13 +37,16 @@ public:
     void setThemeVariant(umbriel::ui::ThemeVariant variant);
     umbriel::ui::ThemeVariant getThemeVariant() const noexcept { return lookAndFeel.getVariant(); }
 
-    static constexpr int baseWidth = umbriel::ui::MainPanel::preferredWidth;
-    static constexpr int baseHeight = umbriel::ui::HeaderBar::height + umbriel::ui::MainPanel::preferredHeight;
-    static constexpr double minScale = 0.75, maxScale = 2.0;
+    // N3: the base layout is 1440 x 900, drawn at 75-150 %.
+    static constexpr int baseWidth = umbriel::ui::UiSettingsData::currentEditorBaseWidth;
+    static constexpr int baseHeight = 900;
+    static constexpr double minScale = 0.75, maxScale = 1.5;
     // The scale the base layout is drawn at.
     float getUiScale() const noexcept { return uiScale; }
     // Resizes as a host or the corner handle does: through the constrainer (aspect ratio, min/max).
     void setSizeConstrained(int width, int height);
+    // Tests: forget every instance's remembered size (they are keyed by processor address, which a test can reuse).
+    static void forgetInstanceSizesForTesting();
     const umbriel::ui::UiSettingsData& getUiSettings() const noexcept { return settingsData; }
 
     // ---- N24: the first-run setup ----------------------------------------------------------------------------------

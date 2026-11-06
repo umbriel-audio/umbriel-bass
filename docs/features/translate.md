@@ -3,7 +3,7 @@ id: translate
 name: Translate
 status: building
 since: 2026-10-30
-last-verified: 2026-10-30
+last-verified: 2026-11-05
 ---
 
 # Translate
@@ -13,8 +13,8 @@ last-verified: 2026-10-30
 Translate makes your low end audible on phones and laptop speakers. It adds harmonics of the notes you play, so your
 ear hears the low note even on a speaker that can't play it. One knob, Translate 0–100 %. Advanced: harmonic range and
 character. A Phone preview lets you hear what a phone does to your tone, with an "audible on phone" reading. Both
-are wired into the plugin: an "Extras" area on the main panel holds Translate, the Phone preview toggle and the
-reading, with Range and Character in its Advanced drawer.
+are wired into the plugin: the Translate chip on the chain row (after EQ) shows the amount and opens the Translate
+page, which holds Amount, Range and Character, the hold-to-listen Phone preview key and the reading.
 
 **Phone preview is a monitoring aid that is never saved.** A plugin can't tell whether the host is monitoring or
 rendering, so while the toggle is on it changes the output, recordings and bounces included. It's never stored in a
@@ -124,6 +124,8 @@ pending (Peter: the same riff on a phone, Translate off vs on; and the defaults 
 
 ## Changelog
 
+- 2026-11-05 — N3 Translate page: Amount, Range, Character; the Phone preview becomes hold-to-listen (off on release,
+  focus loss, hiding, closing) with the visible "affects the output" note; the phone-speaker graph (uncommitted).
 - 2026-10-30 — Wired into the plugin: Translate taps the clean band after Low Glue and adds after the sum; phone
   preview as a never-saved runtime toggle with the "audible on phone" reading; parameters and the Extras area
   (e46c3b2).

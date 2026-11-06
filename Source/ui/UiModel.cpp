@@ -440,4 +440,54 @@ bool UiModel::userRigExists(const juce::String& name) const
     return processor.getRigLibrary().userRigExists(umbriel::state::RigLibrary::cleanName(name));
 }
 // ==== end N23 rigs ==============================================================================================
+
+// ==== U3 pages ====================================================================================================
+UiModel::CalibrationStatus UiModel::getCalibrationStatus() const
+{
+    const auto c = processor.getActiveCalibration();
+    CalibrationStatus s;
+    s.calibrated = c.calibrated;
+    s.profileName = c.profileId.isNotEmpty() ? c.profileName : juce::String();
+    s.gainDb = c.gainDb;
+    s.loudestPeakDb = c.loudestPeakDb;
+    return s;
+}
+
+juce::String UiModel::describeCalibration(const CalibrationStatus& s)
+{
+    if (s.calibrated)
+        return "Calibrated for " + s.profileName + ": gain " + juce::String(s.gainDb >= 0.0 ? "+" : "")
+               + juce::String(s.gainDb, 1) + " dB, loudest note at " + juce::String(s.loudestPeakDb, 1) + " dBFS";
+    if (s.profileName.isNotEmpty())
+        return s.profileName + " is not calibrated: Comp and Drive assume a loudest note of -12 dBFS";
+    return "Not calibrated: Comp and Drive assume a loudest note of -12 dBFS";
+}
+
+void UiModel::beginGesture(const juce::String& id)
+{
+    if (auto* parameter = findParameter(id))
+        parameter->beginChangeGesture();
+}
+
+void UiModel::setValueInGesture(const juce::String& id, float physical)
+{
+    if (auto* parameter = findParameter(id))
+        parameter->setValueNotifyingHost(parameter->convertTo0to1(physical));
+}
+
+void UiModel::endGesture(const juce::String& id)
+{
+    if (auto* parameter = findParameter(id))
+        parameter->endChangeGesture();
+}
+
+float UiModel::getDefaultValue(const juce::String& id) const
+{
+    if (auto* parameter = findParameter(id))
+        return parameter->convertFrom0to1(parameter->getDefaultValue());
+    if (const auto* spec = umbriel::params::find(id))
+        return spec->defaultValue;
+    return 0.0f;
+}
+// ==== end U3 pages ================================================================================================
 } // namespace umbriel::ui

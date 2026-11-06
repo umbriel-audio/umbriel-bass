@@ -29,8 +29,8 @@ when a control's name or behaviour changes, update both.
 
 - [Bass EQ](bass-eq.md) — post-amp, preamp-style 4-band EQ (Bass, Low-mid, High-mid, Treble) — shipped
 - Grunt / Attack — low and high shelves into the amp capture; in the [split amp](split-amp.md) — building
-- [Translate](translate.md) — harmonics that make the low end audible on small speakers, with a never-saved phone preview and an "audible on phone" reading; wired in (Extras area), listening sign-off pending — building
-- [Envelope filter](envelope-filter.md) — 4 Sounds (Funk, Growl, Tuba, Subtle), Sweep relative to your loudest note; wired in after the Comp, before the split (Env filter module), listening sign-off pending — building
+- [Translate](translate.md) — harmonics that make the low end audible on small speakers, with a never-saved phone preview and an "audible on phone" reading; wired in (Translate chip and page, hold-to-listen Phone preview), listening sign-off pending — building
+- [Envelope filter](envelope-filter.md) — 4 Sounds (Funk, Growl, Tuba, Subtle), Sweep relative to your loudest note; wired in after the Comp, before the split (Env filter chip and page with live response and cutoff graphs), listening sign-off pending — building
 
 ## Setup
 
@@ -39,7 +39,7 @@ when a control's name or behaviour changes, update both.
 
 ## Platform
 
-- [Editor](editor.md) — designed main panel (Input, hero display, Comp, Split, Amp, EQ, Output, Advanced drawers), light/dark themes, a Dev panel with every parameter one click away; resizable and sharp at any scale, keyboard and screen-reader accessible, theme and size remembered, slot cards with Locate…, Reconnect and Use this file; the hero display's sonar (30 fps cap, stops when hidden or idle) and tuner — building
+- [Editor](editor.md) — the N3 editor: header with the Umbriel mark, the window (sonar low-end view and tuner), the chain row (stations, effect chips, mirrors of the daily controls) and one page per station (every parameter's home, MORE folds, graphs, EQ curve editor, hold-to-listen Phone preview), footer with live CPU and latency; N3 look (black anodised + glass, moon knobs, machined keys, clean band teal, amp band ivory; 1440 x 900 at 75-150 %; dark default, light as a Settings option); a Dev panel with every parameter one click away; keyboard and screen-reader accessible, theme and size remembered, slot cards with Locate…, Reconnect and Use this file; awaiting Peter's look at the built editor — building
 - [Formats, CPU and ASIO](formats-and-platform.md) — VST3, CLAP and standalone on Windows, ASIO, AVX2 requirement, CPU cost; an unsigned installer and a zip on GitHub Releases (user data kept on uninstall) — shipped
 - [Standalone practice rig](standalone.md) — remembers your interface (with a notice if it's missing), an input picker with a "no signal" hint, autosave and crash recovery, one-click Safe DI, True DI and Tuner Mute — shipped
 - DSP block library — internal building blocks (crossover, filters, limiter) for the features above; not user-facing — building

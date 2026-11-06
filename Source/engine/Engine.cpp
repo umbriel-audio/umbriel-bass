@@ -104,6 +104,9 @@ bool Engine::prepare(double hostSampleRate, int maxHostBlockSize, const Paramete
     limiter.prepare(rate, block);
     nanGuard.prepare(rate, block);
     gateDetector.reset(); // settings jump to the initial ones
+    lowGlueHold = {};
+    readoutHoldSamples = std::max(1, (int) std::lround(readoutHoldSeconds * rate));
+    meters.lowGlueReductionDb.store(0.0f, std::memory_order_relaxed);
 
     lastCapturePresent = amp.hasActiveModel();
     lastSafeDi = initial.safeDi;
@@ -322,6 +325,8 @@ void Engine::processAtEngineRate(float* io, int numSamples)
         raise(meters.compGainReductionDb, comp.getBlockMaxGainReductionDb());
 
     processEnvelopeFilter(io, numSamples); // N33W: after Comp, before the split (full range)
+    meters.envCutoffHz.store(envSettings.enabled && !trueDiOnly ? (float) envFilter.getCutoffHz() : 0.0f,
+                             std::memory_order_relaxed);
 
     std::copy(io, io + numSamples, dry.begin());
     if (captureFullRange)
@@ -469,6 +474,21 @@ void Engine::processSplit(float* io, int numSamples)
         }
     if (split.isCleanHeard())
         raise(meters.lowGlueGainReductionDb, split.getGlueGainReductionDb());
+    // The readout shows only reduction that is applied (as the comp's): the detector also runs while Low Glue is off.
+    const bool glueApplied = split.isCleanHeard() && split.isGlueEnabled();
+    // Peak-held like the comp's meter, but without a resetting reader, so any number of readers may load it: a UI timer
+    // that samples one chunk in many (small host blocks) still sees every chunk's peak, and an oversized host block
+    // reports the max of all its chunks.
+    if (!glueApplied)
+        lowGlueHold = {};
+    else
+    {
+        lowGlueHold.currentMax = std::max(lowGlueHold.currentMax, split.getGlueGainReductionDb());
+        lowGlueHold.samplesInCurrent += numSamples;
+    }
+    meters.lowGlueReductionDb.store(std::max(lowGlueHold.previousMax, lowGlueHold.currentMax), std::memory_order_relaxed);
+    if (lowGlueHold.samplesInCurrent >= readoutHoldSamples)
+        lowGlueHold = { lowGlueHold.currentMax, 0.0f, 0 };
     // Amp band not heard (DI, Safe DI, no capture): a capture that went non-finite (or ran away) must not leave it in
     // the amp band's filters, to trip the guard (and quarantine a healthy capture) when the band is heard again. The
     // capture itself stays: if it is still broken when the band returns, the NaN guard quarantines it then.

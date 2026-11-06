@@ -14,6 +14,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "../PluginProcessor.h"
+#include "Contracts.h"
 
 namespace umbriel::ui
 {
@@ -221,6 +222,44 @@ public:
         testCurrentRig = {};
     }
     // ==== end N23 rigs ==========================================================================================
+
+    // ==== U2 structure: the footer's host rate and block size (0 before the host prepared the plugin) =========
+    double getHostSampleRate() const { return processor.getSampleRate(); }
+    int getHostBlockSize() const { return processor.getBlockSize(); }
+    // The station page this processor's editors showed last (an index into allStations; editor-only, never saved).
+    int getEditorStation() const { return processor.editorStation; }
+    void setEditorStation(int index) { processor.editorStation = index; }
+    // ==== end U2 structure ======================================================================================
+
+    // ==== Readouts (contract for the N3 editor; published by the audio thread, read here without locking) ========
+    // The envelope filter's cutoff right now (Hz, smoothed for display); 0 while the filter is off.
+    float getEnvCutoffHz() const { return processor.getEnvCutoffReadoutHz(); }
+    // Low Glue's gain reduction (dB, same sign convention as Readings::compGainReductionDb).
+    float getLowGlueReductionDb() const { return processor.getLowGlueReductionReadoutDb(); }
+    // The audio callback's load, 0..1 of the time a block may take (smoothed for display).
+    float getCpuLoad() const { return processor.getCpuLoadReadout(); }
+    // The latency the plugin reports to the host, in milliseconds at the host rate.
+    float getLatencyMs() const { return processor.getLatencyReadoutMs(); }
+    // ==== end readouts ==========================================================================================
+
+    // ==== U3 pages ================================================================================================
+    // The Input page's calibration status (over the processor's active calibration).
+    struct CalibrationStatus
+    {
+        bool calibrated = false;
+        juce::String profileName; // empty: no profile selected
+        double gainDb = 0.0;
+        double loudestPeakDb = -12.0; // the calibrated playing level (dBFS), or the -12 dBFS assumption
+    };
+    CalibrationStatus getCalibrationStatus() const;
+    static juce::String describeCalibration(const CalibrationStatus& status);
+    // A gesture spread over a drag (the EQ curve's points): begin on press, set while dragging, end on release.
+    void beginGesture(const juce::String& id);
+    void setValueInGesture(const juce::String& id, float physical);
+    void endGesture(const juce::String& id);
+    // The parameter's default in physical units (the registry's when absent).
+    float getDefaultValue(const juce::String& id) const;
+    // ==== end U3 pages ============================================================================================
 
 private:
     UmbrielProcessor& processor;

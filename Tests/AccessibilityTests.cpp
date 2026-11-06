@@ -15,6 +15,7 @@
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 #include "ui/UiSettings.h"
+#include "ui/pages/Pages.h"
 
 namespace
 {
@@ -154,6 +155,33 @@ private:
         int checked = 0;
         for (auto* control : controls)
         {
+            // N3: a choice a page shows as keys keeps its bound control hidden; the keys speak for it (each named
+            // "<parameter>: <item>", the selected one checked).
+            if (auto* keys = dynamic_cast<umbriel::ui::ChoiceKeys*>(control->getParentComponent());
+                keys != nullptr && !control->isVisible())
+            {
+                if (!keys->isShowing()) // on a hidden page (the editor is in a window, so isShowing() means shown)
+                    continue;
+                ++checked;
+                const auto id = control->getParameterId();
+                const int selected = control->isBound()
+                                         ? juce::roundToInt(control->getParameter()->convertFrom0to1(control->getParameter()->getValue()))
+                                         : -1;
+                expectGreaterThan(keys->getNumKeys(), 1, where + ": " + id + " has keys");
+                for (int k = 0; k < keys->getNumKeys(); ++k)
+                {
+                    auto* handler = keys->getKey(k).getAccessibilityHandler();
+                    expect(handler != nullptr, where + ": " + id + " key " + juce::String(k) + " has no accessibility handler");
+                    if (handler == nullptr)
+                        continue;
+                    if (control->isBound())
+                        expect(handler->getTitle().startsWith(control->getParameter()->getName(64)),
+                               where + ": " + id + " key named for its parameter: " + handler->getTitle());
+                    expect(handler->getCurrentState().isChecked() == (k == selected),
+                           where + ": " + id + " key " + juce::String(k) + ": only the selected item is checked");
+                }
+                continue;
+            }
             if (!control->isVisible() || !control->getParentComponent()->isVisible())
                 continue;
             ++checked;
@@ -199,14 +227,31 @@ private:
         expect(editor->getMainPanel().getAccessibilityHandler() != nullptr, "precondition: accessibility handlers exist");
 
         auto& panel = editor->getMainPanel();
-        int interactive = checkTree(*editor, "main panel");
-        int bound = checkBoundControls(*editor, "main panel");
-        for (int i = 0; i < panel.getNumDrawers(); ++i)
+        // N3: each station's page in turn (they replaced the drawers); the window's tuner controls show on every one,
+        // so they count once per page.
+        int interactive = 0, bound = 0;
+        for (auto station : umbriel::ui::allStations)
         {
-            panel.toggleDrawer(i);
-            interactive += checkTree(*editor, panel.getDrawerTitle(i));
-            bound += checkBoundControls(*editor, panel.getDrawerTitle(i));
-            panel.toggleDrawer(i);
+            panel.selectStation(station);
+            editor->refreshNow();
+            interactive += checkTree(*editor, umbriel::ui::stationName(station) + " page");
+            bound += checkBoundControls(*editor, umbriel::ui::stationName(station) + " page");
+            // And with its MORE fold open (the folded controls replace the graph).
+            if (auto* page = dynamic_cast<umbriel::ui::StationPage*>(&panel.getPageHost().getPage(station));
+                page != nullptr && page->getMoreButton() != nullptr)
+            {
+                page->setMoreOpen(true);
+                const auto where = umbriel::ui::stationName(station) + " page, MORE open";
+                auto* first = page->findControl(page->getMoreIds()[0]);
+                auto* fold = first != nullptr ? first->getParentComponent() : nullptr;
+                expect(fold != nullptr && fold->isShowing(), where + ": precondition: the fold shows");
+                if (fold != nullptr)
+                {
+                    interactive += checkTree(*fold, where);
+                    bound += checkBoundControls(*fold, where); // the folded controls only (the rest counted above)
+                }
+                page->setMoreOpen(false);
+            }
         }
         editor->setDevPanelShown(true);
         interactive += checkTree(*editor, "Dev panel");
@@ -220,7 +265,7 @@ private:
 
     void focusOrder()
     {
-        beginTest("Tab visits every control, in signal order: header, Input, Comp, Split, Amp, EQ, Output, drawer");
+        beginTest("Tab visits every control, in signal order: header, window, the chain row's stations, the open page");
         UmbrielProcessor processor;
         WindowedEditor host(processor);
         auto* editor = host.editor.get();
@@ -229,7 +274,8 @@ private:
             return;
         auto& panel = editor->getMainPanel();
 
-        const auto checkOrder = [&](const juce::String& where, int openDrawer)
+        // N3: the module grid and its drawers became the chain row and one page per station.
+        const auto checkOrder = [&](const juce::String& where, umbriel::ui::Station open)
         {
             juce::KeyboardFocusTraverser traverser;
             const auto order = traverser.getAllComponents(editor);
@@ -248,51 +294,80 @@ private:
                 const auto it = std::find(order.begin(), order.end(), c);
                 return it == order.end() ? -1 : (int) (it - order.begin());
             };
-            expect(indexOf(&editor->getHeader().getSettingsButton()) >= 0, where + ": Settings is reachable");
+            const int settings = indexOf(&editor->getHeader().getSettingsButton());
+            expect(settings >= 0, where + ": Settings is reachable");
 
-            const juce::StringArray moduleOrder { "Input", "Comp", "Split", "Amp", "EQ", "Output" };
-            std::vector<int> firstIndex((size_t) moduleOrder.size() + 1, -1);
-            int checked = 0, previousInModule = -1;
-            juce::String previousModule;
+            // The window's tuner controls, then the stations in signal order, then the open page's controls (in the
+            // page's own order); a hidden page's controls can't be reached.
+            auto& tunerMute = panel.getHero().getTunerMute().getFocusTarget();
+            int previous = indexOf(&tunerMute);
+            expect(previous > settings, where + ": the window's Tuner Mute comes after the header");
+            for (auto station : umbriel::ui::allStations)
+            {
+                const int index = indexOf(&panel.getChainRow().getTab(station));
+                expect(index > previous, where + ": " + umbriel::ui::stationName(station) + " is out of signal order");
+                previous = juce::jmax(previous, index);
+            }
+            int checked = 0, previousOnPage = previous;
             for (auto* control : panel.getControls())
             {
-                auto* module = dynamic_cast<umbriel::ui::ModulePanel*>(control->getParentComponent());
-                if (module == nullptr || !module->isVisible() || !control->isEnabled())
+                if (!control->isEnabled() || panel.getHero().isParentOf(control))
                     continue;
                 const int index = indexOf(&control->getFocusTarget());
+                if (!panel.getPageHost().getPage(open).isParentOf(control))
+                {
+                    expect(index < 0, where + ": " + control->getParameterId() + " (a hidden page) can be reached");
+                    continue;
+                }
+                if (!control->isShowing())
+                {
+                    // Hidden on the open page: folded under MORE (checked with MORE open below), or a choice the page
+                    // shows as keys, whose keys are reached instead, after the row.
+                    expect(index < 0, where + ": " + control->getParameterId() + " is hidden but can be reached");
+                    if (auto* keys = dynamic_cast<umbriel::ui::ChoiceKeys*>(control->getParentComponent()); keys != nullptr && keys->isShowing())
+                        for (int k = 0; k < keys->getNumKeys(); ++k, ++checked)
+                            expect(indexOf(&keys->getKey(k)) > previous,
+                                   where + ": " + control->getParameterId() + " key " + juce::String(k) + " can't be reached after the row");
+                    continue;
+                }
                 expect(index >= 0, where + ": " + control->getParameterId() + " can't be reached with Tab");
                 if (index < 0)
                     continue;
                 ++checked;
-                expect(index > indexOf(&editor->getHeader().getSettingsButton()),
-                       where + ": " + control->getParameterId() + " comes before the header");
-                const int moduleIndex = moduleOrder.contains(module->getTitleText())
-                                            ? moduleOrder.indexOf(module->getTitleText())
-                                            : moduleOrder.size(); // the open drawer
-                if (firstIndex[(size_t) moduleIndex] < 0)
-                    firstIndex[(size_t) moduleIndex] = index;
-                if (module->getTitleText() == previousModule)
-                    expect(index > previousInModule, where + ": " + control->getParameterId()
-                                                         + " is out of order within " + previousModule);
-                previousModule = module->getTitleText();
-                previousInModule = index;
+                expect(index > previousOnPage, where + ": " + control->getParameterId() + " is out of order on its page");
+                previousOnPage = index;
             }
-            expectGreaterThan(checked, 15, where + ": precondition: controls were checked");
-            for (size_t m = 1; m < firstIndex.size(); ++m)
-                if (firstIndex[m] >= 0 && firstIndex[m - 1] >= 0)
-                    expect(firstIndex[m] > firstIndex[m - 1],
-                           where + ": " + (m < (size_t) moduleOrder.size() ? moduleOrder[(int) m] : juce::String("the drawer"))
-                               + " comes before " + moduleOrder[(int) m - 1]);
-            if (openDrawer >= 0)
-                expect(firstIndex.back() > firstIndex[(size_t) moduleOrder.size() - 1], where + ": the drawer comes last");
+            expectGreaterThan(checked, open == umbriel::ui::Station::input ? 1 : 2, where + ": precondition: controls were checked");
+
+            // MORE open: every folded control is reached after the row.
+            if (auto* page = dynamic_cast<umbriel::ui::StationPage*>(&panel.getPageHost().getPage(open));
+                page != nullptr && page->getMoreButton() != nullptr)
+            {
+                page->setMoreOpen(true);
+                const auto withMore = traverser.getAllComponents(editor);
+                const auto at = [&withMore](juce::Component* c)
+                {
+                    const auto it = std::find(withMore.begin(), withMore.end(), c);
+                    return it == withMore.end() ? -1 : (int) (it - withMore.begin());
+                };
+                const int rowEnd = at(&panel.getChainRow().getTab(umbriel::ui::Station::output));
+                int folded = 0;
+                for (const auto& id : page->getMoreIds())
+                    if (auto* control = page->findControl(id); control != nullptr && control->isEnabled())
+                    {
+                        ++folded;
+                        expect(at(&control->getFocusTarget()) > rowEnd,
+                               where + ", MORE open: " + id + " can't be reached after the row");
+                    }
+                expectGreaterThan(folded, 0, where + ": precondition: MORE controls were checked");
+                page->setMoreOpen(false);
+            }
         };
 
-        checkOrder("main panel", -1);
-        for (int i = 0; i < panel.getNumDrawers(); ++i)
+        for (auto station : umbriel::ui::allStations)
         {
-            panel.toggleDrawer(i);
-            checkOrder(panel.getDrawerTitle(i), i);
-            panel.toggleDrawer(i);
+            panel.selectStation(station);
+            checkOrder(umbriel::ui::stationName(station) + " page", station);
         }
     }
 
@@ -386,11 +461,15 @@ private:
         header.setBounds(0, 0, umbriel::ui::MainPanel::preferredWidth, umbriel::ui::HeaderBar::height);
 
         std::vector<std::pair<juce::String, juce::Component*>> targets;
-        for (const auto* id : { pid::compAmount, pid::compOn, pid::compStyle })
+        // N3: Cab on is a choice box on Amp + Cab; Comp's Style shows as keys (its bound choice box is hidden).
+        for (const auto* id : { pid::compAmount, pid::compOn, pid::cabPlacement })
             if (auto* control = panel.findControl(id))
                 targets.push_back({ id, &control->getFocusTarget() });
+        if (auto* style = panel.findControl(pid::compStyle))
+            if (auto* keys = dynamic_cast<umbriel::ui::ChoiceKeys*>(style->getParentComponent()); keys != nullptr && keys->getNumKeys() > 0)
+                targets.push_back({ "Comp Style key", &keys->getKey(0) });
         targets.push_back({ "Settings button", &header.getSettingsButton() });
-        expectEquals((int) targets.size(), 4, "precondition: the targets exist");
+        expectEquals((int) targets.size(), 5, "precondition: the targets exist");
 
         for (const auto variant : { umbriel::ui::ThemeVariant::light, umbriel::ui::ThemeVariant::dark })
         {
