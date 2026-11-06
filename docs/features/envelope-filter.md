@@ -202,12 +202,12 @@ pending. Peter's gate: Funk and Growl must do the job on two basses (active and 
 - 2026-11-05 — Detector low cut default off → 60 Hz (Peter's ruling on the string-evenness result): registry default
   and its snapshot, the Funk Filter and Growl Filter starter rigs set 60 Hz, and the string-evenness test checks the
   0.5 oct bound at the registry default. Old sessions and rigs keep their saved value. A tone change for new
-  instances: low strings now open the filter as far as high ones (uncommitted).
+  instances: low strings now open the filter as far as high ones (3e21c5c).
 - 2026-11-05 — The deferred 16 §7 tests: no clicks vs a per-sample-exact reference, string evenness (bound at 60 Hz;
   off, the shipped default, pinned as a known gap; the low cut's default is a question for Peter), Split common-mode, shipped VST3 with the filter on; a bench entry. The no-clicks test found the 16-sample control grid
   short of −60 dB at Fast / Sweep 5 / k = 3.9, so the grid is now 4 samples (CPU 0.27 → 0.39 %). For Peter's ear: at
   Fast attacks the cutoff now follows the envelope 0.25 ms sooner and without 3 kHz-rate ramp steps; expected
-  inaudible (uncommitted).
+  inaudible (3e21c5c).
 - 2026-11-05 — N3 Env filter page: Sound keys draw each Sound's own shape from its defaults (Funk band-pass, Growl deep
   low-pass: the mockup's swap fixed), a live MORE summary, response and cutoff-over-time graphs (95e747c).
 - 2026-11-05 — The page's RESPONSE graph and Sound-key curves draw this filter's own small-signal ladder (feedback k

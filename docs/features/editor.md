@@ -374,18 +374,18 @@ n/a (no change to the sound; every control drives the same parameters as before)
   `docs/images/`; the shot mode now plays a synthetic bass riff through the processor and drives the editor's, the
   page's and the sonar's ticks so the displays show a signal, and also writes page, header, window, chain-row and
   light-theme shots (test-only; `docs/images/README.md`); ARCHITECTURE.md signal flow, threads and editor sections
-  brought up to date (uncommitted).
+  brought up to date (3e21c5c).
 - 2026-11-05 — F3 polish: page heads show the ON latch alone (the small "On" caption dropped, the latch on the
   title's line); the page area is N3's 1408 x 390 well (was 1400 x 382); the engine's peak-hold Low Glue meter
   (`Meters::lowGlueGainReductionDb`) is gated like the readout, so it reads 0 at Low Glue 0 % (`Readouts` "Low Glue gain
-  reduction: ... 0 when off (readout and meter)") (uncommitted).
+  reduction: ... 0 when off (readout and meter)") (3e21c5c).
 - 2026-11-05 — The EQ curve's faint live spectrum (lane F2): the engine's EQ-output tap read through
   `UiModel::readEqSpectrumTap`, drawn behind the points only while the page shows (see [Bass EQ](bass-eq.md))
-  (uncommitted).
+  (3e21c5c).
 - 2026-11-05 — On/off keys read their state: every toggle's key (page head latches, Mute, Gate, Limiter, Safe DI, True
   DI, the tuner's Mute and the MORE toggles) reads "On" or "Off" with its lamp, and the chain row's EQ key too; they
   used to read "On" whatever the state. Screen readers keep the parameter's name and On / Off. `ChainRow` "A toggle
   that is off never reads "On"..." (every bound toggle off, on, off; the row's EQ key; no off key anywhere in the
-  editor reads "On"); mutation-checked: a key fixed at "On" fails 80 checks (uncommitted).
+  editor reads "On"); mutation-checked: a key fixed at "On" fails 80 checks (3e21c5c).
 - 2026-11-05 — `docs/images` regenerated from the integrated editor (no "On" caption on the heads, the taller page
-  well, the EQ spectrum, On / Off keys); the shot mode now also drives the EQ spectrum's frame (uncommitted).
+  well, the EQ spectrum, On / Off keys); the shot mode now also drives the EQ spectrum's frame (3e21c5c).

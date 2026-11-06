@@ -57,4 +57,4 @@ pending
   allocation-free, bit-identical audio with or without a reader across host chunkings, latency unchanged, a sine's
   peak at its frequency, frames allocation-free, <= 30 fps, only while showing; shown again or opened after a note,
   no frame draws the old audio; a silent engine leaves it idle, no analysis or repaint; each mutation-checked)
-  (uncommitted).
+  (3e21c5c).

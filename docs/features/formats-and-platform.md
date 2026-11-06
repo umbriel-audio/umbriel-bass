@@ -100,4 +100,4 @@ n/a
 - 2026-10-23 — CLAP format (`4e5e01e`).
 - 2026-11-05 — Windows installer (unsigned) and zip with SHA-256 sums, draft GitHub releases from version tags,
   versioned session/rig fixtures, CHANGELOG and RELEASING (6e28c1c).
-- 2026-11-05 — installer AVX2 check: stops with a clear message on a processor without AVX2 (uncommitted).
+- 2026-11-05 — installer AVX2 check: stops with a clear message on a processor without AVX2 (3e21c5c).

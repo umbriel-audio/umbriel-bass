@@ -440,4 +440,4 @@ captures; the correction fading in after a load.
 - 2026-11-05 — Fizz Auto follows the cab as heard (1 - the cab's per-sample weight, its own 30 ms fade law) instead of
   the requested bypass, so a bypass deferred behind a cab swap's fade no longer brings the fizz in early ("Spectrum"
   tests: first difference at the heard switch, max step within the steady states across bypass, un-bypass, clear and
-  load; mutation-checked) (uncommitted).
+  load; mutation-checked) (3e21c5c).

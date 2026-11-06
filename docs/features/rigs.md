@@ -139,4 +139,4 @@ Limiter on/off and Comp Auto Gain fades, by ear while stepping rigs)
   switch tests measure the block boundary against unswitched references, cover modes, cabs, Comp/Limiter/Sub HPF and
   a cross-thread apply; non-ASCII rig names; accessible rig names (60c2b95).
 - 2026-11-05 — Funk Filter and Growl Filter set the envelope filter's Detector low cut to 60 Hz (the new default, so
-  every string sweeps alike); a rig file without the key now gets 60 Hz (uncommitted).
+  every string sweeps alike); a rig file without the key now gets 60 Hz (3e21c5c).
