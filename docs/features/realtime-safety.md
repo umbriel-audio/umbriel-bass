@@ -91,4 +91,4 @@ n/a
   (076ba0b).
 - 2026-11-05 — processBlock times itself for the N3 CPU readout (AudioProcessLoadMeasurer::ScopedTimer: two clock
   reads and a try-lock); the readouts test proves zero allocations and bit-identical output with and without reading
-  (uncommitted).
+  (95e747c).

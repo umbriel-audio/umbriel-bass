@@ -168,9 +168,9 @@ pending. Peter's gate: Funk and Growl must do the job on two basses (active and 
 ## Changelog
 
 - 2026-11-05 — N3 Env filter page: Sound keys draw each Sound's own shape from its defaults (Funk band-pass, Growl deep
-  low-pass: the mockup's swap fixed), a live MORE summary, response and cutoff-over-time graphs (uncommitted).
+  low-pass: the mockup's swap fixed), a live MORE summary, response and cutoff-over-time graphs (95e747c).
 - 2026-11-05 — The page's RESPONSE graph and Sound-key curves draw this filter's own small-signal ladder (feedback k
-  with the ring cap, the voicing taps, Bass keep, makeup), tested against the DSP's measured response (uncommitted).
+  with the ring cap, the voicing taps, Bass keep, makeup), tested against the DSP's measured response (95e747c).
 - 2026-10-30 — Wired into the plugin after the Comp and before the split, detector at the pre-comp tap, Sweep from
   the bass profile's loudest note; parameters, Sound macro, main-panel module and Advanced drawer (e46c3b2).
 - 2026-10-30 — Review fixes: the Sound macro runs only on a player's pick, never on automation. Calibration is kept

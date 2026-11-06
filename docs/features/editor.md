@@ -334,22 +334,22 @@ n/a (no change to the sound; every control drives the same parameters as before)
   tokens; dark default, silver light table kept as a Settings option), moon knobs per `style::KnobSize`, machined keys
   per `style::KeyKind` (key, latch, chip, tab), segmented meters, N3 menus / choice boxes / text boxes / scroll bars /
   tooltips, the Low orbit sigil (full, bold, hand-hinted 16 px) with horizontal and stacked lockups, app icons from the
-  Brand code, base layout 1440 x 900 at 75-150 % with old sizes migrated at the same scale; `Look` tests (uncommitted).
+  Brand code, base layout 1440 x 900 at 75-150 % with old sizes migrated at the same scale; `Look` tests (95e747c).
 - 2026-11-05 — N3 station pages (lane U3): `createStationPage` with all eight pages, every parameter but the tuner's
   bound once across them, MORE folds with the dot, EQ curve editor, Env filter live graphs (Funk/Growl shapes fixed),
-  hold-to-listen Phone preview, UiModel calibration status; tests category `Pages` (uncommitted).
+  hold-to-listen Phone preview, UiModel calibration status; tests category `Pages` (95e747c).
 - 2026-11-05 — U3 review fixes: Blend enabled in Split mode; Amp + Cab cards and controls stay put under MORE, new
   voicing graph; Input picker always shows the active profile; Env RESPONSE from the DSP's ladder; page timers and the
   Phone preview follow ancestors and detaching; idle history graphs don't repaint; EQ spectrum noted as not built
-  (uncommitted).
+  (95e747c).
 - 2026-11-05 — N3 structure: 1440 x 900 base, header relayout (brand slot, Rigs...), window with the tuner panel
   (Mute + A4 bound there), chain row with mirrors, page host (one page per station, editor-only selection), footer;
-  temporary legacy pages; ChainRow tests (uncommitted).
+  temporary legacy pages; ChainRow tests (95e747c).
 - 2026-11-05 — N3 review fixes: footer readouts through readoutsOf (tested with a nonzero source), tuner note box
-  sized to the note (sharps fit, octave after it), page memory on the processor instance (uncommitted).
+  sized to the note (sharps fit, octave after it), page memory on the processor instance (95e747c).
 - 2026-11-05 — N3 readouts behind UiModel (lane U4): envelope filter cutoff (Hz, 0 while off), Low Glue gain
   reduction (peak-held 50–100 ms on the audio thread so a 30 Hz read sees every block's peak, the comp meter's sign), CPU load (juce::AudioProcessLoadMeasurer, 0..1) and latency in ms;
-  published by the audio thread as relaxed atomics, never exchanged; category "Readouts" (uncommitted).
+  published by the audio thread as relaxed atomics, never exchanged; category "Readouts" (95e747c).
 - 2026-11-05 — N3 editor integrated: the station pages under the chain row (the temporary grid removed), the cards
   and the Phone preview found by component ID, the Phone preview hold-to-listen only (no latch path); Quality bound
   once, on Amp + Cab, with the header's Full / Lite a mirror (hint and error text kept); the brand lockup in the
@@ -358,4 +358,4 @@ n/a (no change to the sound; every control drives the same parameters as before)
   page sections, meters and graphs; the footer shows the real CPU and latency readouts; choice keys report the
   selected item to screen readers; tests extended for the binding rule (window + eight pages, exactly one per ID,
   none in the header), the footer's real readouts, MORE folds and choice keys in Tab order and accessibility, every
-  page in the resize check, page timers; editor shots via `UMBRIEL_WRITE_EDITOR_SHOTS` (uncommitted).
+  page in the resize check, page timers; editor shots via `UMBRIEL_WRITE_EDITOR_SHOTS` (95e747c).

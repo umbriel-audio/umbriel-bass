@@ -125,7 +125,7 @@ pending (Peter: the same riff on a phone, Translate off vs on; and the defaults 
 ## Changelog
 
 - 2026-11-05 — N3 Translate page: Amount, Range, Character; the Phone preview becomes hold-to-listen (off on release,
-  focus loss, hiding, closing) with the visible "affects the output" note; the phone-speaker graph (uncommitted).
+  focus loss, hiding, closing) with the visible "affects the output" note; the phone-speaker graph (95e747c).
 - 2026-10-30 — Wired into the plugin: Translate taps the clean band after Low Glue and adds after the sum; phone
   preview as a never-saved runtime toggle with the "audible on phone" reading; parameters and the Extras area
   (e46c3b2).
