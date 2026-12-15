@@ -423,4 +423,4 @@ n/a (no change to the sound; every control drives the same parameters as before)
   Cab lanes follow what plays..." (it caught the constructor overwriting the "DI" caption while it was being written).
   The shot mode also writes the chain row in Amp and DI modes.
   `ChainRow` "The selected station's tab stays within the page's sides..."; mutation-checked: a page that draws its
-  own closed outline again and Input back at the window's edge fail 9 checks (uncommitted).
+  own closed outline again and Input back at the window's edge fail 9 checks (b1e71f4).
