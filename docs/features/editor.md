@@ -432,4 +432,4 @@ n/a (no change to the sound; every control drives the same parameters as before)
   own closed outline again and Input back at the window's edge fail 9 checks (b1e71f4).
 - 2026-12-15 — The Dev panel moved from a header key to **Settings > Developer panel** (ticked while it shows), with
   a "Back to the editor" key on the panel; the header's keys got its room. `UI` "The Dev panel has exactly one
-  control per registry parameter; it opens from Settings and has a way back" (uncommitted).
+  control per registry parameter; it opens from Settings and has a way back" (245e0f5).

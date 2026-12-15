@@ -147,4 +147,4 @@ Limiter on/off and Comp Auto Gain fades, by ear while stepping rigs
   that runs out of its 5 s (a Debug or sanitizer build, a busy runner) plays the polarity + delay fallback, which for
   the A2 example picks the other polarity, so instances stopped agreeing: CI's ASan/UBSan job failed "polarity Auto ->
   Inverted (block 7): the switch changes the sound" (-38 dB) on `f713e84`. Shown locally: with the new precondition
-  and the old 5 s limit the Debug build fails it (the fit was a fallback). No product change (uncommitted).
+  and the old 5 s limit the Debug build fails it (the fit was a fallback). No product change (245e0f5).
