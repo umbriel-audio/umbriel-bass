@@ -134,15 +134,22 @@ from -50 to +50 cents. It reads down to drop A on a five-string. Details: [Gate 
 
 The chain row is your signal path, left to right. Each **station** (Input, Split, Amp + Cab, EQ, Output) and each
 effect **chip** (Comp and Env filter in the **PRE** tray before the split, Translate in the **POST** tray after EQ)
-is a tab: click its name, or Tab to it and press Space, and its page opens below. The open one is outlined and its
-plate runs down into the page.
+is a tab: click its name, or Tab to it and press Space, and its page opens below. The open one lights up, and its
+page rises into the row around it as one tab: around a station's own controls, or around the whole tray for a chip
+(the open chip is the outlined one).
+
+On the Amp + Cab station the two bands are drawn as the signal runs: it forks on the left, the amp lane goes through
+the capture, Drive and the amp level, the clean lane through Low Glue and the clean level, and they meet at the **+**
+on the right. A lane that isn't playing dims: the clean lane in Amp mode, the amp lane whenever your DI is what you
+hear (DI mode, Safe DI, True DI, or no capture loaded), when the lower lane reads **DI**. The dimmed knobs still work,
+so you can set them before you switch back.
 
 The knobs and keys on the row are the controls you reach for daily. They're the same settings as on the pages (move
 one and the other follows), and your DAW's automation moves them too.
 
 | Station or chip | On the row |
 |---|---|
-| **Input** | **Trim** and the input meter. **Calibrate!** (accent) while your bass isn't calibrated, a quiet **Calibrate** once it is |
+| **Input** | **Trim** and the input meter. **Calibrate**, lit in the accent colour while your bass isn't calibrated and quiet once it is |
 | **Comp** chip | A lamp (on/off), the Amount in dB and a small gain-reduction bar |
 | **Env filter** chip | A lamp and the selected Sound (Funk, Growl, Tuba, Subtle) |
 | **Split** | The **Split** knob (it becomes **Blend** in Blend mode) and the **Mode** keys: Split, Blend, Amp, DI |

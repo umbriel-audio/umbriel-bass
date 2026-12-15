@@ -274,15 +274,9 @@ void ThemeLookAndFeel::drawKey(juce::Graphics& g, juce::Rectangle<float> area, s
 
     if (kind == style::KeyKind::tab)
     {
-        // An engraved station name; the open one becomes a folder tab joined to its page below.
-        if (selected)
-        {
-            g.setColour(t[Token::surfaceRaised].withMultipliedAlpha(alpha));
-            g.fillRoundedRectangle(area, cornerRadius);
-            g.setColour(t[Token::accent].withMultipliedAlpha(alpha));
-            g.drawRoundedRectangle(area, cornerRadius, 1.0f);
-        }
-        else if (highlighted || down)
+        // An engraved station name. The open one lights (lamp and name): the panel draws its tab around it, joined
+        // to its page, so it gets no box of its own.
+        if (!selected && (highlighted || down))
         {
             g.setColour(t[Token::outline].withMultipliedAlpha(down ? 0.9f : 0.6f));
             g.fillRoundedRectangle(area, cornerRadius);

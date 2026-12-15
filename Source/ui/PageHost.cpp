@@ -9,7 +9,7 @@ namespace umbriel::ui
 {
 namespace
 {
-constexpr int keyWidth = 110, keyHeight = 26, keyMargin = 14;
+constexpr int keyWidth = 128, keyHeight = 26, keyMargin = 14;
 } // namespace
 
 PageHost::PageHost(UiModel& m, Factory factory) : model(m)
@@ -67,6 +67,7 @@ void PageHost::updateKeys()
     const bool hasPrevious = index > 0, hasNext = index + 1 < (int) std::size(allStations);
     previousKey.setVisible(hasPrevious);
     nextKey.setVisible(hasNext);
+    layoutKeys();
     if (hasPrevious)
     {
         const auto name = stationName(allStations[(size_t) index - 1]);
@@ -81,22 +82,22 @@ void PageHost::updateKeys()
     }
 }
 
-void PageHost::paint(juce::Graphics& g)
-{
-    const auto area = getLocalBounds().toFloat().reduced(0.5f);
-    g.setColour(tokenColour(*this, Token::surfaceRaised));
-    g.fillRoundedRectangle(area, 4.0f);
-    g.setColour(tokenColour(*this, Token::outline));
-    g.drawRoundedRectangle(area, 4.0f, 1.0f);
-}
-
 void PageHost::resized()
 {
     for (auto& page : pages)
         page->setBounds(getLocalBounds()); // hidden pages too: their controls are laid out (and testable)
+    layoutKeys();
+}
+
+// The < > keys sit at the page's top right; the last page's lone key takes the corner.
+void PageHost::layoutKeys()
+{
     auto keys = getLocalBounds().reduced(keyMargin).removeFromTop(keyHeight);
-    nextKey.setBounds(keys.removeFromRight(keyWidth));
-    keys.removeFromRight(8);
+    if (nextKey.isVisible())
+    {
+        nextKey.setBounds(keys.removeFromRight(keyWidth));
+        keys.removeFromRight(8);
+    }
     previousKey.setBounds(keys.removeFromRight(keyWidth));
 }
 } // namespace umbriel::ui

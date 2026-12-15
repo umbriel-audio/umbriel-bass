@@ -42,11 +42,12 @@ public:
     juce::TextButton& getNextKey() noexcept { return nextKey; }
     std::function<void(Station)> onSelected; // after the shown page changed (the chain row follows)
 
-    void paint(juce::Graphics&) override;
+    // No paint: the panel draws the page well, with the selected station's tab, as one shape under this component.
     void resized() override;
 
 private:
     void updateKeys();
+    void layoutKeys();
 
     UiModel& model;
     std::array<std::unique_ptr<juce::Component>, std::size(allStations)> pages;

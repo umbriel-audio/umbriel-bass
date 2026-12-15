@@ -101,6 +101,12 @@ UiModel::SlotInfo UiModel::getSlotInfo(Slot slot) const
             const auto description = processor.getDescription(slot);
             info.name = description.upToFirstOccurrenceOf("\n", false, false);
             info.detail = description.fromFirstOccurrenceOf("\n", false, false).replaceCharacter('\n', ' ');
+            {
+                const auto dot = NamModel::descriptionSeparator();
+                const auto rest = info.detail.fromFirstOccurrenceOf(dot, false, false);
+                info.summary = info.detail.upToFirstOccurrenceOf(dot, false, false)
+                               + (rest.isNotEmpty() ? dot + rest.upToFirstOccurrenceOf(dot, false, false) : juce::String());
+            }
             if (reference.status == SlotStatus::changed)
                 info.detail = "This file changed since the session was saved. " + info.detail;
             else if (reference.origin == umbriel::state::ModelOrigin::store)

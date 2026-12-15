@@ -692,18 +692,21 @@ const nam::SlimmableModel* NamModel::getSlimmable() const
 
 juce::String NamModel::describe() const
 {
+    // What a player reads on the capture's card, the most telling parts first (the chain row shows the first two):
+    // "A2 · 48 kHz · Full/Lite · loudness -26.4 dB". An A2 file's architecture is NAM's "SlimmableContainer".
     juce::StringArray parts;
-    parts.add(architecture.empty() ? juce::String("unknown arch") : juce::String(architecture));
+    parts.add(architecture.empty() ? juce::String("Unknown type")
+              : architecture == "SlimmableContainer" ? juce::String("A2") : juce::String(architecture));
 
-    const double rate = dsp->GetExpectedSampleRate();
-    parts.add(rate > 0.0 ? juce::String(rate / 1000.0, 1) + " kHz" : juce::String("rate unknown"));
+    const double kHz = dsp->GetExpectedSampleRate() / 1000.0;
+    parts.add(kHz > 0.0 ? juce::String(kHz, kHz == std::round(kHz) ? 0 : 1) + " kHz" : juce::String("rate unknown"));
 
     if (resampling)
         parts.add("resampling");
+    if (getSlimmable() != nullptr)
+        parts.add("Full/Lite");
     if (dsp->HasLoudness())
         parts.add("loudness " + juce::String(dsp->GetLoudness(), 1) + " dB");
-    if (getSlimmable() != nullptr)
-        parts.add("slimmable: Full/Lite");
 
-    return parts.joinIntoString(" | ");
+    return parts.joinIntoString(descriptionSeparator());
 }

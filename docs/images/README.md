@@ -20,8 +20,12 @@ $env:UMBRIEL_WRITE_EDITOR_SHOTS = "$env:TEMP\umbriel-shots"
 Remove-Item Env:UMBRIEL_WRITE_EDITOR_SHOTS
 ```
 
+Use the Release tests, as above, and not `-Gates`: the Debug run that follows writes the same files again, and a Debug
+build is far slower than real time, so its pictures show a pinned CPU readout and an unmeasured sum.
+
 It loads NAM Core's example A2 capture at 48 kHz, switches on Comp, the Env filter, EQ (with a small curve) and
 Translate, and plays a synthetic bass riff through the real processor while it drives the editor's tick, so the
 sonar, tuner, meters, history graphs and the EQ page's spectrum show a signal. It writes the files above (plus `editor-<station>.png`, the
-whole editor on each page, for layout checks) into that folder; copy the ones listed here into this folder. The code
+whole editor on each page, and `chain-row-mode-amp.png` / `chain-row-mode-di.png`, the chain row with the amp alone
+and with the DI playing, for layout checks) into that folder; copy the ones listed here into this folder. The code
 is `writeEditorShots()` in `Tests/ChainRowTests.cpp`. Keep the total under 3 MB.

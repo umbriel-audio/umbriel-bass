@@ -10,6 +10,7 @@ namespace umbriel::ui
 namespace
 {
 constexpr int margin = 20, gap = 8;
+constexpr float accentFade = 240.0f; // how far past the tab the accent runs along the page's edge
 
 void collectBoundControls(const juce::Component& root, std::vector<BoundControl*>& out)
 {
@@ -31,6 +32,61 @@ juce::Component* findById(const juce::Component& root, const juce::String& id)
             return found;
     }
     return nullptr;
+}
+
+// A quarter turn from the path's current point to `end`, around `corner`.
+void turnTo(juce::Path& path, juce::Point<float> corner, juce::Point<float> end)
+{
+    constexpr float k = 0.5523f;
+    const auto start = path.getCurrentPosition();
+    path.cubicTo(start + (corner - start) * k, end + (corner - end) * k, end);
+}
+
+// The page well with the selected station's tab rising out of its top edge, as one closed outline: from the page's
+// top edge up around the tab and back, then around the page. A tab within a fillet of the page's side (Input, Output)
+// runs straight up from that side instead of stepping in.
+juce::Path makeWell(juce::Rectangle<float> page, juce::Rectangle<float> tabArea)
+{
+    constexpr float r = 4.0f, fillet = 10.0f;
+    const float top = tabArea.getY(), edge = page.getY();
+    const bool flushLeft = tabArea.getX() - page.getX() < fillet + r, flushRight = page.getRight() - tabArea.getRight() < fillet + r;
+    const float a = flushLeft ? page.getX() : tabArea.getX(), b = flushRight ? page.getRight() : tabArea.getRight();
+
+    juce::Path outline;
+    if (flushLeft)
+        outline.startNewSubPath(a, edge);
+    else
+    {
+        outline.startNewSubPath(a - fillet, edge);
+        turnTo(outline, { a, edge }, { a, edge - fillet });
+    }
+    outline.lineTo(a, top + r);
+    turnTo(outline, { a, top }, { a + r, top });
+    outline.lineTo(b - r, top);
+    turnTo(outline, { b, top }, { b, top + r });
+    if (flushRight)
+        outline.lineTo(b, edge);
+    else
+    {
+        outline.lineTo(b, edge - fillet);
+        turnTo(outline, { b, edge }, { b + fillet, edge });
+    }
+    if (!flushRight)
+    {
+        outline.lineTo(page.getRight() - r, edge);
+        turnTo(outline, page.getTopRight(), { page.getRight(), edge + r });
+    }
+    outline.lineTo(page.getRight(), page.getBottom() - r);
+    turnTo(outline, page.getBottomRight(), { page.getRight() - r, page.getBottom() });
+    outline.lineTo(page.getX() + r, page.getBottom());
+    turnTo(outline, page.getBottomLeft(), { page.getX(), page.getBottom() - r });
+    if (!flushLeft)
+    {
+        outline.lineTo(page.getX(), edge + r);
+        turnTo(outline, page.getTopLeft(), { page.getX() + r, edge });
+    }
+    outline.closeSubPath();
+    return outline;
 }
 } // namespace
 
@@ -239,12 +295,24 @@ void MainPanel::refresh(bool slow)
 
 void MainPanel::paint(juce::Graphics& g)
 {
-    // The selected station's plate continues down into its page: the tab rises out of the page.
-    const auto station = chainRow.getStationBounds(pages.getSelected()) + chainRow.getPosition();
-    const auto neck = juce::Rectangle<int>(station.getX(), chainRow.getBottom() - 1, station.getWidth(),
-                                           pages.getY() - chainRow.getBottom() + 2);
+    // The page well and the selected station's tab are one shape with one outline, drawn here under the chain row
+    // and the page: the page's top edge turns up into the tab and comes back down, so nothing has to line up.
+    const auto tabArea = (chainRow.getTabBounds(pages.getSelected()) + chainRow.getPosition()).toFloat();
+    const auto well = makeWell(pages.getBounds().toFloat().reduced(0.5f), tabArea.reduced(0.5f, 0.0f).translated(0.0f, 0.5f));
     g.setColour(tokenColour(*this, Token::surfaceRaised));
-    g.fillRect(neck);
+    g.fillPath(well);
+    const juce::PathStrokeType line(1.0f);
+    g.setColour(tokenColour(*this, Token::outline));
+    g.strokePath(well, line);
+    // The accent runs around the tab and on along the page's own edge, fading with distance from the tab, so the
+    // page reads as the tab's and the far corners stay quiet.
+    const auto accent = tokenColour(*this, Token::accent);
+    const juce::Point<float> foot(tabArea.getCentreX(), (float) pages.getY());
+    const float solid = foot.getDistanceFrom(tabArea.getTopLeft()) + 4.0f, reach = solid + accentFade;
+    juce::ColourGradient glow(accent.withAlpha(0.6f), foot.x, foot.y, accent.withAlpha(0.0f), foot.x + reach, foot.y, true);
+    glow.addColour(solid / reach, accent.withAlpha(0.6f));
+    g.setGradientFill(glow);
+    g.strokePath(well, line);
     g.setColour(tokenColour(*this, Token::outline));
     g.fillRect(footer.getBounds().withHeight(1).translated(0, -2));
 }

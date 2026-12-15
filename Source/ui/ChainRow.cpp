@@ -12,23 +12,26 @@ namespace
 namespace pid = umbriel::params;
 
 // Each station's column at the base width (1440): x and width. The Pre tray holds Comp and Env filter, the Post tray
-// Translate; the trays' captions sit under their chips.
+// Translate; the trays' captions sit under their chips. Input and Output end at the page well's sides (16 and 1424),
+// so their tabs rise straight out of the page's corners.
 struct Column
 {
     int x, width;
 };
 constexpr std::array<Column, std::size(allStations)> columns { {
-    { 0, 104 },    // input
-    { 110, 100 },  // comp (Pre tray)
-    { 214, 124 },  // envFilter (Pre tray)
+    { 16, 104 },   // input
+    { 130, 100 },  // comp (Pre tray)
+    { 234, 124 },  // envFilter (Pre tray)
     { 396, 120 },  // split
     { 520, 386 },  // ampCab
     { 910, 112 },  // eq
-    { 1028, 128 }, // translate (Post tray)
-    { 1280, 160 }, // output
+    { 1032, 128 }, // translate (Post tray)
+    { 1262, 162 }, // output
 } };
-constexpr Column preTray { 108, 284 }, postTray { 1026, 250 };
+constexpr Column preTray { 124, 268 }, postTray { 1026, 232 };
+constexpr int dividers[] { 121, 394, 518, 908, 1024, 1260 };
 constexpr int grooveTop = 10, grooveHeight = 32, chipHeight = 44;
+constexpr int tabTop = 5; // a selected station's tab rises a little above the groove
 
 bool isChip(Station s) { return s == Station::comp || s == Station::envFilter || s == Station::translate; }
 
@@ -144,7 +147,7 @@ ChainRow::ChainRow(UiModel& m)
         label->setMinimumHorizontalScale(1.0f);
     }
 
-    // Input: Trim + meter, the Calibrate key (lit while uncalibrated).
+    // Input: Trim + meter, the Calibrate key (lit while uncalibrated; its text never changes).
     {
         auto& v = *views[(size_t) Station::input];
         calibrateKey.setTitle("Calibrate");
@@ -154,7 +157,7 @@ ChainRow::ChainRow(UiModel& m)
         v.add(calibrateKey);
         v.layout = [this, &v](juce::Rectangle<int>)
         {
-            v.tab.setBounds(2, grooveTop + 2, 96, grooveHeight - 4);
+            v.tab.setBounds(2, grooveTop + 2, 98, grooveHeight - 4);
             trim.setBounds(6, 48, 60, 72);
             inputMeter.setBounds(76, 52, 8, 60);
             calibrateKey.setBounds(6, 128, 92, 24);
@@ -186,6 +189,7 @@ ChainRow::ChainRow(UiModel& m)
         {
             split.setVisible(mode != pid::modeBlend);
             blend.setVisible(mode == pid::modeBlend);
+            updateLanes();
         };
         modeKeys.onChange(modeKeys.getIndex());
         v.layout = [this, &v](juce::Rectangle<int>)
@@ -201,7 +205,7 @@ ChainRow::ChainRow(UiModel& m)
     {
         auto& v = *views[(size_t) Station::ampCab];
         captureName.setFont(juce::FontOptions(14.0f).withStyle("Bold"));
-        cleanCaption.setText("CLEAN BAND", juce::dontSendNotification);
+        // Its text ("CLEAN BAND" or "DI") follows what plays: updateLanes().
         cleanCaption.setFont(juce::FontOptions(12.0f).withStyle("Bold"));
         v.add(captureName);
         v.add(captureState);
@@ -214,34 +218,69 @@ ChainRow::ChainRow(UiModel& m)
         v.layout = [this, &v](juce::Rectangle<int>)
         {
             v.tab.setBounds(8, grooveTop + 2, 150, grooveHeight - 4);
-            captureName.setBounds(14, 50, 176, 20);
-            captureState.setBounds(14, 72, 136, 18);
+            captureName.setBounds(26, 50, 164, 20);
+            captureState.setBounds(26, 72, 124, 18);
             irKey.setBounds(152, 72, 40, 20);
             drive.setBounds(204, 44, 62, 72);
-            ampLevel.setBounds(300, 44, 62, 70);
-            cleanCaption.setBounds(14, 136, 120, 20);
+            ampLevel.setBounds(300, 44, 62, 72);
+            cleanCaption.setBounds(20, 124, 92, 20);
             lowGlue.setBounds(204, 114, 62, 66);
             cleanLevel.setBounds(300, 114, 62, 66);
         };
         v.painter = [this, &v](juce::Graphics& g)
         {
-            // The capture box, the lanes and the sum node.
-            const auto box = juce::Rectangle<float>(8.0f, 46.0f, 190.0f, 50.0f);
+            // The capture box.
+            const auto box = juce::Rectangle<float>(20.0f, 46.0f, 178.0f, 50.0f);
             g.setColour(tokenColour(v, Token::surfaceSunken));
             g.fillRoundedRectangle(box, 3.0f);
             g.setColour(tokenColour(v, captureWarning ? Token::warning : Token::outline));
             g.drawRoundedRectangle(box, 3.0f, captureWarning ? 1.5f : 1.0f);
-            const float sumX = 376.0f, sumY = 112.0f;
-            g.setColour(tokenColour(v, Token::bandAmp).withAlpha(0.6f));
-            g.drawLine(270.0f, 80.0f, sumX - 6.0f, 80.0f, 1.5f);
-            g.drawLine(sumX, 80.0f, sumX, sumY - 6.0f, 1.5f);
-            g.setColour(tokenColour(v, Token::bandClean).withAlpha(0.6f));
-            g.drawLine(8.0f, 150.0f, sumX - 6.0f, 150.0f, 1.5f);
-            g.drawLine(sumX, 150.0f, sumX, sumY + 6.0f, 1.5f);
+
+            // The two bands as one signal path: the signal forks on the left, the amp lane runs through the capture,
+            // Drive and the amp level, the clean lane through Low Glue and the clean level, and they meet at the sum
+            // node on the right. A lane stops at each control on it and carries on after it, never under it.
+            const auto knobSpan = [](const MirrorKnob& knob)
+            {
+                const auto area = knob.getBounds().toFloat().withTrimmedBottom(26.0f);
+                const float reach = (juce::jmin(area.getWidth(), area.getHeight()) - 4.0f) * 0.5f + 3.0f;
+                return juce::Range<float>(area.getCentreX() - reach, area.getCentreX() + reach);
+            };
+            const auto laneY = [](const MirrorKnob& knob) { return knob.getBounds().toFloat().withTrimmedBottom(26.0f).getCentreY(); };
+            const float forkX = 9.0f, sumX = 372.0f, node = 6.0f, bend = 5.0f;
+            const float ampY = laneY(drive), cleanY = laneY(lowGlue), midY = (ampY + cleanY) * 0.5f;
+            const auto lane = [&](float y, float direction, std::initializer_list<juce::Range<float>> stops)
+            {
+                juce::Path p;
+                p.startNewSubPath(forkX, midY);
+                p.lineTo(forkX, y - direction * bend);
+                p.quadraticTo(forkX, y, forkX + bend, y);
+                for (const auto& stop : stops)
+                {
+                    p.lineTo(stop.getStart(), y);
+                    p.startNewSubPath(stop.getEnd(), y);
+                }
+                p.lineTo(sumX - bend, y);
+                p.quadraticTo(sumX, y, sumX, y - direction * bend);
+                p.lineTo(sumX, midY + direction * node);
+                return p;
+            };
+            const juce::PathStrokeType stroke(1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::butt);
+            constexpr float live = 0.6f, idle = 0.14f; // a lane that isn't playing now stays as a faint trace
+            g.setColour(tokenColour(v, Token::bandAmp).withAlpha(lanes != LaneState::di ? live : idle));
+            g.strokePath(lane(ampY, -1.0f, { { box.getX(), box.getRight() }, knobSpan(drive), knobSpan(ampLevel) }), stroke);
+            g.setColour(tokenColour(v, Token::bandClean).withAlpha(lanes != LaneState::ampOnly ? live : idle));
+            const float captionX = (float) cleanCaption.getX();
+            const float captionEnd = captionX + juce::GlyphArrangement::getStringWidth(cleanCaption.getFont(), cleanCaption.getText()) + 12.0f;
+            g.strokePath(lane(cleanY, 1.0f, { { captionX, captionEnd }, knobSpan(lowGlue), knobSpan(cleanLevel) }), stroke);
+            // In from Split, the fork, the sum node, and out to the EQ.
+            g.setColour(tokenColour(v, Token::engrave).withAlpha(0.7f));
+            g.drawLine(2.0f, midY, forkX, midY, 1.5f);
+            g.drawLine(sumX + node, midY, (float) v.getWidth() - 2.0f, midY, 1.5f);
             g.setColour(tokenColour(v, Token::ink));
-            g.drawEllipse(sumX - 6.0f, sumY - 6.0f, 12.0f, 12.0f, 1.5f);
-            g.drawLine(sumX - 3.0f, sumY, sumX + 3.0f, sumY, 1.2f);
-            g.drawLine(sumX, sumY - 3.0f, sumX, sumY + 3.0f, 1.2f);
+            g.fillEllipse(forkX - 2.5f, midY - 2.5f, 5.0f, 5.0f);
+            g.drawEllipse(sumX - node, midY - node, node * 2.0f, node * 2.0f, 1.5f);
+            g.drawLine(sumX - 3.0f, midY, sumX + 3.0f, midY, 1.2f);
+            g.drawLine(sumX, midY - 3.0f, sumX, midY + 3.0f, 1.2f);
         };
     }
     // EQ: On and the mini curve.
@@ -315,9 +354,13 @@ juce::Component& ChainRow::getStationView(Station station) noexcept
     return *views[(size_t) station];
 }
 
-juce::Rectangle<int> ChainRow::getStationBounds(Station station) const
+juce::Rectangle<int> ChainRow::getTabBounds(Station station) const
 {
-    return views[(size_t) station]->getBounds();
+    if (!isChip(station))
+        return views[(size_t) station]->getBounds().withTop(tabTop).withBottom(getHeight());
+    const auto& tray = station == Station::translate ? postTray : preTray;
+    const float sx = (float) getWidth() / (float) baseWidth;
+    return juce::Rectangle<int>(juce::roundToInt((float) tray.x * sx), grooveTop + grooveHeight, tray.width, 0).withBottom(getHeight());
 }
 
 std::vector<juce::Component*> ChainRow::getMirrors()
@@ -336,7 +379,7 @@ void ChainRow::updateCapture()
     switch (capture.state)
     {
         case State::empty: name = "No capture"; state = "DI only"; break;
-        case State::loaded: name = capture.name; state = capture.detail; break;
+        case State::loaded: name = capture.name; state = capture.summary; break;
         case State::missing: name = "Missing: " + capture.name; state = "Locate it on the page"; break;
         case State::failed: name = "Didn't load: " + capture.name; state = capture.detail; break;
         case State::changed: name = capture.name; state = "Changed since saved"; break;
@@ -351,6 +394,28 @@ void ChainRow::updateCapture()
                      : UiModel::needsLocate(ir.state) ? "Cab IR missing: " + ir.name : juce::String("No cab IR loaded"));
     irKey.setColour(juce::TextButton::textColourOffId,
                     tokenColour(*this, UiModel::needsLocate(ir.state) ? Token::warning : Token::ink));
+    capturePlays = capture.state == State::loaded || capture.state == State::changed;
+    views[(size_t) Station::ampCab]->repaint();
+}
+
+// The lanes show what plays (engine::ModeMix): both bands in Split and Blend; the amp alone in Amp; the untouched DI in
+// DI mode, with Safe DI or True DI on, or with no capture playing. An idle lane and its knobs dim (they still work).
+void ChainRow::updateLanes()
+{
+    const int mode = juce::roundToInt(model.getValue(pid::mode));
+    const bool di = mode == pid::modeDi || !capturePlays || model.getValue(pid::safeDi) > 0.5f || model.getValue(pid::trueDi) > 0.5f;
+    const auto now = di ? LaneState::di : mode == pid::modeAmp ? LaneState::ampOnly : LaneState::bands;
+    if (now == lanes && lanesShown)
+        return;
+    lanes = now;
+    lanesShown = true;
+    constexpr float idle = 0.35f;
+    for (auto* knob : { &drive, &ampLevel })
+        knob->setAlpha(lanes != LaneState::di ? 1.0f : idle);
+    for (auto* knob : { &lowGlue, &cleanLevel })
+        knob->setAlpha(lanes == LaneState::bands ? 1.0f : idle);
+    cleanCaption.setText(lanes == LaneState::di ? "DI" : "CLEAN BAND", juce::dontSendNotification);
+    cleanCaption.setAlpha(lanes == LaneState::ampOnly ? idle : 1.0f);
     views[(size_t) Station::ampCab]->repaint();
 }
 
@@ -463,13 +528,13 @@ void ChainRow::refresh(bool slow)
 
     const bool calibrated = model.isCalibrated();
     calibrateKey.setToggleState(!calibrated, juce::dontSendNotification);
-    calibrateKey.setButtonText(calibrated ? "Calibrate" : "Calibrate!");
     calibrateKey.setColour(juce::TextButton::textColourOffId, tokenColour(*this, calibrated ? Token::inkMuted : Token::accentStrong));
     calibrateKey.setTooltip(calibrated ? "Calibrated for " + model.getActiveProfileName() + ". Calibrate again or another bass."
                                        : "Not calibrated: Comp and Drive assume a loudest note of -12 dBFS. Calibrate takes under a minute.");
     calibrateKey.setDescription(calibrateKey.getTooltip());
 
     updateCapture();
+    updateLanes();
     updateNames();
     updateEqCurve();
 }
@@ -478,38 +543,41 @@ void ChainRow::paint(juce::Graphics& g)
 {
     const float sx = (float) getWidth() / (float) baseWidth;
     // The groove: one recessed channel the whole width, with engraved dividers between the stations.
-    const auto groove = juce::Rectangle<float>(0.0f, (float) grooveTop, (float) getWidth(), (float) grooveHeight);
-    g.setColour(tokenColour(*this, Token::surfaceSunken));
-    g.fillRect(groove);
-    g.setColour(tokenColour(*this, Token::outline));
-    g.fillRect(groove.withHeight(1.0f));
-    g.setColour(tokenColour(*this, Token::surfaceRaised));
-    g.fillRect(groove.withY(groove.getBottom() - 1.0f).withHeight(1.0f));
-    for (const auto x : { 106, 394, 518, 908, 1024, 1278 })
+    // The panel draws the selected station's tab (one shape with its page) under this row. A station's tab rises
+    // through the groove, so the groove and the dividers beside it stop there; a chip's tray tab stays under it.
+    const auto tab = getTabBounds(selected);
+    const bool throughGroove = !isChip(selected);
     {
-        const float px = (float) x * sx;
-        g.setColour(tokenColour(*this, Token::outline).darker(0.4f));
-        g.fillRect(px, groove.getY() + 4.0f, 1.0f, groove.getHeight() - 8.0f);
-        g.setColour(tokenColour(*this, Token::surfaceRaised).brighter(0.1f));
-        g.fillRect(px + 1.0f, groove.getY() + 4.0f, 1.0f, groove.getHeight() - 8.0f);
+        juce::Graphics::ScopedSaveState state(g);
+        if (throughGroove)
+            g.excludeClipRegion(tab);
+        const auto groove = juce::Rectangle<float>(0.0f, (float) grooveTop, (float) getWidth(), (float) grooveHeight);
+        g.setColour(tokenColour(*this, Token::surfaceSunken));
+        g.fillRect(groove);
+        g.setColour(tokenColour(*this, Token::outline));
+        g.fillRect(groove.withHeight(1.0f));
+        g.setColour(tokenColour(*this, Token::surfaceRaised));
+        g.fillRect(groove.withY(groove.getBottom() - 1.0f).withHeight(1.0f));
+        for (const auto x : dividers)
+        {
+            const float px = (float) x * sx;
+            if (throughGroove && px > (float) tab.getX() - 6.0f && px < (float) tab.getRight() + 4.0f)
+                continue;
+            g.setColour(tokenColour(*this, Token::outline).darker(0.4f));
+            g.fillRect(px, groove.getY() + 4.0f, 1.0f, groove.getHeight() - 8.0f);
+            g.setColour(tokenColour(*this, Token::surfaceRaised).brighter(0.1f));
+            g.fillRect(px + 1.0f, groove.getY() + 4.0f, 1.0f, groove.getHeight() - 8.0f);
+        }
     }
-    // The selected station rises: a raised plate behind it, open at the bottom toward its page.
-    const auto plate = getStationBounds(selected).toFloat().withTop(2.0f).withBottom((float) getHeight());
-    g.setColour(tokenColour(*this, Token::surfaceRaised));
-    g.fillRoundedRectangle(plate, 4.0f);
-    g.setColour(tokenColour(*this, Token::accent).withAlpha(0.6f));
-    g.drawLine(plate.getX(), plate.getBottom(), plate.getX(), plate.getY() + 4.0f, 1.0f);
-    g.drawLine(plate.getRight(), plate.getBottom(), plate.getRight(), plate.getY() + 4.0f, 1.0f);
-    g.drawLine(plate.getX() + 4.0f, plate.getY(), plate.getRight() - 4.0f, plate.getY(), 1.0f);
-    // The trays: a quiet floor under their chips and the caption (over a selected chip's plate, so it stays readable).
+    // The trays: a quiet floor under their chips and the caption, clear of a tray tab's sides.
     g.setFont(juce::FontOptions(12.0f).withStyle("Bold"));
     for (const auto& [tray, caption] : { std::pair { preTray, "PRE  before the split" }, std::pair { postTray, "POST  after EQ" } })
     {
-        const auto area = juce::Rectangle<float>((float) tray.x * sx, 96.0f, (float) tray.width * sx, 22.0f);
+        const auto area = juce::Rectangle<float>((float) tray.x * sx, 96.0f, (float) tray.width, 22.0f).reduced(10.0f, 0.0f);
         g.setColour(tokenColour(*this, Token::outline));
         g.fillRect(area.withY(area.getBottom()).withHeight(1.0f));
         g.setColour(tokenColour(*this, Token::inkMuted));
-        g.drawText(caption, area.reduced(4.0f, 0.0f), juce::Justification::centredLeft, true);
+        g.drawText(caption, area, juce::Justification::centredLeft, true);
     }
 }
 

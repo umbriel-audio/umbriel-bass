@@ -216,6 +216,10 @@ public:
     // ("D#") is never clipped and the octave follows it instead of covering its second glyph.
     TunerNoteLayout getTunerNoteLayout(const juce::String& note) const;
     static constexpr float tunerNoteHeight = 64.0f, tunerOctaveHeight = 16.0f, tunerCentsHeight = 30.0f;
+    // The cents reading's unit: small text after the number ("-3 cents"), lower case like the other units.
+    static constexpr float tunerCentsUnitHeight = 13.0f;
+    static constexpr int tunerCentsUnitGap = 5;
+    static constexpr const char* tunerCentsUnit = "cents";
 
 private:
     void updateFromParameters();

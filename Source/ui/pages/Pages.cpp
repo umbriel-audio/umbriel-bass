@@ -30,12 +30,15 @@ ChoiceKeys::Key::Key(ChoiceKeys& o, int i) : owner(o), index(i)
 
 void ChoiceKeys::Key::paintButton(juce::Graphics& g, bool highlighted, bool down)
 {
-    juce::TextButton::paintButton(g, highlighted, down);
-    if (owner.drawShape)
-    {
-        auto area = getLocalBounds().toFloat().reduced(10.0f, 6.0f);
-        owner.drawShape(g, index, area.removeFromBottom(area.getHeight() * 0.42f), getToggleState());
-    }
+    const auto* theme = themeOf(*this);
+    if (!owner.drawShape || theme == nullptr)
+        return juce::TextButton::paintButton(g, highlighted, down);
+    // A key with a shape: its name on the top line and the shape under it, never through it.
+    getLookAndFeel().drawButtonBackground(g, *this, findColour(juce::TextButton::buttonColourId), highlighted, down);
+    auto area = getLocalBounds().toFloat().reduced(10.0f, 4.0f);
+    const auto shape = area.removeFromBottom(16.0f);
+    theme->drawKeyText(g, area, getButtonText(), style::KeyKind::key, getToggleState(), highlighted, isEnabled());
+    owner.drawShape(g, index, shape.withTrimmedBottom(3.0f), getToggleState());
 }
 
 ChoiceKeys::ChoiceKeys(BoundControl& c, const juce::String& cap, int w, int h)

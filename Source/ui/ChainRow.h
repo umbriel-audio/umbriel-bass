@@ -47,8 +47,9 @@ public:
     Station getSelected() const noexcept { return selected; }
 
     StationTab& getTab(Station station) noexcept { return *tabs[(size_t) station]; }
-    // The station's (or chip's) area, in this component's coordinates: where its tab rises from.
-    juce::Rectangle<int> getStationBounds(Station station) const;
+    // Where the station's page rises into the row as a tab, in this component's coordinates, down to the row's bottom:
+    // a station's column from just above the groove, or (for a chip) its whole tray from under the groove.
+    juce::Rectangle<int> getTabBounds(Station station) const;
     juce::Component& getStationView(Station station) noexcept;
 
     // ---- Mirrors and readouts (for tests) ----
@@ -74,6 +75,11 @@ public:
     juce::Label& getCaptureName() noexcept { return captureName; }
     juce::Label& getCaptureState() noexcept { return captureState; }
     bool isCaptureWarning() const noexcept { return captureWarning; }
+    // What the Amp + Cab lanes carry now: both bands (Split, Blend), the amp alone (Amp), or the untouched DI (DI mode,
+    // Safe DI, True DI, or no capture playing). An idle lane and its knobs are dimmed.
+    enum class LaneState { bands, ampOnly, di };
+    LaneState getLaneState() const noexcept { return lanes; }
+    juce::Label& getCleanCaption() noexcept { return cleanCaption; }
     MeterBar& getCompGr() noexcept { return compGr; }
     // Every mirror on the row (knobs, keys, the Mode keys).
     std::vector<juce::Component*> getMirrors();
@@ -88,6 +94,7 @@ private:
     void updateNames();
     void updateChipLamps();
     void updateCapture();
+    void updateLanes();
     void updateEqCurve();
 
     UiModel& model;
@@ -102,7 +109,8 @@ private:
     MeterBar inputMeter, outputMeter, compGr { false, Token::accent };
     Lamp limitLamp { "LIMIT", Token::meterHot }, gateLamp { "GATE", Token::meterLow }, nanLamp { "NaN: reset", Token::warning };
     juce::Label diBadge, captureName, captureState, cleanCaption;
-    bool captureWarning = false;
+    bool captureWarning = false, capturePlays = false, lanesShown = false;
+    LaneState lanes = LaneState::di;
     juce::Path eqCurve;
     std::array<float, 5> eqShown { -1000.0f, 0.0f, 0.0f, 0.0f, 0.0f }; // on, bass, low-mid, high-mid, treble
 

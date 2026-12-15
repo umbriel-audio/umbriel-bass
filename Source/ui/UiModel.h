@@ -68,6 +68,7 @@ public:
         SlotState state = SlotState::empty;
         juce::String name;   // file name, or the saved file name when missing
         juce::String detail; // model description, the saved path when missing, or why it failed
+        juce::String summary; // loaded: the description's first two parts ("A2 · 48 kHz"), for the chain row
         juce::String note;   // after Locate...: says when the chosen file isn't the one the session saved
     };
     SlotInfo getSlotInfo(Slot slot) const;

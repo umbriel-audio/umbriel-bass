@@ -84,6 +84,8 @@ public:
     const nam::SlimmableModel* getSlimmable() const;
 
     juce::String describe() const;
+    // Between describe()'s parts: " · ".
+    static juce::String descriptionSeparator() { return juce::String::fromUTF8(" \xc2\xb7 "); }
 
 private:
     NamModel(std::unique_ptr<nam::DSP> dspToUse, const juce::File& sourceFile, std::string architectureName);

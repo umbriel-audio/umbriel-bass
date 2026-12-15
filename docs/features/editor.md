@@ -3,7 +3,7 @@ id: editor
 name: Editor (designed main panel + Dev panel)
 status: building
 since: 2026-10-29
-last-verified: 2026-11-05
+last-verified: 2026-12-15
 ---
 
 # Editor
@@ -105,6 +105,21 @@ keyboard and with a screen reader.
   1.0. Station names and chips are tabs (Space/Return too) with names like "Comp, on, 6.0 dB, GR 2.1 dB". The row's
   knobs and keys are **mirrors**: they read/write the parameter by ID (one host gesture per drag, click or key; they
   follow automation) and are never BoundControls.
+- **The open station's tab:** the page well and the tab are one shape with one outline, drawn by `MainPanel::paint`
+  (`makeWell`) under the row and the page host, which draw nothing of their own there: the page's top edge turns up
+  into the tab through a fillet and comes back down, teal around the tab and on along the page's edge, fading out
+  about 240 px past the tab so the page reads as the tab's. A
+  station's tab is its column, rising through the groove (`ChainRow::getTabBounds`; the groove and the dividers beside
+  it stop there) and its name lights with no box of its own; a chip's tab is its whole tray, under the groove, and
+  the open chip keeps its teal outline. Input and Output end at the well's sides, so their tabs run straight up from
+  the page's corners. On Amp + Cab the bands are one signal path: a fork, the amp lane through the capture box, Drive
+  and the amp level, the clean lane through its caption, Low Glue and the clean level, the sum node, each lane
+  stopping at a control and carrying on after it. The lanes follow what plays (`ChainRow::updateLanes`, from
+  `engine::ModeMix`): both bands in Split and Blend; in Amp the clean lane, its caption and its knobs dim; in DI mode,
+  with Safe DI or True DI on, or with no capture playing, the amp lane dims and the lower lane reads "DI" with Low
+  Glue and Clean dimmed (the DI skips them). Dimmed knobs still work. The capture box's second line is the
+  description's first two parts ("A2 · 48 kHz", `UiModel::SlotInfo::summary`); the page's card has the whole line
+  ("A2 · 48 kHz · Full/Lite · loudness -26.4 dB", `NamModel::describe`).
 - **Pages:** all eight are created once (`createStationPage`) and kept; one shows. The selected station is editor-only
   (Input, or the page this processor instance's editor showed last, held on the instance so it dies with it; never in
   the session); `<` `>` keys walk the chain.
@@ -389,3 +404,23 @@ n/a (no change to the sound; every control drives the same parameters as before)
   editor reads "On"); mutation-checked: a key fixed at "On" fails 80 checks (3e21c5c).
 - 2026-11-05 — `docs/images` regenerated from the integrated editor (no "On" caption on the heads, the taller page
   well, the EQ spectrum, On / Off keys); the shot mode now also drives the EQ spectrum's frame (3e21c5c).
+- 2026-12-14 — Visual pass on the open station's tab (Peter: "the lines don't connect right and it's tough to discern
+  what exactly is happening"): the tab and the page well are now one shape with one outline (`makeWell` in
+  `MainPanel`), replacing a plate, a neck and a page outline drawn by three components that never met; the selected
+  station name lost its second box; Input and Output moved in to the well's sides (their tabs used to overhang it);
+  a chip's tab is its tray. Amp + Cab's lanes redrawn as a connected path (fork, lanes that stop at each control,
+  sum node) instead of lines under the knobs and through the "CLEAN BAND" caption. Graph labels sit on backings and
+  out of the curves' way (Input, Output and Comp history readouts, the Env filter's "now" / "at rest" / "fully open",
+  Translate's range, units as "1.5 kHz"); the Env filter's Sound keys put the name above the shape, not through it;
+  header, Listen and page `<` `>` keys got room for their text, and the last page's lone `<` key takes the corner.
+  The teal runs on along the page's edge and fades with distance from the tab (Peter picked it over stopping at the
+  join and over a frame around the whole page: "B is clean").
+  The tuner reads "-3 cents" (the unit as small text on the number's baseline) instead of a cent sign, and the row's
+  Calibrate key no longer adds a "!" while uncalibrated (it is still lit); the tuner-fit test measures the new unit.
+  The Amp + Cab lanes follow what plays (Amp: the clean lane dims; DI mode, Safe DI, True DI or no capture: the amp
+  lane dims and the lower lane reads "DI"), and the capture line reads "A2 · 48 kHz · Full/Lite · loudness ..."
+  instead of NAM's class name and "|" separators, with the row showing the first two parts: `ChainRow` "The Amp +
+  Cab lanes follow what plays..." (it caught the constructor overwriting the "DI" caption while it was being written).
+  The shot mode also writes the chain row in Amp and DI modes.
+  `ChainRow` "The selected station's tab stays within the page's sides..."; mutation-checked: a page that draws its
+  own closed outline again and Input back at the window's edge fail 9 checks (uncommitted).

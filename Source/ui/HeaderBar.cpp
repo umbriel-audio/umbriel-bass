@@ -457,7 +457,7 @@ void HeaderBar::resized()
     brandSlot = area.removeFromLeft(260).withSizeKeepingCentre(260, 36);
     brandLockup.setBounds(brandSlot.withWidth(juce::jmin(brandSlot.getWidth(),
                                                          brand::BrandLockup::preferredWidthForHeight(brandSlot.getHeight()))));
-    area.removeFromLeft(80);
+    area.removeFromLeft(56);
 
     auto centred = [](juce::Rectangle<int> r, int h) { return r.withSizeKeepingCentre(r.getWidth(), h); };
     rigPrev.setBounds(centred(area.removeFromLeft(26), 28));
@@ -469,17 +469,17 @@ void HeaderBar::resized()
     rigSave.setBounds(centred(area.removeFromLeft(60), 28));
     area.removeFromLeft(6);
     rigsButton.setBounds(centred(area.removeFromLeft(70), 28));
-    area.removeFromLeft(84);
-    profileButton.setBounds(centred(area.removeFromLeft(130), 28));
+    area.removeFromLeft(64);
+    profileButton.setBounds(centred(area.removeFromLeft(156), 28));
     area.removeFromLeft(6);
-    calibrateHint.setBounds(centred(area.removeFromLeft(80), 28));
+    calibrateHint.setBounds(centred(area.removeFromLeft(96), 28));
 
-    devPanelButton.setBounds(centred(area.removeFromRight(84), 28));
+    devPanelButton.setBounds(centred(area.removeFromRight(100), 28));
     area.removeFromRight(8);
-    settingsButton.setBounds(centred(area.removeFromRight(90), 28));
+    settingsButton.setBounds(centred(area.removeFromRight(96), 28));
     area.removeFromRight(14);
     quality.setBounds(centred(area.removeFromRight(112), 28));
     area.removeFromRight(4);
-    qualityHint.setBounds(area.removeFromRight(110).reduced(0, 14));
+    qualityHint.setBounds(area.removeFromRight(88).reduced(0, 14));
 }
 } // namespace umbriel::ui

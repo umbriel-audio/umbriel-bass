@@ -809,7 +809,7 @@ void HeroDisplay::resized()
     auto listenRow = headerArea;
     for (auto* button : { &xray, &soloAmp, &soloClean })
     {
-        button->setBounds(listenRow.removeFromRight(juce::jmax(64, button->getBestWidthForHeight(22) + 8)).reduced(0, 1));
+        button->setBounds(listenRow.removeFromRight(juce::jmax(64, button->getBestWidthForHeight(22) + 20)).reduced(0, 1));
         listenRow.removeFromRight(6);
     }
     inner.removeFromTop(6);
@@ -915,11 +915,18 @@ void HeroDisplay::paint(juce::Graphics& g)
         g.setFont(juce::FontOptions(tunerOctaveHeight));
         g.drawText(tunerOctave, noteLayout.octave, juce::Justification::centredLeft, false);
         g.setColour(inTune ? tokenColour(*this, Token::accentStrong) : ink);
-        g.setFont(juce::FontOptions(tunerCentsHeight));
-        const auto cents = (tunerCents > 0.0 ? "+" : tunerCents < 0.0 ? "-" : "") + juce::String(std::abs(juce::roundToInt(tunerCents)))
-                           + juce::String::fromUTF8("\xc2\xa2");
-        g.drawText(cents, noteArea.removeFromTop(noteArea.getHeight() / 2 + 8), juce::Justification::bottomLeft, false);
+        // The reading as a number, its unit in small text after it on the number's baseline.
+        const juce::Font numberFont { juce::FontOptions(tunerCentsHeight) }, unitFont { juce::FontOptions(tunerCentsUnitHeight) };
+        const int rounded = juce::roundToInt(tunerCents); // the sign follows what is shown: never "-0"
+        const auto number = (rounded > 0 ? "+" : rounded < 0 ? "-" : "") + juce::String(std::abs(rounded));
+        auto centsLine = noteArea.removeFromTop(noteArea.getHeight() / 2 + 8);
+        g.setFont(numberFont);
+        g.drawText(number, centsLine, juce::Justification::bottomLeft, false);
+        centsLine.removeFromLeft(juce::roundToInt(juce::GlyphArrangement::getStringWidth(numberFont, number)) + tunerCentsUnitGap);
         g.setColour(muted);
+        g.setFont(unitFont);
+        g.drawText(tunerCentsUnit, centsLine.translated(0, -juce::roundToInt(numberFont.getDescent() - unitFont.getDescent())),
+                   juce::Justification::bottomLeft, false);
         g.setFont(juce::FontOptions(12.0f));
         const double off = std::abs(tunerCents);
         const juce::String how = off < 2.0 ? "in tune" : off < 8.0 ? (tunerCents < 0.0 ? "a hair flat" : "a hair sharp")

@@ -161,6 +161,8 @@ public:
         warningForMissingCapture();
         footerReadouts();
         pageWellFits();
+        tabJoinsPage();
+        lanesFollowWhatPlays();
         tunerNoteFits();
         stationMemoryDiesWithTheProcessor();
         timersStopWhenHidden();
@@ -741,9 +743,152 @@ private:
         editor->getMainPanel().selectStation(Station::input);
     }
 
+    // The selected station's tab and its page are one painted shape (the panel draws it; the row and the page host draw
+    // nothing of their own there). The tab has to stay within the page's sides, hold its station's controls (a chip's
+    // tab is its whole tray, under the groove), reach down to the page, and no line may cross where they join.
+    void tabJoinsPage()
+    {
+        beginTest("The selected station's tab stays within the page's sides and around its station's controls, a chip's tab "
+                  "is its tray, and the tab runs into the page with no line across the join");
+        UmbrielProcessor processor;
+        WindowedEditor host(processor);
+        auto* editor = host.editor.get();
+        expect(editor != nullptr);
+        if (editor == nullptr)
+            return;
+        editor->setSizeConstrained(UmbrielEditor::baseWidth, UmbrielEditor::baseHeight);
+        expectEquals(editor->getWidth(), 1440, "precondition: the base size");
+        auto& panel = editor->getMainPanel();
+        auto& row = panel.getChainRow();
+        auto& pages = panel.getPageHost();
+        const auto well = panel.getLocalArea(&pages, pages.getLocalBounds());
+        const auto ground = umbriel::ui::tokenColour(panel, umbriel::ui::Token::surfaceRaised);
+        const auto near = [](juce::Colour a, juce::Colour b)
+        {
+            return std::abs(a.getRed() - b.getRed()) <= 4 && std::abs(a.getGreen() - b.getGreen()) <= 4
+                   && std::abs(a.getBlue() - b.getBlue()) <= 4;
+        };
+        expect(row.getTabBounds(Station::comp) == row.getTabBounds(Station::envFilter), "the Pre tray's chips share its tab");
+        expect(row.getTabBounds(Station::translate) != row.getTabBounds(Station::comp), "the Post tray has its own");
+
+        for (auto station : umbriel::ui::allStations)
+        {
+            panel.selectStation(station);
+            const auto name = umbriel::ui::stationName(station);
+            const auto tabInRow = row.getTabBounds(station);
+            const auto tab = panel.getLocalArea(&row, tabInRow);
+            expect(tab.getX() >= well.getX() && tab.getRight() <= well.getRight(),
+                   name + ": the tab is within the page's sides: " + tab.toString());
+            expect(tab.getBottom() == row.getBottom() && well.getY() - tab.getBottom() <= 4, name + ": the tab reaches the page");
+
+            // Its station's controls are inside it (a chip sits on its tray tab's top edge).
+            auto& view = row.getStationView(station);
+            const bool chip = row.getTab(station).isChip();
+            int inside = 0;
+            for (auto* child : view.getChildren())
+            {
+                if (!child->isVisible() || child->getBounds().isEmpty())
+                    continue;
+                const auto area = row.getLocalArea(child, child->getLocalBounds());
+                expect(area.getX() >= tabInRow.getX() + 2 && area.getRight() <= tabInRow.getRight() - 2,
+                       name + ": " + child->getTitle() + " " + area.toString() + " is outside the tab " + tabInRow.toString());
+                if (!chip)
+                    expect(area.getY() >= tabInRow.getY(), name + ": " + child->getTitle() + " is above the tab");
+                ++inside;
+            }
+            expectGreaterThan(inside, 0, name + ": precondition: the station has controls");
+            if (chip)
+                expect(row.getTab(station).getBoundsInParent().getBottom() + view.getY() >= tabInRow.getY(),
+                       name + ": the chip touches its tray's tab");
+
+            // Painted: straight down from inside the tab's foot into the page it is one ground, with no line across;
+            // away from the tab the page keeps its top edge.
+            const auto shot = panel.createComponentSnapshot(panel.getLocalBounds(), true, 1.0f);
+            const int x = tab.getX() + 5;
+            int crossings = 0;
+            for (int y = tab.getBottom() - 6; y <= well.getY() + 6; ++y)
+                if (!near(shot.getPixelAt(x, y), ground))
+                    ++crossings;
+            expectEquals(crossings, 0, name + ": the tab runs into the page with no line across the join");
+            const int away = tab.getCentreX() < well.getCentreX() ? well.getRight() - 40 : well.getX() + 40;
+            bool edge = false;
+            for (int y = well.getY() - 1; y <= well.getY() + 1; ++y)
+                edge = edge || !near(shot.getPixelAt(away, y), ground);
+            expect(edge, name + ": away from the tab the page has its top edge");
+            expect(near(shot.getPixelAt(away, well.getY() + 4), ground), name + ": precondition: the page's ground");
+        }
+        panel.selectStation(Station::input);
+    }
+
+    // The Amp + Cab lanes are a picture of what plays (engine::ModeMix): they have to follow the mode, the bypasses and
+    // whether a capture plays at all, and the capture line has to read as a player's words, not NAM's class names.
+    void lanesFollowWhatPlays()
+    {
+        beginTest("The Amp + Cab lanes follow what plays: the DI with no capture, both bands in Split and Blend, the amp "
+                  "alone in Amp, the DI in DI mode and under Safe DI or True DI; the capture line reads plainly");
+        using Lanes = umbriel::ui::ChainRow::LaneState;
+        UmbrielProcessor processor;
+        processor.prepareToPlay(48000.0, 128);
+        UiModel model(processor);
+        MainPanel panel(model);
+        auto& row = panel.getChainRow();
+        const auto set = [&](const char* id, float physical)
+        {
+            auto* parameter = processor.parameters.getParameter(id);
+            parameter->setValueNotifyingHost(parameter->convertTo0to1(physical));
+            row.refresh(true);
+        };
+        const auto dimmed = [](juce::Component& c) { return c.getAlpha() < 0.9f; };
+
+        row.refresh(true);
+        expect(row.getLaneState() == Lanes::di, "no capture: the DI plays, whatever the mode");
+        expectEquals(row.getCleanCaption().getText(), juce::String("DI"));
+        expect(dimmed(row.getDrive()) && dimmed(row.getAmpLevel()) && dimmed(row.getLowGlue()) && dimmed(row.getCleanLevel()),
+               "no capture: every lane knob is dimmed");
+        set(pid::mode, (float) pid::modeSplit);
+        expect(row.getLaneState() == Lanes::di, "no capture, Split mode: still the DI");
+
+        expect(processor.loadFile(Slot::model, juce::File(UMBRIEL_EXAMPLE_MODELS).getChildFile("A2.nam")).isEmpty(),
+               "precondition: the A2 example capture loads");
+        set(pid::mode, (float) pid::modeSplit);
+        expect(row.getLaneState() == Lanes::bands, "a capture in Split: both bands");
+        expectEquals(row.getCleanCaption().getText(), juce::String("CLEAN BAND"));
+        expect(!dimmed(row.getDrive()) && !dimmed(row.getAmpLevel()) && !dimmed(row.getLowGlue()) && !dimmed(row.getCleanLevel()),
+               "Split: no lane knob is dimmed");
+        expectEquals(row.getCaptureState().getText(), juce::String::fromUTF8("A2 \xc2\xb7 48 kHz"), "the capture line");
+        const auto detail = model.getSlotInfo(UiModel::Slot::model).detail;
+        expect(detail.startsWith(row.getCaptureState().getText()) && detail.contains("Full/Lite") && detail.contains("loudness")
+                   && !detail.contains("Slimmable") && !detail.contains("|"),
+               "the card's line carries the rest in plain words: " + detail);
+
+        set(pid::mode, (float) pid::modeBlend);
+        expect(row.getLaneState() == Lanes::bands, "Blend: both bands");
+        set(pid::mode, (float) pid::modeAmp);
+        expect(row.getLaneState() == Lanes::ampOnly, "Amp: the amp alone");
+        expect(!dimmed(row.getDrive()) && !dimmed(row.getAmpLevel()) && dimmed(row.getLowGlue()) && dimmed(row.getCleanLevel())
+                   && dimmed(row.getCleanCaption()),
+               "Amp: the clean lane is dimmed, the amp lane isn't");
+        set(pid::mode, (float) pid::modeDi);
+        expect(row.getLaneState() == Lanes::di, "DI mode: the DI");
+        expect(dimmed(row.getDrive()) && dimmed(row.getLowGlue()) && !dimmed(row.getCleanCaption()), "DI: both lanes' knobs are dimmed");
+        expectEquals(row.getCleanCaption().getText(), juce::String("DI"));
+
+        set(pid::mode, (float) pid::modeSplit);
+        for (const char* bypass : { pid::safeDi, pid::trueDi })
+        {
+            expect(row.getLaneState() == Lanes::bands, "precondition: back to both bands");
+            set(bypass, 1.0f);
+            expect(row.getLaneState() == Lanes::di, juce::String(bypass) + " on: the DI");
+            set(bypass, 0.0f);
+        }
+        expect(row.getLaneState() == Lanes::bands, "the bypasses off: both bands again");
+        processor.releaseResources();
+    }
+
     void tunerNoteFits()
     {
-        beginTest("The tuner's big note fits every note name (sharps too) and its octave follows the note");
+        beginTest("The tuner's big note fits every note name (sharps too), its octave follows the note, and the cents with "
+                  "their unit fit after it");
         UmbrielProcessor processor;
         UiModel model(processor);
         MainPanel panel(model);
@@ -752,6 +897,9 @@ private:
         expect(hero.getWidth() > 0, "precondition: the window is laid out");
         const juce::Font noteFont { juce::FontOptions { umbriel::ui::HeroDisplay::tunerNoteHeight } };
         const juce::Font centsFont { juce::FontOptions { umbriel::ui::HeroDisplay::tunerCentsHeight } };
+        const juce::Font unitFont { juce::FontOptions { umbriel::ui::HeroDisplay::tunerCentsUnitHeight } };
+        const float centsWidth = juce::GlyphArrangement::getStringWidth(centsFont, "-50") + (float) umbriel::ui::HeroDisplay::tunerCentsUnitGap
+                                 + juce::GlyphArrangement::getStringWidth(unitFont, umbriel::ui::HeroDisplay::tunerCentsUnit);
         int sharps = 0;
         for (int semitone = 0; semitone < 12; ++semitone)
         {
@@ -767,9 +915,8 @@ private:
             expect((float) layout.octave.getX() >= (float) layout.note.getX() + width, name + ": the octave follows the note");
             expect(layout.octave.getWidth() >= 10 && layout.octave.getRight() <= hero.getTunerMute().getX(),
                    name + ": the octave has room before the Mute key");
-            expect((float) layout.rest.getWidth()
-                       >= juce::GlyphArrangement::getStringWidth(centsFont, "-50" + juce::String::fromUTF8("\xc2\xa2")),
-                   name + ": the cents fit after it");
+            expect((float) layout.rest.getWidth() >= centsWidth,
+                   name + ": the cents and their unit (" + juce::String(centsWidth, 1) + " px) fit after it");
         }
         expectEquals(sharps, 5, "precondition: the tuner names five sharps");
     }
@@ -931,6 +1078,14 @@ private:
             }
         }
         panel.selectStation(Station::ampCab);
+        // The chain row with the amp alone and with the DI playing (layout checks: the idle lane and its knobs dim).
+        for (const auto& [mode, name] : { std::pair { pid::modeAmp, "amp" }, std::pair { pid::modeDi, "di" } })
+        {
+            set(pid::mode, (float) mode);
+            play(BassRiff::loopSamples / 3);
+            write(panel.getChainRow(), juce::String("chain-row-mode-") + name + ".png");
+        }
+        set(pid::mode, (float) pid::modeSplit);
         editor->setThemeVariant(umbriel::ui::ThemeVariant::light);
         play(BassRiff::loopSamples);
         write(*editor, "editor-light.png");

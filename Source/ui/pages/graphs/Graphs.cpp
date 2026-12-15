@@ -22,6 +22,29 @@ juce::String hzText(double hz)
     return hz >= 1000.0 ? juce::String(hz / 1000.0, hz >= 10000.0 ? 0 : 1) + "k" : juce::String(juce::roundToInt(hz));
 }
 
+// "320 Hz", "1.5 kHz".
+juce::String hzWithUnit(double hz)
+{
+    return hz >= 1000.0 ? juce::String(hz / 1000.0, hz >= 10000.0 ? 0 : 1) + " kHz" : juce::String(juce::roundToInt(hz)) + " Hz";
+}
+
+// A label inside a plot, on a small backing in the plot's ground colour so a curve or line passing behind it never
+// strikes through the text. `anchor` is the text's left end, right end or centre (per `side`) at its mid-height;
+// the tag is kept inside `bounds`. Uses the graphics context's current font.
+void drawTag(juce::Graphics& g, const juce::String& text, juce::Point<float> anchor, juce::Justification side, juce::Colour ink,
+             juce::Colour ground, juce::Rectangle<float> bounds)
+{
+    const float width = juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), text) + 10.0f;
+    const float height = g.getCurrentFont().getHeight() + 4.0f;
+    const float x = side.testFlags(juce::Justification::left) ? anchor.x - 5.0f
+                    : side.testFlags(juce::Justification::right) ? anchor.x - width + 5.0f : anchor.x - width * 0.5f;
+    const auto tag = juce::Rectangle<float>(x, anchor.y - height * 0.5f, width, height).constrainedWithin(bounds);
+    g.setColour(ground.withAlpha(0.88f));
+    g.fillRoundedRectangle(tag, 2.0f);
+    g.setColour(ink);
+    g.drawText(text, tag, juce::Justification::centred, false);
+}
+
 juce::Path curvePath(juce::Rectangle<float> plot, const FreqAxis& axis, int points, const std::function<float(double)>& yForHz)
 {
     juce::Path p;
@@ -179,26 +202,34 @@ void HistoryGraph::paintGraph(juce::Graphics& g, juce::Rectangle<float> plot)
         g.setColour(colour(Token::accentStrong).withAlpha(0.7f));
         const float dashes[] { 4.0f, 4.0f };
         g.drawDashedLine(juce::Line<float>(plot.getX(), y, plot.getRight(), y), dashes, 2, 1.0f);
-        g.drawText(markerLabel, juce::Rectangle<float>(plot.getX() + 4.0f, y - 18.0f, plot.getWidth() - 8.0f, 16.0f),
-                   juce::Justification::centredLeft);
     }
-    if (values.size() < 2)
-        return;
-    juce::Path p;
-    const float step = plot.getWidth() / (float) (capacity - 1);
-    const float start = plot.getRight() - step * (float) (values.size() - 1);
-    for (size_t i = 0; i < values.size(); ++i)
+    if (values.size() >= 2)
     {
-        const juce::Point<float> pt { start + step * (float) i, toY(values[i], plot) };
-        if (i == 0)
-            p.startNewSubPath(pt);
-        else
-            p.lineTo(pt);
+        juce::Path p;
+        const float step = plot.getWidth() / (float) (capacity - 1);
+        const float start = plot.getRight() - step * (float) (values.size() - 1);
+        for (size_t i = 0; i < values.size(); ++i)
+        {
+            const juce::Point<float> pt { start + step * (float) i, toY(values[i], plot) };
+            if (i == 0)
+                p.startNewSubPath(pt);
+            else
+                p.lineTo(pt);
+        }
+        g.setColour(colour(lineToken));
+        g.strokePath(p, juce::PathStrokeType(2.0f, juce::PathStrokeType::curved));
     }
-    g.setColour(colour(lineToken));
-    g.strokePath(p, juce::PathStrokeType(2.0f, juce::PathStrokeType::curved));
-    g.setFont(juce::FontOptions(14.0f));
-    g.drawText(format(values.back()), plot.removeFromTop(20.0f), juce::Justification::centredRight);
+    // The labels go on last, on backings: the line runs behind them, never through them.
+    const auto ground = colour(Token::surfaceSunken);
+    if (marker)
+        drawTag(g, markerLabel, { plot.getX() + 8.0f, toY(*marker, plot) - 12.0f }, juce::Justification::left,
+                colour(Token::accentStrong).withAlpha(0.85f), ground, plot);
+    if (values.size() >= 2)
+    {
+        g.setFont(juce::FontOptions(14.0f));
+        drawTag(g, format(values.back()), { plot.getRight() - 4.0f, plot.getY() + 10.0f }, juce::Justification::right,
+                colour(lineToken), ground, plot);
+    }
 }
 
 // ---- CompTransferGraph ------------------------------------------------------------------------------------------
@@ -328,9 +359,15 @@ void EnvResponseGraph::paintGraph(juce::Graphics& g, juce::Rectangle<float> plot
     dashed.clear();
     juce::PathStrokeType(1.2f).createDashedStroke(dashed, curve(openHz), dashOpen, 2);
     g.fillPath(dashed);
+    // The sweep's two ends are named at the foot of its band, out of the way of the peaks; the live cutoff is named
+    // at its dot (beside it when the peak leaves no room above).
+    const auto ground = colour(Token::surfaceSunken);
     g.setFont(juce::FontOptions(13.0f));
-    g.drawText("at rest", juce::Rectangle<float>(x0 - 70.0f, plot.getY() + 4.0f, 64.0f, 18.0f), juce::Justification::centredRight);
-    g.drawText("fully open", juce::Rectangle<float>(x1 + 6.0f, plot.getY() + 4.0f, 80.0f, 18.0f), juce::Justification::centredLeft);
+    const float footY = plot.getBottom() - 12.0f;
+    drawTag(g, "at rest " + hzWithUnit(juce::jmin(restHz, openHz)), { x0 - 6.0f, footY }, juce::Justification::right,
+            colour(Token::inkMuted), ground, plot);
+    drawTag(g, "fully open " + hzWithUnit(juce::jmax(restHz, openHz)), { x1 + 6.0f, footY }, juce::Justification::left,
+            colour(Token::inkMuted), ground, plot);
     if (nowHz > 0.0)
     {
         g.setColour(colour(Token::accent));
@@ -339,12 +376,14 @@ void EnvResponseGraph::paintGraph(juce::Graphics& g, juce::Rectangle<float> plot
         const float y = juce::jlimit(plot.getY(), plot.getBottom(), yFor(magnitudeDb(nowHz, nowHz, shape)));
         g.fillEllipse(x - 3.6f, y - 3.6f, 7.2f, 7.2f);
         g.setFont(juce::FontOptions(14.0f));
-        g.drawText("now " + hzText(nowHz) + " Hz", juce::Rectangle<float>(x - 60.0f, y - 24.0f, 120.0f, 18.0f), juce::Justification::centred);
+        const auto text = "now " + hzWithUnit(nowHz);
+        if (y - 28.0f >= plot.getY())
+            drawTag(g, text, { x, y - 16.0f }, juce::Justification::centred, colour(Token::accent), ground, plot);
+        else if (x < plot.getCentreX())
+            drawTag(g, text, { x + 14.0f, y + 4.0f }, juce::Justification::left, colour(Token::accent), ground, plot);
+        else
+            drawTag(g, text, { x - 14.0f, y + 4.0f }, juce::Justification::right, colour(Token::accent), ground, plot);
     }
-    g.setColour(colour(Token::inkMuted));
-    g.setFont(juce::FontOptions(13.0f));
-    g.drawText("sweep: " + hzText(restHz) + " -> " + hzText(openHz) + " Hz", plot.removeFromBottom(20.0f).translated(0.0f, -2.0f),
-               juce::Justification::centredRight);
 }
 
 // ---- AmpVoicingGraph ---------------------------------------------------------------------------------------------
@@ -402,10 +441,10 @@ void AmpVoicingGraph::paintGraph(juce::Graphics& g, juce::Rectangle<float> plot)
     g.setColour(colour(Token::bandAmp)); // the amp band's colour, as in the window and on the chain row
     g.strokePath(curvePath(plot, axis, 200, [&](double hz) { return yFor(magnitudeDb(hz, gruntDb, attackDb, fizzOn, fizzHz)); }),
                  juce::PathStrokeType(2.2f));
-    g.setColour(colour(Token::inkMuted));
-    g.drawText(fizzOn ? "Fizz " + hzText(juce::jlimit(umbriel::dsp::FizzLpf::minHz, umbriel::dsp::FizzLpf::maxHz, fizzHz)) + " Hz"
+    drawTag(g, fizzOn ? "Fizz " + hzWithUnit(juce::jlimit(umbriel::dsp::FizzLpf::minHz, umbriel::dsp::FizzLpf::maxHz, fizzHz))
                       : juce::String("Fizz off"),
-               plot.removeFromTop(20.0f), juce::Justification::centredRight); // above the curve's 0 dB line
+            { plot.getRight() - 4.0f, plot.getY() + 10.0f }, juce::Justification::right, colour(Token::inkMuted),
+            colour(Token::surfaceSunken), plot); // above the curve's 0 dB line
 }
 
 // ---- SplitGraph --------------------------------------------------------------------------------------------------
@@ -446,7 +485,8 @@ void SplitGraph::paintGraph(juce::Graphics& g, juce::Rectangle<float> plot)
         g.setColour(colour(Token::ink));
         g.drawVerticalLine(juce::roundToInt(x), plot.getY(), plot.getBottom());
         g.setFont(juce::FontOptions(14.0f));
-        g.drawText(hzText(splitHz) + " Hz", juce::Rectangle<float>(x + 6.0f, plot.getY() + 2.0f, 90.0f, 18.0f), juce::Justification::centredLeft);
+        drawTag(g, hzWithUnit(splitHz), { x + 8.0f, plot.getY() + 11.0f }, juce::Justification::left, colour(Token::ink),
+                colour(Token::surfaceSunken), plot);
     }
     // The sum-health prediction along Split: how deep a notch the fit predicts at each Split.
     if (!prediction.empty())
@@ -527,17 +567,18 @@ void PhoneGraph::paintGraph(juce::Graphics& g, juce::Rectangle<float> plot)
     g.fillRect(juce::Rectangle<float>(xph, plot.getY(), juce::jmax(0.0f, xr - xph), plot.getHeight()));
     g.setColour(colour(Token::accent));
     g.drawVerticalLine(juce::roundToInt(xr), plot.getY(), plot.getBottom());
-    g.setFont(juce::FontOptions(14.0f));
-    g.drawText(amount > 0.0 ? "Translate adds up to " + hzText(rangeHz) + " Hz" : "Translate is off (Amount 0 %)",
-               juce::Rectangle<float>(xph + 6.0f, plot.getBottom() - 24.0f, 260.0f, 18.0f), juce::Justification::centredLeft);
     g.setColour(colour(Token::ink));
     juce::Path dashed;
     const float speakerDashes[] { 5.0f, 4.0f };
     juce::PathStrokeType(1.4f).createDashedStroke(
         dashed, curvePath(plot, axis, 200, [&](double hz) { return yFor(phoneDb(hz)); }), speakerDashes, 2);
     g.fillPath(dashed);
+    // Labels last, on backings. Translate's reads up to its Range line, so it ends there.
+    const auto ground = colour(Token::surfaceSunken);
     g.setFont(juce::FontOptions(13.0f));
-    g.drawText("phone speaker", juce::Rectangle<float>(axis.toX(2500.0) - 50.0f, yFor(2.0) - 22.0f, 100.0f, 18.0f),
-               juce::Justification::centred);
+    drawTag(g, "phone speaker", { axis.toX(4000.0), yFor(2.0) - 14.0f }, juce::Justification::centred, colour(Token::ink), ground, plot);
+    g.setFont(juce::FontOptions(14.0f));
+    drawTag(g, amount > 0.0 ? "Translate adds up to " + hzWithUnit(rangeHz) : juce::String("Translate is off (Amount 0 %)"),
+            { xr - 8.0f, plot.getBottom() - 14.0f }, juce::Justification::right, colour(Token::accent), ground, plot);
 }
 } // namespace umbriel::ui::graphs
