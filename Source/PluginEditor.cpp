@@ -177,6 +177,7 @@ void UmbrielEditor::setDevPanelShown(bool shown)
     if (shown && devPanel == nullptr)
     {
         devPanel = std::make_unique<umbriel::ui::DevPanel>(model);
+        devPanel->onBack = [this] { setDevPanelShown(false); };
         content.addChildComponent(*devPanel);
     }
     if (devPanel != nullptr)

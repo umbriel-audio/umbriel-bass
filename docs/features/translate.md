@@ -120,7 +120,9 @@ In the plugin, `Tests/WiringTests.cpp` (category `Wiring`), at 48 kHz:
 
 ## Listening sign-off
 
-pending (Peter: the same riff on a phone, Translate off vs on; and the defaults on full-range speakers)
+General pass approved by Peter, 2026-12-15, from his own listening and testing on an earlier build (the visual pass
+since then changed no sound): "it was all good as far as i could tell. it made my tone better and the controls worked."
+Not separately confirmed, still open: Peter: the same riff on a phone, Translate off vs on; and the defaults on full-range speakers
 
 ## Changelog
 

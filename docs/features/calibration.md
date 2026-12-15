@@ -3,7 +3,7 @@ id: calibration
 name: Calibration and bass profiles
 status: shipped
 since: 2026-10-30
-last-verified: 2026-10-30
+last-verified: 2026-12-15
 ---
 
 # Calibration and bass profiles
@@ -79,10 +79,14 @@ readings, the recorder) and the profile store by "BassProfiles".
 
 ## Listening sign-off
 
-pending: Comp Amount should feel the same on Peter's Alembic as on a passive bass after calibrating each.
+General pass approved by Peter, 2026-12-15, from his own listening and testing on an earlier build (the visual pass
+since then changed no sound): "it was all good as far as i could tell. it made my tone better and the controls worked."
+Not separately confirmed, still open: Comp Amount should feel the same on Peter's Alembic as on a passive bass after calibrating each.
 
 ## Changelog
 
+- 2026-12-15 `b1e71f4` — the chain row's Calibrate key always reads "Calibrate" (it added a "!" while uncalibrated;
+  maintainer request). It is still lit in the accent colour until the selected bass is calibrated.
 - 2026-10-30 `9070d28` — wired in: profile -> calibration gain, Comp LN per Style, Low Glue LN-low; Calibrate dialog;
   header profile picker; Calibrate hint.
 - 2026-10-23 `c396a23` — analysis, recorder and profile store built and tested, not yet wired into the plugin.

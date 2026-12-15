@@ -14,7 +14,7 @@ Opening the plugin shows the N3 editor ("frame + slots"): the header (the Umbrie
 Lite, Settings, Dev), the **window** (the low-end view and the tuner), the **chain row** (the signal path left to
 right: Input, the Comp and Env filter chips, Split, Amp + Cab with its clean band, EQ, the Translate chip, Output,
 each with its daily controls) and, below it, the **page** of the station you clicked, which holds every setting of
-that station; a **MORE** key folds the less-used ones over the page's graph. A **Dev panel** button in the header
+that station; a **MORE** key folds the less-used ones over the page's graph. **Settings > Developer panel**
 swaps in a plain control for every parameter. The look is black anodised metal and black glass with moon knobs;
 a silver light theme is in **Settings**. Drag the corner to make the editor bigger or smaller (it keeps its shape and
 stays sharp on high-DPI screens); it reopens at the size and in the theme you left it. Everything works from the
@@ -26,7 +26,13 @@ keyboard and with a screen reader.
   instance against 5-7 % and about +1 MB for native (see [ui-spike-results.md](../ui-spike-results.md)).
 - **Designed panel first, Dev panel one click away.** Peter, 2026-10-29: "perfect" (to the lean: designed panel
   default, dev panel one click away). The Dev panel is generated from the parameter registry, so a parameter added
-  later appears there without UI work and nothing is ever unreachable for listening.
+  later appears there without UI work and nothing is ever unreachable for listening. It was a header key "until the
+  designed UI covers every parameter"; the N3 pages do, so since 2026-12-15 it is a Settings item ("Developer panel")
+  and off the header (Peter: "I can't remember if that was for me as we were building it or it was a planned
+  feature"; kept, not deleted, for listening tests, bug reports and contributors adding parameters). What it has
+  that the pages don't: every parameter on one screen, the limiter's reduction in dB and the tuner's cents to a
+  tenth. Its Load / Clear rows and "Comp style defaults" duplicate the Amp + Cab and Comp pages and stay so the panel
+  works on its own.
 - **One door to the processor.** The editor reads and writes only through a small facade (`UiModel`: parameters by
   ID, meters, slot status, quality). Controls bind by parameter ID; an ID the build doesn't have yet renders as a
   disabled placeholder and lights up on its own once the parameter exists, so the split-amp controls are already in
@@ -424,3 +430,6 @@ n/a (no change to the sound; every control drives the same parameters as before)
   The shot mode also writes the chain row in Amp and DI modes.
   `ChainRow` "The selected station's tab stays within the page's sides..."; mutation-checked: a page that draws its
   own closed outline again and Input back at the window's edge fail 9 checks (b1e71f4).
+- 2026-12-15 — The Dev panel moved from a header key to **Settings > Developer panel** (ticked while it shows), with
+  a "Back to the editor" key on the panel; the header's keys got its room. `UI` "The Dev panel has exactly one
+  control per registry parameter; it opens from Settings and has a way back" (uncommitted).

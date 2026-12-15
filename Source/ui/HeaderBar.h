@@ -7,7 +7,7 @@
 // name shows the current rig with " *" once it is modified and opens the rig browser, Save asks for a name and
 // confirms before overwriting one of the player's rigs), the Bass profile picker
 // with the gentle "Calibrate" hint while uncalibrated (N14b), Quality Full/Lite (a mirror: the Amp + Cab page holds
-// its bound control), Settings (theme switch) and the Dev panel toggle; the brand lockup on the left (N3). The header
+// its bound control) and Settings (theme, sessions, TONE3000, setup, the Developer panel); the brand lockup on the left (N3). The header
 // also opens the Calibrate dialog (UiModel::requestCalibration) over the editor.
 
 #include <functional>
@@ -50,14 +50,15 @@ public:
     std::function<void(ThemeVariant)> onThemeChosen;
 
     void refresh(bool slow);
+    // The Dev panel is opened from Settings ("Developer panel"); the editor tells the header whether it shows.
     void setDevPanelShown(bool shown);
+    bool isDevPanelShown() const noexcept { return devPanelShown; }
 
     // Full / Lite: a mirror of the Quality parameter (its one BoundControl is on the Amp + Cab page), one host gesture
     // per click; disabled unless the capture is an A2 one.
     MirrorChoice& getQuality() noexcept { return quality; }
     const juce::Label& getQualityHint() const noexcept { return qualityHint; }
     brand::BrandLockup& getBrandLockup() noexcept { return brandLockup; }
-    juce::TextButton& getDevPanelButton() noexcept { return devPanelButton; }
     juce::TextButton& getSettingsButton() noexcept { return settingsButton; }
     std::vector<juce::Component*> getPlaceholders();
 
@@ -91,6 +92,7 @@ public:
         t3kSignOut = 11,
         t3kClearCache = 12,
         runSetup = 20, // N24: "Set up Umbriel..." re-runs the first-run setup
+        developerPanel = 30, // shows or hides the Dev panel (every parameter as a plain control)
     };
     std::function<void()> onRunSetup; // N24: the editor opens the first-run setup
     // ---- N22: TONE3000 account items ----
@@ -119,7 +121,8 @@ private:
 
     UiModel& model;
     juce::TextButton rigPrev { "<" }, rigNext { ">" }, rigSave { "Save" }, rigName { "No rig" },
-        settingsButton { "Settings" }, devPanelButton { "Dev panel" }, rigsButton { "Rigs..." };
+        settingsButton { "Settings" }, rigsButton { "Rigs..." };
+    bool devPanelShown = false;
     juce::Rectangle<int> brandSlot;
     juce::Label qualityHint;
     juce::TextButton profileButton, calibrateHint { "Calibrate" };

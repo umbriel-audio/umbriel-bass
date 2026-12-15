@@ -3,7 +3,7 @@ id: rigs
 name: Rigs
 status: building
 since: 2026-11-05
-last-verified: 2026-11-05
+last-verified: 2026-12-15
 ---
 
 # Rigs
@@ -128,8 +128,10 @@ Category `Rig` (Tests/RigTests.cpp):
 
 ## Listening sign-off
 
-pending (the eight starter rigs: names and values are placeholders for Peter's ear; also the new Cab IR on/off,
-Limiter on/off and Comp Auto Gain fades, by ear while stepping rigs)
+General pass approved by Peter, 2026-12-15, from his own listening and testing on an earlier build (the visual pass
+since then changed no sound): "it was all good as far as i could tell. it made my tone better and the controls worked."
+Not separately confirmed, still open: the eight starter rigs: names and values are placeholders for Peter's ear; also the new Cab IR on/off,
+Limiter on/off and Comp Auto Gain fades, by ear while stepping rigs
 
 ## Changelog
 
@@ -140,3 +142,9 @@ Limiter on/off and Comp Auto Gain fades, by ear while stepping rigs)
   a cross-thread apply; non-ASCII rig names; accessible rig names (60c2b95).
 - 2026-11-05 — Funk Filter and Growl Filter set the envelope filter's Detector low cut to 60 Hz (the new default, so
   every string sweeps alike); a rig file without the key now gets 60 Hz (3e21c5c).
+- 2026-12-15 — The switch tests give every auto-align fit the time to finish (600 s, as the auto-align tests do) and
+  require the polarity case's fit to be a measured one. They compare instances that each fit the same capture; a fit
+  that runs out of its 5 s (a Debug or sanitizer build, a busy runner) plays the polarity + delay fallback, which for
+  the A2 example picks the other polarity, so instances stopped agreeing: CI's ASan/UBSan job failed "polarity Auto ->
+  Inverted (block 7): the switch changes the sound" (-38 dB) on `f713e84`. Shown locally: with the new precondition
+  and the old 5 s limit the Debug build fails it (the fit was a fallback). No product change (uncommitted).

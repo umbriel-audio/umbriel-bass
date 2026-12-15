@@ -431,7 +431,7 @@ private:
 
     void devPanelTests()
     {
-        beginTest("The Dev panel has exactly one control per registry parameter");
+        beginTest("The Dev panel has exactly one control per registry parameter; it opens from Settings and has a way back");
         {
             UmbrielProcessor processor;
             auto editor = openEditor(processor);
@@ -442,7 +442,7 @@ private:
             editor->setDevPanelShown(true);
             auto* dev = editor->getDevPanel();
             expect(dev != nullptr && editor->isDevPanelShown() && !editor->getMainPanel().isVisible());
-            expect(editor->getHeader().getDevPanelButton().getToggleState(), "the header toggle shows the state");
+            expect(editor->getHeader().isDevPanelShown(), "the header knows it shows");
             if (dev == nullptr)
                 return;
 
@@ -467,6 +467,41 @@ private:
 
             editor->setDevPanelShown(false);
             expect(!editor->isDevPanelShown() && editor->getMainPanel().isVisible());
+
+            // 1.0: it is opened from Settings ("Developer panel", ticked while it shows), not from a header key, and
+            // the panel has its own way back.
+            auto& header = editor->getHeader();
+            const auto settingsItem = [&header](bool& ticked)
+            {
+                auto menu = header.buildSettingsMenu();
+                for (juce::PopupMenu::MenuItemIterator it(menu); it.next();)
+                    if (it.getItem().itemID == umbriel::ui::HeaderBar::developerPanel)
+                    {
+                        ticked = it.getItem().isTicked;
+                        return it.getItem().text;
+                    }
+                return juce::String();
+            };
+            bool ticked = true;
+            expectEquals(settingsItem(ticked), juce::String("Developer panel"), "Settings has the item");
+            expect(!ticked, "unticked while the designed editor shows");
+            for (auto* child : header.getChildren())
+                if (auto* button = dynamic_cast<juce::Button*>(child))
+                    expect(!button->getButtonText().containsIgnoreCase("dev"), "no Dev panel key in the header: " + button->getButtonText());
+            header.handleSettingsChoice(umbriel::ui::HeaderBar::developerPanel);
+            expect(editor->isDevPanelShown() && !editor->getMainPanel().isVisible(), "the Settings item opens it");
+            expectEquals(settingsItem(ticked), juce::String("Developer panel"));
+            expect(ticked, "ticked while it shows");
+            dev = editor->getDevPanel();
+            expect(dev != nullptr && dev->getBackKey().isVisible() && !dev->getBackKey().getBounds().isEmpty()
+                       && dev->getBackKey().onClick != nullptr,
+                   "the panel has its Back key");
+            if (dev != nullptr && dev->getBackKey().onClick)
+                dev->getBackKey().onClick();
+            expect(!editor->isDevPanelShown() && editor->getMainPanel().isVisible(), "Back returns to the designed editor");
+            header.handleSettingsChoice(umbriel::ui::HeaderBar::developerPanel);
+            header.handleSettingsChoice(umbriel::ui::HeaderBar::developerPanel);
+            expect(!editor->isDevPanelShown(), "the Settings item closes it again");
             closeEditor(processor, editor);
         }
     }

@@ -195,7 +195,9 @@ In the plugin, `Tests/WiringTests.cpp` (category `Wiring`), at 48 kHz:
 
 ## Listening sign-off
 
-pending. Peter's gate: Funk and Growl must do the job on two basses (active and passive) without touching a knob.
+General pass approved by Peter, 2026-12-15, from his own listening and testing on an earlier build (the visual pass
+since then changed no sound): "it was all good as far as i could tell. it made my tone better and the controls worked."
+Not separately confirmed, still open: Peter's gate: Funk and Growl must do the job on two basses (active and passive) without touching a knob.
 
 ## Changelog
 

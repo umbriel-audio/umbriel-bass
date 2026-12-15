@@ -27,6 +27,10 @@ public:
     static juce::String groupOf(const juce::String& id);
     static juce::StringArray groupOrder();
 
+    // "Back to the editor": the panel is opened from the Settings menu, so it has its own way out.
+    std::function<void()> onBack;
+    juce::TextButton& getBackKey() noexcept { return backKey; }
+
 private:
     struct Group
     {
@@ -59,7 +63,7 @@ private:
         juce::Label info;
     };
     FileRow modelRow, irRow;
-    juce::TextButton styleDefaults { "Comp style defaults" };
+    juce::TextButton styleDefaults { "Comp style defaults" }, backKey { "Back to the editor" };
     juce::Label meterReadout, tunerReadout;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DevPanel)

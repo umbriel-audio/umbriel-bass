@@ -3,7 +3,7 @@ id: amp-and-cab
 name: Amp and cab
 status: shipped
 since: 2026-10-22 (a91785a)
-last-verified: 2026-10-23
+last-verified: 2026-12-15
 ---
 
 # Amp and cab
@@ -93,7 +93,8 @@ playing keeps playing.
 
 ## Listening sign-off
 
-pending
+General pass approved by Peter, 2026-12-15, from his own listening and testing on an earlier build (the visual pass
+since then changed no sound): "it was all good as far as i could tell. it made my tone better and the controls worked."
 
 ## Changelog
 
@@ -104,3 +105,7 @@ pending
   per-channel PReLU slopes checked; ConvNet captures refused (`c396a23`).
 - 2026-10-29 — loaded files are kept in the local model store; missing files leave a placeholder slot and the
   chain plays in DI (96601fb).
+- 2026-12-15 — The capture's description reads in a player's words: "A2 · 48 kHz · Full/Lite · loudness -26.4 dB"
+  (was NAM's class name "SlimmableContainer" with "|" separators); the chain row shows the first two parts. On the
+  chain row the Amp + Cab lanes are drawn as one signal path and follow what plays (see [Editor](editor.md)).
+  `ChainRow` "The Amp + Cab lanes follow what plays..." (b1e71f4).

@@ -93,6 +93,13 @@ DevPanel::DevPanel(UiModel& m) : model(m), loader(m)
 
     styleDefaults.onClick = [this] { model.applyCompStyleDefaults(); };
     content.addAndMakeVisible(styleDefaults);
+    // The way back: the panel is opened from a menu, so it carries its own exit.
+    backKey.onClick = [this]
+    {
+        if (onBack)
+            onBack();
+    };
+    content.addAndMakeVisible(backKey);
     for (auto* readout : { &meterReadout, &tunerReadout })
     {
         readout->setJustificationType(juce::Justification::centredLeft);
@@ -191,8 +198,8 @@ void DevPanel::layOutContent()
         line.removeFromLeft(6);
         row->clear.setBounds(line.removeFromLeft(60));
         line.removeFromLeft(10);
-        if (row == &modelRow)
-            styleDefaults.setBounds(line.removeFromRight(160));
+        (row == &modelRow ? styleDefaults : backKey).setBounds(line.removeFromRight(160));
+        line.removeFromRight(10);
         row->info.setBounds(line);
     }
     meterReadout.setBounds(top.removeFromTop(22));

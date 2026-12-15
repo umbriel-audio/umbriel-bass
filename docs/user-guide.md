@@ -29,7 +29,7 @@ From top to bottom:
 
 | Part | What it holds |
 |---|---|
-| **Header** | The Umbriel mark, rigs, your bass profile, Full / Lite, Settings and the Dev panel |
+| **Header** | The Umbriel mark, rigs, your bass profile, Full / Lite and Settings |
 | **Window** | The low-end view (a live picture of your low end, the Split line and the band levels), Listen, sum health and the tuner. Always visible |
 | **Chain row** | Your signal path left to right, one station or chip per stage, with the controls you reach for daily |
 | **Page** | Everything about the station you clicked: every control, a graph, and a **MORE** fold for the rare settings |
@@ -51,7 +51,7 @@ and stays sharp). It reopens at the size and in the theme you left it.
 
 ## The header
 
-![The header: rig controls, bass profile, Calibrate, Full / Lite, Settings and Dev panel](images/header.png)
+![The header: rig controls, bass profile, Calibrate, Full / Lite and Settings](images/header.png)
 
 **Rig** `<` *name* `>` **Save** **Rigs...** A rig is a whole sound saved under a name: every setting plus which
 capture and cab IR it uses. Details: [Rigs](features/rigs.md).
@@ -89,9 +89,8 @@ the keys are greyed out and the header says "A2 only". It's the same setting as 
 - **Sign in to TONE3000...**, **Sign out of TONE3000** and **Clear downloaded TONE3000 models...** (it asks first, and
   keeps any model an open Umbriel is using).
 - **Set up Umbriel...** runs the first-run setup again.
-
-**Dev panel** swaps the designed panel for a plain control for every parameter. It's there for listening tests and
-for any setting you can't find; click it again to go back.
+- **Developer panel** swaps the editor for a plain control for every parameter, on one scrolling screen. It's there
+  for listening tests and bug reports; **Back to the editor** at its top returns.
 
 ## The window: low-end view and tuner
 
@@ -454,7 +453,7 @@ compare them with that release's `SHA256SUMS.txt` (see [Get it](../README.md#get
 
 - Every setting lives on its station's page; the rare ones are under **MORE**. Click the station or chip on the chain
   row that does the job, or walk the pages with `<` `>`.
-- **Dev panel** in the header lists every parameter as a plain control.
+- **Settings > Developer panel** lists every parameter as a plain control.
 
 **Resetting the setup**
 

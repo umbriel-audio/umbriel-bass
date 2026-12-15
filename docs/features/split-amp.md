@@ -3,7 +3,7 @@ id: split-amp
 name: Split amp
 status: building
 since: 2026-10-29
-last-verified: 2026-11-05
+last-verified: 2026-12-15
 ---
 
 # Split amp
@@ -401,7 +401,9 @@ Category "AutoAlign" in the test suite (auto phase-match on the real processor):
 
 ## Listening sign-off
 
-pending: Solo Clean / Solo Amp / X-ray by ear once the processor's listen modes are wired (does X-ray make a notch
+General pass approved by Peter, 2026-12-15, from his own listening and testing on an earlier build (the visual pass
+since then changed no sound): "it was all good as far as i could tell. it made my tone better and the controls worked."
+Not separately confirmed, still open: Solo Clean / Solo Amp / X-ray by ear once the processor's listen modes are wired (does X-ray make a notch
 easy to hear?). Split 150 Hz, Low Glue 30 % and the Fizz Auto corner by ear at the v0.3 alpha; mode switching with Level
 lock on (is each mode the same loudness by ear?), the Blend law in both modes, and Clean LPF / Amp HPF. Auto phase-match
 (the v0.3 alpha by-ear check): Split 150 Hz with real captures, aligned against Polarity-only (Manual), on 5
@@ -441,3 +443,7 @@ captures; the correction fading in after a load.
   the requested bypass, so a bypass deferred behind a cab swap's fade no longer brings the fizz in early ("Spectrum"
   tests: first difference at the heard switch, max step within the steady states across bypass, un-bypass, clear and
   load; mutation-checked) (3e21c5c).
+- 2026-12-15 — The chain row shows which band plays in each mode: both lanes in Split and Blend; in Amp the clean
+  lane, its caption and its knobs dim; in DI mode, under Safe DI or True DI, or with no capture playing, the amp lane
+  dims and the lower lane reads "DI" with Low Glue and Clean dimmed (the DI skips them, as `engine::ModeMix` plays
+  it). Dimmed knobs still work. `ChainRow` "The Amp + Cab lanes follow what plays..." (b1e71f4).

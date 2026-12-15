@@ -71,6 +71,10 @@ std::unique_ptr<UmbrielProcessor> makeProcessor()
     auto processor = std::make_unique<UmbrielProcessor>();
     processor->setRateAndBufferSizeDetails(fs, blockSize);
     processor->prepareToPlay(fs, blockSize);
+    // These tests compare instances that each fit the same capture. A fit that runs out of its 5 s (a Debug or
+    // sanitizer build, a busy runner) plays a simpler fallback, which can pick the other polarity, so instances would
+    // stop agreeing. Give every fit the time to finish, as AutoAlignTests do.
+    processor->setAutoAlignTimeoutForTesting(600.0);
     return processor;
 }
 
@@ -724,6 +728,8 @@ private:
             // clean band alone (Amp Level -inf): a dropped block is far quieter than that.
             auto fitted = playing(split);
             expect(fitted->getAlignTable().valid, "precondition: the capture is fitted");
+            expect(fitted->getAlignTable().measured,
+                   "precondition: the fit was measured, not the fallback a fit that ran out of time plays");
             const bool autoInverts = fitted->getAutoAlignment().invertAmp;
             const auto flipped = withParams(split, { { ids::alignPolarity, (float) (autoInverts ? ids::alignPolarityNormal
                                                                                                   : ids::alignPolarityInverted) } });

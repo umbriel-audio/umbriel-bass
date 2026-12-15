@@ -47,7 +47,8 @@ changes nothing until you turn a knob.
 
 ## Listening sign-off
 
-pending
+General pass approved by Peter, 2026-12-15, from his own listening and testing on an earlier build (the visual pass
+since then changed no sound): "it was all good as far as i could tell. it made my tone better and the controls worked."
 
 ## Changelog
 

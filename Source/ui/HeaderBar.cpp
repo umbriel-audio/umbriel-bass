@@ -51,14 +51,6 @@ HeaderBar::HeaderBar(UiModel& m) : model(m), quality(m, umbriel::params::quality
     settingsButton.onClick = [this] { showSettingsMenu(); };
     addAndMakeVisible(settingsButton);
 
-    devPanelButton.setClickingTogglesState(true);
-    devPanelButton.setTooltip("Every parameter as a plain control, for listening tests");
-    devPanelButton.onClick = [this]
-    {
-        if (onDevPanelToggled)
-            onDevPanelToggled(devPanelButton.getToggleState());
-    };
-    addAndMakeVisible(devPanelButton);
     refresh(true);
 }
 
@@ -293,7 +285,7 @@ void HeaderBar::closeCalibrationDialog()
 
 void HeaderBar::setDevPanelShown(bool shown)
 {
-    devPanelButton.setToggleState(shown, juce::dontSendNotification);
+    devPanelShown = shown;
 }
 
 void HeaderBar::refresh(bool slow)
@@ -346,6 +338,10 @@ juce::PopupMenu HeaderBar::buildSettingsMenu()
     menu.addItem(t3kClearCache, "Clear downloaded TONE3000 models...", true, false);
     menu.addSeparator(); // N24
     menu.addItem(runSetup, "Set up Umbriel..."); // N24
+    // Every parameter as a plain control. A header key while the designed pages were being built; they hold every
+    // parameter now, so it lives here for listening tests, bug reports and people adding parameters.
+    menu.addSeparator();
+    menu.addItem(developerPanel, "Developer panel", true, devPanelShown);
     return menu;
 }
 
@@ -367,6 +363,10 @@ void HeaderBar::handleSettingsChoice(int itemId)
         case runSetup: // N24
             if (onRunSetup)
                 onRunSetup();
+            break;
+        case developerPanel:
+            if (onDevPanelToggled)
+                onDevPanelToggled(!devPanelShown); // the editor shows it and calls setDevPanelShown()
             break;
         default:
             break;
@@ -474,12 +474,10 @@ void HeaderBar::resized()
     area.removeFromLeft(6);
     calibrateHint.setBounds(centred(area.removeFromLeft(96), 28));
 
-    devPanelButton.setBounds(centred(area.removeFromRight(100), 28));
-    area.removeFromRight(8);
     settingsButton.setBounds(centred(area.removeFromRight(96), 28));
     area.removeFromRight(14);
     quality.setBounds(centred(area.removeFromRight(112), 28));
     area.removeFromRight(4);
-    qualityHint.setBounds(area.removeFromRight(88).reduced(0, 14));
+    qualityHint.setBounds(area.removeFromRight(110).reduced(0, 14));
 }
 } // namespace umbriel::ui
