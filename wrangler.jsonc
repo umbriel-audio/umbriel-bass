@@ -1,0 +1,11 @@
+// Cloudflare Workers Builds config for the website (site/, umbrielaudio.com). Nothing to do with the plugin build.
+// Cloudflare runs `node tools/site.js` (copies the screenshots into site/images), then `npx wrangler deploy`, which
+// reads this file and uploads site/ as static files. There is no Worker script. "name" must match the project's
+// name in the Cloudflare dashboard.
+{
+    "name": "umbriel-bass",
+    "compatibility_date": "2026-12-01",
+    "assets": {
+        "directory": "./site"
+    }
+}
