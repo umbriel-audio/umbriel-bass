@@ -29,3 +29,10 @@ sonar, tuner, meters, history graphs and the EQ page's spectrum show a signal. I
 whole editor on each page, and `chain-row-mode-amp.png` / `chain-row-mode-di.png`, the chain row with the amp alone
 and with the DI playing, for layout checks) into that folder; copy the ones listed here into this folder. The code
 is `writeEditorShots()` in `Tests/ChainRowTests.cpp`. Keep the total under 3 MB.
+
+## The website uses them too
+
+The page in `site/` shows `editor.png` and the eight `page-<station>.png` files. It keeps no copies of its own:
+`tools/site.js` copies them into `site/images` (git-ignored). Run `node tools/site.js --open` for a local preview.
+Cloudflare Pages runs the same script as the site's build command when `main` changes, so a refresh here reaches the
+site on the next push.

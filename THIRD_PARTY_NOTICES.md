@@ -105,6 +105,9 @@ Setup is a build tool, not part of the plugin or the app.
 
 - `CODE_OF_CONDUCT.md` is the [Contributor Covenant](https://www.contributor-covenant.org) 2.1 (CC-BY-4.0; licence
   text in `LICENSES/CC-BY-4.0.txt`), unchanged apart from the enforcement contact.
+- The website (`site/`) bundles a Latin subset of the [Jost](https://github.com/indestructible-type/Jost) typeface
+  (`site/fonts/Jost-latin.woff2`; OFL-1.1, Copyright 2020 The Jost Project Authors; licence text beside it in
+  `site/fonts/OFL.txt` and in `LICENSES/OFL-1.1.txt`). The plugin and the app don't contain it.
 
 ## Notes
 

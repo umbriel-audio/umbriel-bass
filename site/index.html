@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Umbriel Bass, a Neural Amp Modeler plugin for bassists</title>
+<meta name="description" content="Umbriel Bass is a Neural Amp Modeler plugin built specifically and only for bassists. Free and open source, for Windows: VST3, CLAP and a standalone practice app.">
+<link rel="canonical" href="https://umbrielaudio.com/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#151618">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://umbrielaudio.com/">
+<meta property="og:title" content="Umbriel Bass, a Neural Amp Modeler plugin for bassists">
+<meta property="og:description" content="Umbriel Bass is a Neural Amp Modeler plugin built specifically and only for bassists. Free and open source, for Windows: VST3, CLAP and a standalone practice app.">
+<meta property="og:image" content="https://umbrielaudio.com/images/editor.png">
+<meta property="og:image:width" content="1440">
+<meta property="og:image:height" content="900">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="fonts/Jost-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <!-- The Low orbit mark, as the plugin draws it (Source/ui/Brand.cpp): the orbit open at the bottom, the horizon,
+         the planet on it, and the moon at the lowest point of its orbit with its crescent lit at the lower left. -->
+    <mask id="crescent-full"><circle cx="0" cy="25" r="12" fill="#fff"/><circle cx="3.54" cy="21.46" r="12" fill="#000"/></mask>
+    <mask id="crescent-bold"><circle cx="0" cy="25" r="12.5" fill="#fff"/><circle cx="4.95" cy="20.05" r="12.5" fill="#000"/></mask>
+    <symbol id="sigil-bold" viewBox="-50 -50 100 100">
+      <g fill="none" stroke="currentColor" stroke-linecap="round">
+        <path d="M-22.96 23.7A33 33 0 1 1 22.96 23.7" stroke-width="5.5"/>
+        <path d="M-47-8H47" stroke-width="4.5"/>
+      </g>
+      <circle cx="0" cy="-8" r="6" fill="currentColor"/>
+      <circle cx="0" cy="25" r="12.5" fill="none" stroke="var(--teal)" stroke-width="3.4"/>
+      <circle cx="0" cy="25" r="12.5" fill="var(--teal)" mask="url(#crescent-bold)"/>
+    </symbol>
+    <symbol id="sigil-full" viewBox="-50 -50 100 100">
+      <g fill="none" stroke="currentColor" stroke-linecap="round">
+        <path d="M-20.57 25.81A33 33 0 1 1 20.57 25.81" stroke-width="3"/>
+        <path d="M-48-8H48" stroke-width="2.4"/>
+        <path d="M-21.03 16.93A27 27 0 1 1 21.03 16.93" stroke-width="1" opacity=".55"/>
+        <path d="M0-44V-49M25.5-33.5L29-37M-25.5-33.5L-29-37" stroke-width="1.4" opacity=".8"/>
+      </g>
+      <circle cx="0" cy="-8" r="4.5" fill="currentColor"/>
+      <circle cx="0" cy="25" r="12" fill="none" stroke="var(--teal)" stroke-width="1.6"/>
+      <circle cx="0" cy="25" r="12" fill="var(--teal)" mask="url(#crescent-full)"/>
+    </symbol>
+  </defs>
+</svg>
+
+<header class="top">
+  <a class="lockup" href="#top" aria-label="Umbriel Bass">
+    <svg class="lockup-mark" aria-hidden="true"><use href="#sigil-bold"/></svg>
+    <span class="lockup-name">Umbriel</span><span class="lockup-product">Bass</span>
+  </a>
+  <nav class="top-links" aria-label="Site">
+    <a href="https://github.com/umbriel-audio/umbriel-bass/blob/main/docs/user-guide.md">User guide</a>
+    <a href="https://github.com/umbriel-audio/umbriel-bass">GitHub</a>
+    <a class="key" href="https://github.com/umbriel-audio/umbriel-bass/releases/latest">Download</a>
+  </nav>
+</header>
+
+<main id="top">
+
+  <section class="hero">
+    <div class="hero-text">
+      <h1>A Neural Amp Modeler plugin built specifically and only for bassists.</h1>
+      <p class="lede">Umbriel Bass loads NAM captures of amps and drive pedals and adds a crossover, compressor, envelope filter, EQ and tuner set up for bass.</p>
+      <p class="actions">
+        <a class="key key-main" href="https://github.com/umbriel-audio/umbriel-bass/releases/latest">Download for Windows</a>
+        <a class="key" href="https://github.com/umbriel-audio/umbriel-bass">Source on GitHub</a>
+      </p>
+      <p class="fine">Free and open source. VST3, CLAP and a standalone app for 64-bit Windows 10 and 11. It needs a CPU with AVX2, which most processors made since 2015 have. Version 0.1 is a pre-release.</p>
+    </div>
+
+    <figure class="window" id="window">
+      <div class="window-head">
+        <span class="window-title">Low end</span>
+        <span class="window-read" id="split-read" aria-live="off">Clean below 150 Hz, amp above</span>
+      </div>
+      <div class="plot" id="plot">
+        <canvas id="sonar" width="720" height="250" aria-hidden="true"></canvas>
+        <div class="split" id="split" role="slider" tabindex="0" aria-label="Split frequency" aria-valuemin="60" aria-valuemax="400" aria-valuenow="150" aria-valuetext="150 hertz">
+          <span class="split-grip" aria-hidden="true"></span>
+        </div>
+        <span class="band band-clean" id="tag-clean">Clean</span>
+        <span class="band band-amp" id="tag-amp">Amp</span>
+      </div>
+      <div class="axis" id="axis" aria-hidden="true"></div>
+      <figcaption>Drag the line to move the split. Below it your bass stays clean. Above it the signal goes through the capture. This is a drawing of the plugin's display and makes no sound.</figcaption>
+    </figure>
+  </section>
+
+  <section class="shot">
+    <h2>The editor</h2>
+    <p class="measure">The low-end display and tuner are at the top. The signal chain runs across the middle. Click a part of the chain and its controls open underneath.</p>
+    <div class="pan"><img src="images/editor.png" width="1440" height="900" alt="The Umbriel Bass editor: the low-end view and tuner on top, the signal chain in the middle, and the Amp + Cab page below."></div>
+  </section>
+
+  <section class="chain" aria-labelledby="chain-title">
+    <h2 id="chain-title">The signal chain</h2>
+    <p class="measure">Click a part of the chain to read about it. The pictures are screenshots of the plugin.</p>
+
+    <div class="row" role="tablist" aria-label="Signal chain" id="row">
+      <button role="tab" id="t-input" aria-controls="page" aria-selected="false" data-s="input">Input</button>
+      <button role="tab" id="t-comp" aria-controls="page" aria-selected="false" data-s="comp" class="chip">Comp</button>
+      <button role="tab" id="t-env" aria-controls="page" aria-selected="false" data-s="envfilter" class="chip">Env filter</button>
+      <button role="tab" id="t-split" aria-controls="page" aria-selected="true" data-s="split">Split</button>
+      <button role="tab" id="t-amp" aria-controls="page" aria-selected="false" data-s="ampcab">Amp + Cab</button>
+      <button role="tab" id="t-eq" aria-controls="page" aria-selected="false" data-s="eq">EQ</button>
+      <button role="tab" id="t-translate" aria-controls="page" aria-selected="false" data-s="translate" class="chip">Translate</button>
+      <button role="tab" id="t-output" aria-controls="page" aria-selected="false" data-s="output">Output</button>
+    </div>
+    <div class="page" role="tabpanel" id="page" aria-labelledby="t-split" tabindex="0">
+      <div class="page-text">
+        <h3 id="page-name">Split</h3>
+        <p id="page-body"></p>
+      </div>
+      <div class="pan"><img id="page-shot" src="images/page-split.png" width="1408" height="390" alt=""></div>
+    </div>
+  </section>
+
+  <section class="two">
+    <div>
+      <h2>Captures</h2>
+      <p>Umbriel loads <code>.nam</code> files (A1 and A2) and <code>.wav</code> cab impulse responses. You can use your own or download them from TONE3000.</p>
+      <p>It comes with eight starter rigs that work without a capture.</p>
+    </div>
+    <div>
+      <h2>Other things it does</h2>
+      <ul class="plain">
+        <li>Tuner that tracks down to drop A on a five-string, with a mute switch.</li>
+        <li>Standalone app with ASIO support, for practising without a DAW.</li>
+        <li>Rigs: save a whole setup under a name and step through your saved ones.</li>
+        <li>Projects still find a capture after you move its file.</li>
+        <li>Reports its latency to the DAW, and the figure stays the same when you load a capture.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="free">
+    <svg class="free-mark" aria-hidden="true"><use href="#sigil-full"/></svg>
+    <div class="free-text">
+      <h2>Free</h2>
+      <p>Umbriel Bass is free and open source under the AGPL, and I'm going to keep it that way.</p>
+      <p>If you use it and want to say thanks, you can buy me a beer.</p>
+      <p class="actions">
+        <a class="key key-main" href="#" data-pending="donation link">Buy me a beer</a>
+        <a class="key" href="https://github.com/umbriel-audio/umbriel-bass/issues">Report a bug</a>
+        <a class="key" href="https://github.com/umbriel-audio/umbriel-bass/blob/main/CONTRIBUTING.md">Contribute</a>
+      </p>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <p>Umbriel Audio. Umbriel Bass is licensed under AGPL-3.0-or-later. It is built on <a href="https://www.neuralampmodeler.com">Neural Amp Modeler</a> and <a href="https://juce.com">JUCE</a>.</p>
+  <p>This page uses no cookies or analytics.</p>
+</footer>
+
+<script src="site.js"></script>
+</body>
+</html>

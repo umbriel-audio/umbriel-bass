@@ -9,3 +9,10 @@ path = "**"
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 Peter Kruger and the Umbriel Bass contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
+
+# The website's font (a Latin subset of Jost) and the licence file that travels with it. Later tables win over "**".
+[[annotations]]
+path = "site/fonts/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2020 The Jost Project Authors (https://github.com/indestructible-type/Jost)"
+SPDX-License-Identifier = "OFL-1.1"
