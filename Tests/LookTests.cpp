@@ -477,8 +477,11 @@ private:
             if (!committed.isValid())
                 continue;
             expectEquals(committed.getWidth(), px, name + ": size");
-            // The 16 px cut is whole pixels (exact); the large one may differ by anti-aliasing between platforms.
-            const int tolerance = px == 16 ? 0 : px * px / 200;
+            // The 16 px cut is whole pixels (exact). The large one differs by anti-aliasing between renderers: on Windows
+            // the icon is drawn into a Direct2D image, so a GPU and the software adapter (WARP, what a CI runner has)
+            // disagree along every edge; GitHub's Windows runner measured 1381 pixels (0.53 %) against a PNG rendered on
+            // a GPU. The limit is 0.67 % (1747 pixels); a missing horizon or moon is about 3,000.
+            const int tolerance = px == 16 ? 0 : px * px / 150;
             expectLessOrEqual(differingPixels(committed.convertedToFormat(juce::Image::ARGB), rendered), tolerance,
                               name + " matches the Brand code (UMBRIEL_WRITE_ICONS=<dir> regenerates it)");
         }
