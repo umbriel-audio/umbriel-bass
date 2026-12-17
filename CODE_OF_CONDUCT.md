@@ -1,9 +1,6 @@
 <!--
 SPDX-FileCopyrightText: Contributor Covenant contributors (https://www.contributor-covenant.org)
 SPDX-License-Identifier: CC-BY-4.0
-
-MAINTAINER: replace the [INSERT CONTACT METHOD: ...] placeholder in "Enforcement" below with a real contact
-(an email address that reaches the maintainers) before relying on this Code of Conduct.
 -->
 
 # Contributor Covenant Code of Conduct
@@ -44,7 +41,7 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement at **[INSERT CONTACT METHOD: maintainer to add a contact email address here]**. All complaints will be reviewed and investigated promptly and fairly.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement at **conduct@umbrielaudio.com**. All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 
