@@ -3,7 +3,7 @@ id: editor
 name: Editor (designed main panel + Dev panel)
 status: building
 since: 2026-10-29
-last-verified: 2026-12-15
+last-verified: 2026-12-17
 ---
 
 # Editor
@@ -433,3 +433,10 @@ n/a (no change to the sound; every control drives the same parameters as before)
 - 2026-12-15 — The Dev panel moved from a header key to **Settings > Developer panel** (ticked while it shows), with
   a "Back to the editor" key on the panel; the header's keys got its room. `UI` "The Dev panel has exactly one
   control per registry parameter; it opens from Settings and has a way back" (99034f1).
+- 2026-12-17 — Memory no longer creeps up while the editor is open and parameters are automated. The 8-hour soak
+  (`./build.ps1 -Soak -SoakSeconds 28800 -SoakCategory Soak`) grew by about 90 MB: JUCE's Windows accessibility code
+  allocates a string for every "name changed" or "value changed" event of a control with a text value and never frees
+  it. Heap snapshots showed only 16- and 32-byte blocks piling up (about 3,450 per minute of audio), none with the
+  editor closed or hidden from accessibility. `tools/patches/juce.cmake` frees the string after the event is raised
+  (JUCE 9.0.3; upstream master and develop had the same code that day). With the patch the same soak passes: memory
+  flat, about 29,500 live blocks throughout (uncommitted).

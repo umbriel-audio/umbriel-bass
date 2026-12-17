@@ -6,7 +6,9 @@ All notable changes to Umbriel Bass are listed here. The format follows
 
 ## [Unreleased]
 
-The first public pre-release (0.1.0). Windows x64 only (a CPU with AVX2); macOS and Linux builds come later.
+## [0.1.0] - 2026-12-17
+
+The first public pre-release. Windows x64 only (a CPU with AVX2); macOS and Linux builds come later.
 The Windows builds are not code-signed yet, so SmartScreen warns before the first run ("More info", then "Run anyway").
 
 ### Added

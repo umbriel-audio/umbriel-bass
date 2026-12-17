@@ -28,10 +28,13 @@ elseif(NOT UMBRIEL_SANITIZE STREQUAL "")
 endif()
 
 include(FetchContent)
+# The patch frees the BSTR that JUCE's Windows accessibility events leak (see the script); drop it once a JUCE
+# release has the fix.
 FetchContent_Declare(JUCE
     GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
     GIT_TAG 9.0.3
-    GIT_SHALLOW ON)
+    GIT_SHALLOW ON
+    PATCH_COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/patches/juce.cmake")
 FetchContent_MakeAvailable(JUCE)
 
 # ---- NeuralAmpModelerCore (git submodule), built once and shared by plugin + tests ----
