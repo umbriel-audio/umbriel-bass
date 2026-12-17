@@ -10,7 +10,7 @@ last-verified: 2026-11-05
 
 ## What it does
 
-Umbriel is built so it doesn't cause clicks, dropouts or stalls in your DAW, even while you load captures, switch
+Umbriel Bass is built so it doesn't cause clicks, dropouts or stalls in your DAW, even while you load captures, switch
 Full/Lite or change settings during playback. This is checked automatically by the test suite, which must pass
 before every change is merged, not just by ear.
 

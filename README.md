@@ -3,7 +3,7 @@
 A free, open-source bass rig for Windows by Umbriel Audio: a VST3 and CLAP plugin plus a standalone practice app,
 built on [Neural Amp Modeler](https://www.neuralampmodeler.com) (NAM).
 
-You bring a NAM capture of an amp or drive pedal, from your own files or from TONE3000. Umbriel wraps it in what a
+You bring a NAM capture of an amp or drive pedal, from your own files or from TONE3000. Umbriel Bass wraps it in what a
 bass needs: a clean low end under the drive, compression that copes with low strings, a bass EQ, a cab, a tuner and
 levels that stay put when you switch things. Calibrate it once per bass and the Comp and Drive controls mean the same
 thing on every bass you own.
@@ -119,7 +119,7 @@ macOS and Linux builds aren't available yet. Which DAWs have been tried so far i
 The standalone app starts with its input muted to avoid feedback: open **Options > Audio/MIDI Settings**, pick your
 interface (ASIO if it has it) and untick **Mute audio input**.
 
-**Where your files live.** Everything Umbriel keeps for you is in `%APPDATA%\Umbriel Audio\Umbriel Bass`:
+**Where your files live.** Everything Umbriel Bass keeps for you is in `%APPDATA%\Umbriel Audio\Umbriel Bass`:
 
 | Folder or file | What |
 |---|---|
@@ -134,15 +134,15 @@ The uninstaller never deletes this folder.
 ## TONE3000
 
 [TONE3000](https://www.tone3000.com) hosts thousands of community NAM captures, many of them bass amps and pedals.
-Umbriel is built to load one directly: click the TONE3000 button on the Capture card, sign in with your TONE3000
-account in your browser, pick a capture on TONE3000's page, choose a model from the pack, and Umbriel downloads it
+Umbriel Bass is built to load one directly: click the TONE3000 button on the Capture card, sign in with your TONE3000
+account in your browser, pick a capture on TONE3000's page, choose a model from the pack, and Umbriel Bass downloads it
 into the capture slot. Projects store which tone and model you used, never the file itself, and offer **Download
 again** if the file isn't on the computer any more.
 
 > **Status: new, not yet tried with real accounts.** So far this flow has been tested only against a stand-in for
 > the TONE3000 service; a trial with real TONE3000 accounts is still to come.
 
-It's optional: nothing else in Umbriel uses the internet, and loading your own files works the same either way.
+It's optional: nothing else in Umbriel Bass uses the internet, and loading your own files works the same either way.
 
 A build needs a TONE3000 **publishable key** for this. Without one the button is disabled and the card says
 "TONE3000 isn't configured in this build". **Today's release builds don't include a key**, so in a downloaded
@@ -185,7 +185,7 @@ automated tests and validators:
 ## Contributing
 
 Bug reports, sound feedback and pull requests are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md) and the
-[good first issues](docs/good-first-issues.md). Tried Umbriel in a DAW? [docs/HOSTS.md](docs/HOSTS.md) says how to
+[good first issues](docs/good-first-issues.md). Tried Umbriel Bass in a DAW? [docs/HOSTS.md](docs/HOSTS.md) says how to
 report it. Report security problems privately (see [SECURITY.md](SECURITY.md)). Everyone taking part follows the
 [Code of Conduct](CODE_OF_CONDUCT.md).
 
@@ -195,7 +195,7 @@ report it. Report security problems privately (see [SECURITY.md](SECURITY.md)). 
   (MIT), including the A2 architecture developed with TONE3000.
 - [JUCE](https://juce.com) (AGPLv3 / commercial).
 - Eigen (MPL2), nlohmann/json (MIT), and AudioDSPTools (MIT) via NAM Core.
-- Captures belong to their creators and come with their own terms. Umbriel doesn't bundle any.
+- Captures belong to their creators and come with their own terms. Umbriel Bass doesn't bundle any.
 
 Versions, licences and copyright holders of everything bundled are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

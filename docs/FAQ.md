@@ -31,7 +31,7 @@ welcome contribution; see [CONTRIBUTING.md](../CONTRIBUTING.md).
 - **Cab impulse responses** (`.wav`): mono or stereo, any sample rate, up to 3 seconds.
 
 Files up to 16 MB load. A damaged file is refused with a plain reason and whatever was playing keeps playing.
-Umbriel doesn't come with any captures: use your own, or find bass amps and pedals on
+Umbriel Bass doesn't come with any captures: use your own, or find bass amps and pedals on
 [TONE3000](https://www.tone3000.com).
 
 ## Why should I calibrate?
@@ -44,9 +44,9 @@ same whichever bass you plug in. It takes under a minute, once per bass. See
 
 ## Why is my capture split?
 
-When you load a capture, Umbriel splits your bass in two at 150 Hz: below the split your bass stays clean, above it
+When you load a capture, Umbriel Bass splits your bass in two at 150 Hz: below the split your bass stays clean, above it
 goes through the capture. Drive a capture hard and your low B still stays tight, instead of turning muddy or "farty".
-Umbriel also lines the two bands up in phase, so they add back without a hollow spot.
+Umbriel Bass also lines the two bands up in phase, so they add back without a hollow spot.
 
 Don't want it? Set **Mode** to **Amp** to hear the capture alone, full range, as it was captured, or **Blend** for a
 full-range clean/amp mix. Drag the Split line in the display to move the split. See
@@ -54,13 +54,13 @@ full-range clean/amp mix. Drag the Split line in the display to move the split. 
 
 ## Does it need the internet?
 
-No. Umbriel works completely offline. The only thing that goes online is the optional TONE3000 browser, and only
+No. Umbriel Bass works completely offline. The only thing that goes online is the optional TONE3000 browser, and only
 when you use it. A capture you downloaded from TONE3000 before is kept on your computer and loads offline.
 
 ## What about latency?
 
-- At a 48 kHz session Umbriel adds no latency.
-- At other sample rates it converts to 48 kHz and back, which adds a small fixed delay. Umbriel reports that delay to
+- At a 48 kHz session Umbriel Bass adds no latency.
+- At other sample rates it converts to 48 kHz and back, which adds a small fixed delay. Umbriel Bass reports that delay to
   your DAW, so your recordings line up with everything else, and it doesn't change when you load a capture or IR.
 - A capture trained at a rate other than 48 kHz adds its own small delay while it's loaded; that's reported too.
 - The limiter, phase alignment and Translate add no latency.

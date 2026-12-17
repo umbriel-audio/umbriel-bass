@@ -12,7 +12,7 @@ last-verified: 2026-12-15
 
 Press **Calibrate** (in the Input module, or "Calibrate new bass..." in the header's Bass profile picker), say whether
 the bass has passive or active pickups, play your loudest note for about two seconds, and optionally play normally for
-ten. Umbriel saves the result as a profile for that bass ("My bass", "Alembic", "Squier P") and selects it. From then
+ten. Umbriel Bass saves the result as a profile for that bass ("My bass", "Alembic", "Squier P") and selects it. From then
 on Comp Amount means "this many dB off your loudest note", Low Glue works on your low end, and Drive's 0 dB point is
 the same on every bass. Switch basses by picking another profile in the header.
 
@@ -22,7 +22,7 @@ A passive bass and a hot active bass can be 12 dB or more apart at the input. Wi
 setting squashes one and ignores the other, and a rig sounds different on each bass. Peter's rulings: calibration is a
 short wizard (under a minute) stored **per bass, never inside rigs**, and per-bass profiles are in 1.0 ("yes"). The gain
 order is calibration gain -> Comp -> Drive, so Drive never changes how hard Comp works and rigs mean the same on every
-bass. Uncalibrated, Umbriel assumes a loudest note of -12 dBFS and shows a gentle "Calibrate" hint; nothing else
+bass. Uncalibrated, Umbriel Bass assumes a loudest note of -12 dBFS and shows a gentle "Calibrate" hint; nothing else
 changes.
 
 ## How it works

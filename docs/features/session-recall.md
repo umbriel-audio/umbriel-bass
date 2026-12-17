@@ -44,7 +44,7 @@ computer.
   place, so a crash never leaves a half-written entry; every copy is re-checked against its fingerprint before it
   is used, so a damaged or tampered copy is ignored. A small index keeps each file's original name; if it is
   damaged it is rebuilt. A file from TONE3000 also gets a small marker file beside it that is written once and never
-  removed, so "never embed this" survives a damaged index and several Umbriel instances sharing the store. Store
+  removed, so "never embed this" survives a damaged index and several Umbriel Bass instances sharing the store. Store
   folders with non-ASCII names work.
 - **On reopen, each slot looks for its file in this order:**
   1. the saved path, if the file there has the saved fingerprint (or the session is older than fingerprints);
@@ -58,7 +58,7 @@ computer.
   unchanged until you do either. (The processor provides these; the editor's placeholder card comes in a later
   step.)
 - **Embed files in the project** (off by default; saved with the project, not automatable): your own captures and
-  IRs are stored inside the project, up to 16 MB in total (any single file Umbriel can load fits; a slot that
+  IRs are stored inside the project, up to 16 MB in total (any single file Umbriel Bass can load fits; a slot that
   would go over is saved as a reference only). Reopening extracts them into the store and plays them. TONE3000
   captures are never embedded, even when loaded from disk or saved by the DAW while the file is still being copied
   into the store (the file and its reference are installed together). A source a newer version wrote is kept as

@@ -14,7 +14,7 @@ A rig is a whole sound saved under a name: every setting plus which capture and 
 current rig; `<` and `>` step through all rigs (and wrap around), clicking the name opens the rig browser (factory
 rigs and your own, load with a click, delete your own), and Save keeps what you're playing as one of your rigs. Once
 you change anything the rig sets, its name gets a `*`. Switching rigs never drops out or clicks, and lands at the same
-level a fresh plugin with that rig would play at. Umbriel ships with a DI starter rig (the sound of a fresh instance)
+level a fresh plugin with that rig would play at. Umbriel Bass ships with a DI starter rig (the sound of a fresh instance)
 and seven more starter rigs that need no capture.
 
 ## Why it's built this way

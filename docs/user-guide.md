@@ -29,7 +29,7 @@ From top to bottom:
 
 | Part | What it holds |
 |---|---|
-| **Header** | The Umbriel mark, rigs, your bass profile, Full / Lite and Settings |
+| **Header** | The Umbriel Bass mark, rigs, your bass profile, Full / Lite and Settings |
 | **Window** | The low-end view (a live picture of your low end, the Split line and the band levels), Listen, sum health and the tuner. Always visible |
 | **Chain row** | Your signal path left to right, one station or chip per stage, with the controls you reach for daily |
 | **Page** | Everything about the station you clicked: every control, a graph, and a **MORE** fold for the rare settings |
@@ -87,7 +87,7 @@ the keys are greyed out and the header says "A2 only". It's the same setting as 
 - **Embed my capture files in sessions** (off by default, saved with each project): your own captures and IRs travel
   inside the project, up to 16 MB in total, so it opens on another computer. TONE3000 files are never embedded.
 - **Sign in to TONE3000...**, **Sign out of TONE3000** and **Clear downloaded TONE3000 models...** (it asks first, and
-  keeps any model an open Umbriel is using).
+  keeps any model an open Umbriel Bass is using).
 - **Set up Umbriel...** runs the first-run setup again.
 - **Developer panel** swaps the editor for a plain control for every parameter, on one scrolling screen. It's there
   for listening tests and bug reports; **Back to the editor** at its top returns.
@@ -177,7 +177,7 @@ like) read **ON** with their lamp lit while on, and **OFF** while off; the name 
 
 | Control | What it does |
 |---|---|
-| **Trim** + meter | How hard your bass hits Umbriel (-24 to +24 dB). Aim for your loudest notes around -12 to -6 dBFS on the meter, never clipping |
+| **Trim** + meter | How hard your bass hits Umbriel Bass (-24 to +24 dB). Aim for your loudest notes around -12 to -6 dBFS on the meter, never clipping |
 | **Calibration** | The bass profile picker (the same list as the header's), a line saying whether this bass is calibrated and at what level, and **CALIBRATE** / **CALIBRATE AGAIN** |
 | **Sub HPF** | The rumble filter at the very start: 20, 24, 30 or 35 Hz (24 Hz by default). A DC blocker is always on after it |
 | Graph | Your input level over the last three seconds, with a line at your loudest note |
@@ -189,7 +189,7 @@ too quiet, too hot or missing, it tells you and offers **Try again**.
 Why calibrate: every bass is louder or quieter than the next. Calibration saves a *bass profile* so that Comp Amount
 means "this many dB off your loudest note", Low Glue works on your low end, the Env filter's Sweep opens fully when you
 play hardest, and Drive's 0 dB point is the same on every bass. Rigs then sound the same whichever bass you plug in.
-Until you calibrate, Umbriel assumes your loudest note sits at -12 dBFS. The trim counts as part of the bass: if you
+Until you calibrate, Umbriel Bass assumes your loudest note sits at -12 dBFS. The trim counts as part of the bass: if you
 change it after calibrating, the levels move with it. See [Calibration and bass profiles](features/calibration.md).
 
 ### Comp
@@ -359,11 +359,11 @@ Details: [Standalone practice rig](features/standalone.md).
 
 ## Sessions and missing files
 
-Your DAW saves Umbriel's settings with the project, and they come back exactly as you left them. Which page was open
-isn't part of the project (each open Umbriel remembers its own while the DAW runs), so it never changes the sound.
+Your DAW saves Umbriel Bass's settings with the project, and they come back exactly as you left them. Which page was open
+isn't part of the project (each open Umbriel Bass remembers its own while the DAW runs), so it never changes the sound.
 Details: [Session recall](features/session-recall.md).
 
-Every capture and IR you load is also copied into Umbriel's local store (`%APPDATA%\Umbriel Audio\Umbriel Bass\models`),
+Every capture and IR you load is also copied into Umbriel Bass's local store (`%APPDATA%\Umbriel Audio\Umbriel Bass\models`),
 so a project still finds its files after you move, rename or delete the originals. If a file can't be found anywhere:
 
 - The project still opens and the rest of the rig keeps playing (an empty capture slot passes your DI through).
@@ -383,9 +383,9 @@ accounts.
 
 1. Click **TONE3000** on the Capture card (Amp + Cab page). If you're not signed in, a short TONE3000 page explains
    the service first; click **Continue to TONE3000**.
-2. Your browser opens TONE3000. Sign in with your free account and pick a capture. Umbriel waits ("Waiting for
+2. Your browser opens TONE3000. Sign in with your free account and pick a capture. Umbriel Bass waits ("Waiting for
    browser...", with Cancel).
-3. Back in Umbriel, you see the tone's title, creator, gear type, format and licence, and a model selector (the first
+3. Back in Umbriel Bass, you see the tone's title, creator, gear type, format and licence, and a model selector (the first
    A2 model of the pack is chosen if there is one). Click to download; there's a progress bar and Cancel.
 4. The capture plays. The card shows its title and creator, and an **Open on TONE3000** link.
 
@@ -405,10 +405,10 @@ without a TONE3000 publishable key show the button disabled and "TONE3000 isn't 
   the title bar's **Input** picker: the "No signal on Input N" hint means your bass is on another input.
 - Check **Mute** on the Output station and **Mute** under the tuner (Tuner Mute; in the standalone also the title
   bar's Tuner Mute).
-- Watch the Input meter on the chain row. If it doesn't move, the problem is before Umbriel: the DAW track's input,
+- Watch the Input meter on the chain row. If it doesn't move, the problem is before Umbriel Bass: the DAW track's input,
   arming or monitoring, or the interface.
 - If the gate is on, check its threshold on the Output page: a quiet bass may never open it.
-- If the **NaN: reset** lamp lit up on the Output station, a capture misbehaved. Umbriel resets it by itself; if it
+- If the **NaN: reset** lamp lit up on the Output station, a capture misbehaved. Umbriel Bass resets it by itself; if it
   keeps happening, try **Safe DI** and another capture.
 - A Capture card showing **Locate...** / **Reconnect** has no file: see
   [Sessions and missing files](#sessions-and-missing-files).
@@ -423,9 +423,9 @@ without a TONE3000 publishable key show the button disabled and "TONE3000 isn't 
 
 **Latency**
 
-- At a 48 kHz session Umbriel adds no latency. At other rates it converts to 48 kHz and back, which adds a small fixed
+- At a 48 kHz session Umbriel Bass adds no latency. At other rates it converts to 48 kHz and back, which adds a small fixed
   delay that it reports to your DAW, so recordings line up. A capture trained at a rate other than 48 kHz adds its
-  own small delay while it's loaded, also reported. The footer shows the latency Umbriel reports.
+  own small delay while it's loaded, also reported. The footer shows the latency Umbriel Bass reports.
 - What you *feel* while playing is mostly your interface's buffer size. In the standalone, use ASIO and a small
   buffer (64 or 128 samples); in a DAW, lower the buffer while tracking. See [the FAQ](FAQ.md#what-about-latency).
 
@@ -458,7 +458,7 @@ compare them with that release's `SHA256SUMS.txt` (see [Get it](../README.md#get
 **Resetting the setup**
 
 - **Settings > Set up Umbriel...** runs the setup again any time.
-- To start completely fresh, close every Umbriel instance and rename `%APPDATA%\Umbriel Audio\Umbriel Bass` (keep it
+- To start completely fresh, close every Umbriel Bass instance and rename `%APPDATA%\Umbriel Audio\Umbriel Bass` (keep it
   as a backup: it holds your rigs, bass profiles and the copies of your captures). The next open behaves like a new
   computer and shows the setup.
 

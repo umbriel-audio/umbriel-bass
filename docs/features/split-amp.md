@@ -25,7 +25,7 @@ every mode. **Level lock** (on by default) keeps every mode and Blend setting at
 changes the tone, not the volume. Switching modes is a 40 ms crossfade with no click and no dropout.
 
 **Auto phase-match.** A capture shifts the phase of the amp band, so the two bands can partly cancel around the
-split (a hollow, thin spot right where the low B meets the amp). When a capture loads, Umbriel measures a background
+split (a hollow, thin spot right where the low B meets the amp). When a capture loads, Umbriel Bass measures a background
 copy of it and lines the bands up: it may flip the amp band's polarity, rotate the phase of one band and delay the
 clean band by up to 2 ms. The capture plays from the moment it loads; the correction fades in when it's ready (well
 under a second in a normal build). Dragging Split stays instant and click-free. The **Phase chip** tells you how it

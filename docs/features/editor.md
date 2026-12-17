@@ -10,7 +10,7 @@ last-verified: 2026-12-15
 
 ## What it does
 
-Opening the plugin shows the N3 editor ("frame + slots"): the header (the Umbriel mark, rigs, bass profile, Full /
+Opening the plugin shows the N3 editor ("frame + slots"): the header (the Umbriel Bass mark, rigs, bass profile, Full /
 Lite, Settings, Dev), the **window** (the low-end view and the tuner), the **chain row** (the signal path left to
 right: Input, the Comp and Env filter chips, Split, Amp + Cab with its clean band, EQ, the Translate chip, Output,
 each with its daily controls) and, below it, the **page** of the station you clicked, which holds every setting of

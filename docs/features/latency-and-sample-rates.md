@@ -10,7 +10,7 @@ last-verified: 2026-10-23
 
 ## What it does
 
-Umbriel tells your DAW exactly how much delay it adds, so your bass lines up with the drums. That delay stays the
+Umbriel Bass tells your DAW exactly how much delay it adds, so your bass lines up with the drums. That delay stays the
 same whatever capture or IR you load. It works at any common sample rate, and high session rates don't add harsh
 high-frequency artefacts.
 
