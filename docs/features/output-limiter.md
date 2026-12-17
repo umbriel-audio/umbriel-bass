@@ -104,10 +104,10 @@ since then changed no sound): "it was all good as far as i could tell. it made m
 ## Changelog
 
 - 2026-10-23 — Output limiter, NaN guard with model reset, Sub HPF, DC block and Safe DI wired into the plugin
-  (`c396a23`).
-- 2026-10-29 — True DI (96601fb).
+  (`9d5ef1a`).
+- 2026-10-29 — True DI (a8b7ad3).
 - 2026-10-29 — No NaN left in the bypassed chain under Safe DI or True DI; True DI quarantines a broken capture or
-  cab without muting; True DI timing tested with self-resampling models (96601fb).
+  cab without muting; True DI timing tested with self-resampling models (a8b7ad3).
 - 2026-10-29 — True DI no longer clicks when a self-resampling cab or capture is loaded, cleared, bypassed or
   quarantined (its dry delay follows the loaded models and crossfades), and stays on the reported latency with the
-  cab bypassed; the NaN flag counts only resets that quarantined a model (96601fb).
+  cab bypassed; the NaN flag counts only resets that quarantined a model (a8b7ad3).

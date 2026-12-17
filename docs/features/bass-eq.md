@@ -52,10 +52,10 @@ since then changed no sound): "it was all good as far as i could tell. it made m
 
 ## Changelog
 
-- 2026-10-23 — Bass EQ wired into the plugin after the cab, with its controls in the editor (`c396a23`).
+- 2026-10-23 — Bass EQ wired into the plugin after the cab, with its controls in the editor (`9d5ef1a`).
 - 2026-11-05 — EQ page: a faint live spectrum of the EQ's output behind the curve, fed by a second engine analysis
   tap ("Spectrum" tests: tap == the EQ's output sample for sample, engine-rate order at 44.1 kHz, overflow counted,
   allocation-free, bit-identical audio with or without a reader across host chunkings, latency unchanged, a sine's
   peak at its frequency, frames allocation-free, <= 30 fps, only while showing; shown again or opened after a note,
   no frame draws the old audio; a silent engine leaves it idle, no analysis or repaint; each mutation-checked)
-  (3e21c5c).
+  (858ae1b).

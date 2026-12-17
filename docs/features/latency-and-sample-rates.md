@@ -2,7 +2,7 @@
 id: latency-and-sample-rates
 name: Latency and sample rates
 status: shipped
-since: 2026-10-22 (502e55f)
+since: 2026-10-22 (6bf8ca6)
 last-verified: 2026-10-23
 ---
 
@@ -39,12 +39,12 @@ high-frequency artefacts.
 
 - "Reported latency equals measured delay at every host rate and block size": 44.1, 48, 88.2, 96 and 192 kHz,
   blocks of 1, 17, 64, 511 and 4096 samples; reported within ±1 sample of measured, at most 0.16 samples off after
-  rounding (commit 502e55f). Mutation-checked.
+  rounding (commit 6bf8ca6). Mutation-checked.
 - "Reported latency holds with irregular host blocks"; "Delay metric sees a model's own delay (guards against a
   vacuous latency pass)"; "Resampler never underruns or prints for block sizes 1-4096".
 - "Latency is known at prepareToPlay and doesn't change when a 48 kHz model or any IR loads".
 - "Boundary downsampling doesn't alias": a 30 kHz tone at 88.2/96/192 kHz sessions is at least 82 dB down
-  (commit 1ab733f; the test fails above -40 dB); 40 Hz-18 kHz flat within ±0.5 dB.
+  (commit 4591b74; the test fails above -40 dB); 40 Hz-18 kHz flat within ±0.5 dB.
 - "Resamples at 44.1 kHz, reports latency and keeps level".
 
 ## Listening sign-off
@@ -55,5 +55,5 @@ Not separately confirmed, still open: high-rate anti-aliasing
 
 ## Changelog
 
-- 2026-10-22 `502e55f` — reported latency is the measured resampler delay (was 2-5 samples short).
-- 2026-10-23 `1ab733f` — fixed 48 kHz engine with constant latency; anti-alias filter at high host rates.
+- 2026-10-22 `6bf8ca6` — reported latency is the measured resampler delay (was 2-5 samples short).
+- 2026-10-23 `4591b74` — fixed 48 kHz engine with constant latency; anti-alias filter at high host rates.

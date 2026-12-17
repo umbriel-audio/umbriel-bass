@@ -347,40 +347,40 @@ n/a (no change to the sound; every control drives the same parameters as before)
 ## Changelog
 
 - 2026-10-29 — Designed main panel (spec layout, Advanced drawers, placeholders for upcoming parameters), generated
-  Dev panel, light/dark theme tokens, UiModel facade, software renderer (96601fb).
+  Dev panel, light/dark theme tokens, UiModel facade, software renderer (a8b7ad3).
 - 2026-10-30 — Resizable editor (fixed aspect, 75-200 %), accessibility (names, values with units, signal-order Tab,
   keyboard knobs/toggles/choices, focus ring), 500x open/close test, EQ order fix, theme and size in ui-settings.xml,
   slot card states (changed/missing/failed with Locate..., Reconnect, Use this file), embed toggle in Settings,
-  next-batch controls bound by ID (076ba0b).
+  next-batch controls bound by ID (fa58159).
 - 2026-10-30 — Review fixes: no false "not the session's file" note when a pre-hash session is relinked; the note
-  clears whenever the slot changes (restore, Reconnect, rig); editors merge their UI settings per field (076ba0b).
+  clears whenever the slot changes (restore, Reconnect, rig); editors merge their UI settings per field (fa58159).
 - 2026-10-30 — Hero display: sonar (30 fps cap, stops when hidden or idle), draggable Split line, band level
-  handles, open-string ticks, sum health, Listen buttons, tuner; two band colour tokens (e46c3b2).
+  handles, open-string ticks, sum health, Listen buttons, tuner; two band colour tokens (1464fb4).
 - 2026-10-30 — Hero display review fixes: the sonar idles on a silent input that keeps arriving (below -90 dBFS),
   not only when nothing arrives; the Listen buttons report checkable/checked to screen readers; a double-click's
-  reset lands with its second press, so JUCE's real event order gives 150 Hz in two gestures (e46c3b2).
+  reset lands with its second press, so JUCE's real event order gives 150 Hz in two gestures (1464fb4).
 - 2026-11-05 — Tooltips show in plugin hosts: the editor owns a TooltipWindow (none in the standalone, whose window
-  has one); FirstRun test "Tooltips: the editor owns one TooltipWindow..." (60c2b95).
+  has one); FirstRun test "Tooltips: the editor owns one TooltipWindow..." (aadac67).
 - 2026-11-05 — N3 look (U1): N3 theme tokens (black anodised + glass, teal #86CFC4, band, key, knob and meter
   tokens; dark default, silver light table kept as a Settings option), moon knobs per `style::KnobSize`, machined keys
   per `style::KeyKind` (key, latch, chip, tab), segmented meters, N3 menus / choice boxes / text boxes / scroll bars /
   tooltips, the Low orbit sigil (full, bold, hand-hinted 16 px) with horizontal and stacked lockups, app icons from the
-  Brand code, base layout 1440 x 900 at 75-150 % with old sizes migrated at the same scale; `Look` tests (95e747c).
+  Brand code, base layout 1440 x 900 at 75-150 % with old sizes migrated at the same scale; `Look` tests (d800160).
 - 2026-11-05 — N3 station pages (lane U3): `createStationPage` with all eight pages, every parameter but the tuner's
   bound once across them, MORE folds with the dot, EQ curve editor, Env filter live graphs (Funk/Growl shapes fixed),
-  hold-to-listen Phone preview, UiModel calibration status; tests category `Pages` (95e747c).
+  hold-to-listen Phone preview, UiModel calibration status; tests category `Pages` (d800160).
 - 2026-11-05 — U3 review fixes: Blend enabled in Split mode; Amp + Cab cards and controls stay put under MORE, new
   voicing graph; Input picker always shows the active profile; Env RESPONSE from the DSP's ladder; page timers and the
   Phone preview follow ancestors and detaching; idle history graphs don't repaint; EQ spectrum noted as not built
-  (95e747c).
+  (d800160).
 - 2026-11-05 — N3 structure: 1440 x 900 base, header relayout (brand slot, Rigs...), window with the tuner panel
   (Mute + A4 bound there), chain row with mirrors, page host (one page per station, editor-only selection), footer;
-  temporary legacy pages; ChainRow tests (95e747c).
+  temporary legacy pages; ChainRow tests (d800160).
 - 2026-11-05 — N3 review fixes: footer readouts through readoutsOf (tested with a nonzero source), tuner note box
-  sized to the note (sharps fit, octave after it), page memory on the processor instance (95e747c).
+  sized to the note (sharps fit, octave after it), page memory on the processor instance (d800160).
 - 2026-11-05 — N3 readouts behind UiModel (lane U4): envelope filter cutoff (Hz, 0 while off), Low Glue gain
   reduction (peak-held 50–100 ms on the audio thread so a 30 Hz read sees every block's peak, the comp meter's sign), CPU load (juce::AudioProcessLoadMeasurer, 0..1) and latency in ms;
-  published by the audio thread as relaxed atomics, never exchanged; category "Readouts" (95e747c).
+  published by the audio thread as relaxed atomics, never exchanged; category "Readouts" (d800160).
 - 2026-11-05 — N3 editor integrated: the station pages under the chain row (the temporary grid removed), the cards
   and the Phone preview found by component ID, the Phone preview hold-to-listen only (no latch path); Quality bound
   once, on Amp + Cab, with the header's Full / Lite a mirror (hint and error text kept); the brand lockup in the
@@ -389,27 +389,27 @@ n/a (no change to the sound; every control drives the same parameters as before)
   page sections, meters and graphs; the footer shows the real CPU and latency readouts; choice keys report the
   selected item to screen readers; tests extended for the binding rule (window + eight pages, exactly one per ID,
   none in the header), the footer's real readouts, MORE folds and choice keys in Tab order and accessibility, every
-  page in the resize check, page timers; editor shots via `UMBRIEL_WRITE_EDITOR_SHOTS` (95e747c).
+  page in the resize check, page timers; editor shots via `UMBRIEL_WRITE_EDITOR_SHOTS` (d800160).
 - 2026-11-05 — Docs for the N3 editor (lane F1): the user guide rewritten as an N3 walkthrough (header, window,
   chain row, all eight pages, standalone, sessions, TONE3000, troubleshooting) with real screenshots in
   `docs/images/`; the shot mode now plays a synthetic bass riff through the processor and drives the editor's, the
   page's and the sonar's ticks so the displays show a signal, and also writes page, header, window, chain-row and
   light-theme shots (test-only; `docs/images/README.md`); ARCHITECTURE.md signal flow, threads and editor sections
-  brought up to date (3e21c5c).
+  brought up to date (858ae1b).
 - 2026-11-05 — F3 polish: page heads show the ON latch alone (the small "On" caption dropped, the latch on the
   title's line); the page area is N3's 1408 x 390 well (was 1400 x 382); the engine's peak-hold Low Glue meter
   (`Meters::lowGlueGainReductionDb`) is gated like the readout, so it reads 0 at Low Glue 0 % (`Readouts` "Low Glue gain
-  reduction: ... 0 when off (readout and meter)") (3e21c5c).
+  reduction: ... 0 when off (readout and meter)") (858ae1b).
 - 2026-11-05 — The EQ curve's faint live spectrum (lane F2): the engine's EQ-output tap read through
   `UiModel::readEqSpectrumTap`, drawn behind the points only while the page shows (see [Bass EQ](bass-eq.md))
-  (3e21c5c).
+  (858ae1b).
 - 2026-11-05 — On/off keys read their state: every toggle's key (page head latches, Mute, Gate, Limiter, Safe DI, True
   DI, the tuner's Mute and the MORE toggles) reads "On" or "Off" with its lamp, and the chain row's EQ key too; they
   used to read "On" whatever the state. Screen readers keep the parameter's name and On / Off. `ChainRow` "A toggle
   that is off never reads "On"..." (every bound toggle off, on, off; the row's EQ key; no off key anywhere in the
-  editor reads "On"); mutation-checked: a key fixed at "On" fails 80 checks (3e21c5c).
+  editor reads "On"); mutation-checked: a key fixed at "On" fails 80 checks (858ae1b).
 - 2026-11-05 — `docs/images` regenerated from the integrated editor (no "On" caption on the heads, the taller page
-  well, the EQ spectrum, On / Off keys); the shot mode now also drives the EQ spectrum's frame (3e21c5c).
+  well, the EQ spectrum, On / Off keys); the shot mode now also drives the EQ spectrum's frame (858ae1b).
 - 2026-12-14 — Visual pass on the open station's tab (Peter: "the lines don't connect right and it's tough to discern
   what exactly is happening"): the tab and the page well are now one shape with one outline (`makeWell` in
   `MainPanel`), replacing a plate, a neck and a page outline drawn by three components that never met; the selected
@@ -429,7 +429,7 @@ n/a (no change to the sound; every control drives the same parameters as before)
   Cab lanes follow what plays..." (it caught the constructor overwriting the "DI" caption while it was being written).
   The shot mode also writes the chain row in Amp and DI modes.
   `ChainRow` "The selected station's tab stays within the page's sides..."; mutation-checked: a page that draws its
-  own closed outline again and Input back at the window's edge fail 9 checks (b1e71f4).
+  own closed outline again and Input back at the window's edge fail 9 checks (fcaea05).
 - 2026-12-15 — The Dev panel moved from a header key to **Settings > Developer panel** (ticked while it shows), with
   a "Back to the editor" key on the panel; the header's keys got its room. `UI` "The Dev panel has exactly one
-  control per registry parameter; it opens from Settings and has a way back" (245e0f5).
+  control per registry parameter; it opens from Settings and has a way back" (99034f1).

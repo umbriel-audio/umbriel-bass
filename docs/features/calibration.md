@@ -85,8 +85,8 @@ Not separately confirmed, still open: Comp Amount should feel the same on Peter'
 
 ## Changelog
 
-- 2026-12-15 `b1e71f4` — the chain row's Calibrate key always reads "Calibrate" (it added a "!" while uncalibrated;
+- 2026-12-15 `fcaea05` — the chain row's Calibrate key always reads "Calibrate" (it added a "!" while uncalibrated;
   maintainer request). It is still lit in the accent colour until the selected bass is calibrated.
-- 2026-10-30 `9070d28` — wired in: profile -> calibration gain, Comp LN per Style, Low Glue LN-low; Calibrate dialog;
+- 2026-10-30 `94c74fc` — wired in: profile -> calibration gain, Comp LN per Style, Low Glue LN-low; Calibrate dialog;
   header profile picker; Calibrate hint.
-- 2026-10-23 `c396a23` — analysis, recorder and profile store built and tested, not yet wired into the plugin.
+- 2026-10-23 `9d5ef1a` — analysis, recorder and profile store built and tested, not yet wired into the plugin.

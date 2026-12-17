@@ -412,38 +412,38 @@ captures; the correction fading in after a load.
 ## Changelog
 
 - 2026-10-29 — Split topology in the engine (crossover, Low Glue, matched clean-band delay, Grunt/Attack, Drive,
-  cab placement, Fizz, band levels) and its parameters (96601fb).
+  cab placement, Fizz, band levels) and its parameters (a8b7ad3).
 - 2026-10-29 — Review fixes: the clean band follows a High-band cab's own delay; no NaN left in the split while
   Safe DI or True DI hides it; shipped-path swap, latency, matched-delay-fade and True DI timing tests; the DI <->
-  split dip at Split measured and recorded as a known limit (96601fb).
+  split dip at Split measured and recorded as a known limit (a8b7ad3).
 - 2026-10-30 — Modes (Split / Blend / Amp / DI) on the always-running split path with 40 ms crossfades, Blend
   law, Clean LPF / Amp HPF, Level lock, DI -> Split on the first capture, pre-Mode session migration; the DI <-> split
-  dip at Split fixed by phase-matching the DI to the crossover (076ba0b).
+  dip at Split fixed by phase-matching the DI to the crossover (fa58159).
 - 2026-10-30 — Review fixes: LR2 feeds the capture its inverted high band, so no mode change dips at LR2; Level lock
   keeps the gains in play through capture loads and Quality switches and renders the cab; the Slope-change dip
-  bounded and documented; the True DI test compares against the raw chain again (076ba0b).
+  bounded and documented; the True DI test compares against the raw chain again (fa58159).
 - 2026-10-30 — Auto phase-match: background fit on capture load (10 Splits x both slopes + Blend) at the calibrated
   level, interpolated while Split moves and crossfaded between structures in the split path; re-fit on cab, Drive /
   Grunt / Attack > 3 dB and calibration changes; stored in the session and restored verbatim; Phase chip; manual
-  Polarity, Rotate and Fine delay; the 2nd-order allpass's Q smoothed (9070d28).
+  Polarity, Rotate and Fine delay; the 2nd-order allpass's Q smoothed (94c74fc).
 - 2026-10-30 — Auto phase-match review fixes: Phase rotate never changes band at 180° (no dropout); a session's
   stored fit is tied to the capture's and high-band cab's SHA-256 and the settings it was fitted at; switching to
   Manual seeds from the auto value from the knob, the Auto toggles and automation; a grid timeout plays the polarity +
-  delay fallback and says so; tests for the allpass part of the correction (9070d28).
+  delay fallback and says so; tests for the allpass part of the correction (94c74fc).
 - 2026-10-30 — Manual seed latch fixes: seeds snap to the Rotate / Fine delay step, so a parameter that already holds
   the seed is never re-written (no stream of gesture-less host edits); a Rotate or Fine delay value automated in the
   same block as its Auto flag turning off (or set just before Auto on the message thread) plays as set instead of
-  being overwritten by the seed (9070d28).
+  being overwritten by the seed (94c74fc).
 - 2026-10-30 — Hero display: draggable Split line (one gesture per drag), Clean / Amp level handles, open-string
   ticks, sum-health readout and curve from the fit, Solo Clean / Solo Amp / X-ray buttons wired to the engine's listen
-  modes, sonar fed by the engine's pre-comp tap (e46c3b2).
+  modes, sonar fed by the engine's pre-comp tap (1464fb4).
 - 2026-10-30 — Listen row: with no capture, in DI mode or Safe DI, Solo Clean plays the DI (the clean sound) instead
-  of silence; Solo Amp stays silent there (maintainer ruling) (e46c3b2).
+  of silence; Solo Amp stays silent there (maintainer ruling) (1464fb4).
 - 2026-11-05 — Fizz Auto follows the cab as heard (1 - the cab's per-sample weight, its own 30 ms fade law) instead of
   the requested bypass, so a bypass deferred behind a cab swap's fade no longer brings the fizz in early ("Spectrum"
   tests: first difference at the heard switch, max step within the steady states across bypass, un-bypass, clear and
-  load; mutation-checked) (3e21c5c).
+  load; mutation-checked) (858ae1b).
 - 2026-12-15 — The chain row shows which band plays in each mode: both lanes in Split and Blend; in Amp the clean
   lane, its caption and its knobs dim; in DI mode, under Safe DI or True DI, or with no capture playing, the amp lane
   dims and the lower lane reads "DI" with Low Glue and Clean dimmed (the DI skips them, as `engine::ModeMix` plays
-  it). Dimmed knobs still work. `ChainRow` "The Amp + Cab lanes follow what plays..." (b1e71f4).
+  it). Dimmed knobs still work. `ChainRow` "The Amp + Cab lanes follow what plays..." (fcaea05).

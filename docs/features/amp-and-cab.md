@@ -2,7 +2,7 @@
 id: amp-and-cab
 name: Amp and cab
 status: shipped
-since: 2026-10-22 (a91785a)
+since: 2026-10-22 (7af72bf)
 last-verified: 2026-12-15
 ---
 
@@ -98,14 +98,14 @@ since then changed no sound): "it was all good as far as i could tell. it made m
 
 ## Changelog
 
-- 2026-10-22 `a91785a` — model and IR loading, Full/Lite, loudness normalisation, input/output gain.
-- 2026-10-23 `1ab733f` — lock-free swaps with a 30 ms crossfade; Full/Lite as a crossfaded swap; truthful size
+- 2026-10-22 `7af72bf` — model and IR loading, Full/Lite, loudness normalisation, input/output gain.
+- 2026-10-23 `4591b74` — lock-free swaps with a 30 ms crossfade; Full/Lite as a crossfaded swap; truthful size
   on a failed reload.
 - 2026-10-23 — robust loading: every file checked and test-rendered before it can play; readable errors;
-  per-channel PReLU slopes checked; ConvNet captures refused (`c396a23`).
+  per-channel PReLU slopes checked; ConvNet captures refused (`9d5ef1a`).
 - 2026-10-29 — loaded files are kept in the local model store; missing files leave a placeholder slot and the
-  chain plays in DI (96601fb).
+  chain plays in DI (a8b7ad3).
 - 2026-12-15 — The capture's description reads in a player's words: "A2 · 48 kHz · Full/Lite · loudness -26.4 dB"
   (was NAM's class name "SlimmableContainer" with "|" separators); the chain row shows the first two parts. On the
   chain row the Amp + Cab lanes are drawn as one signal path and follow what plays (see [Editor](editor.md)).
-  `ChainRow` "The Amp + Cab lanes follow what plays..." (b1e71f4).
+  `ChainRow` "The Amp + Cab lanes follow what plays..." (fcaea05).

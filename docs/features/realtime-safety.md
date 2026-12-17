@@ -2,7 +2,7 @@
 id: realtime-safety
 name: Real-time safety
 status: shipped
-since: 2026-10-22 (a91785a)
+since: 2026-10-22 (7af72bf)
 last-verified: 2026-11-05
 ---
 
@@ -43,7 +43,7 @@ before every change is merged, not just by ear.
 - "Swaps crossfade: … no allocation"; "Retire queue full: the slot keeps the pointer, never frees on the audio
   thread, and drains after reaping".
 - Linux CI (clang-21): the full test suite under ASan + UBSan and under RealtimeSanitizer; CI runs a deliberate
-  violation that RTSan must catch (mutation-checked). No real-time violations found in product code (commit ca5298d).
+  violation that RTSan must catch (mutation-checked). No real-time violations found in product code (commit 1655535).
 - "Handles irregular and oversized host blocks"; "Chunked host blocks match a steady 512-sample render (48 kHz)".
 - "Shipped VST3 restores a session with an A2 model and matches in-process output" (mutation-checked).
 - Nightly soak, lifecycle and perf (`UmbrielBassSoak`; `./build.ps1 -Soak` locally, `.github/workflows/nightly.yml` on
@@ -78,17 +78,17 @@ n/a
 
 ## Changelog
 
-- 2026-10-22 `a91785a` — allocation tracker with self-test; shipped-VST3 test; block chunking.
-- 2026-10-22 `502e55f` — resampler that never allocates, locks, throws or prints on the audio thread.
-- 2026-10-23 `1ab733f` — lock-free swaps; old models freed only on the message thread.
-- 2026-10-23 `ca5298d` — Linux CI under ASan/UBSan and RealtimeSanitizer.
+- 2026-10-22 `7af72bf` — allocation tracker with self-test; shipped-VST3 test; block chunking.
+- 2026-10-22 `6bf8ca6` — resampler that never allocates, locks, throws or prints on the audio thread.
+- 2026-10-23 `4591b74` — lock-free swaps; old models freed only on the message thread.
+- 2026-10-23 `1655535` — Linux CI under ASan/UBSan and RealtimeSanitizer.
 - 2026-10-23 — full default chain under an every-parameter-every-block automation fuzz with zero allocations; NaN guard
-  quarantines a poisoned capture on the audio thread and resets it on the message thread (`c396a23`).
+  quarantines a poisoned capture on the audio thread and resets it on the message thread (`9d5ef1a`).
 - 2026-10-30 — nightly soak (1 h of audio with automation, swaps, editor and state cycles), lifecycle (1000x / 500x)
-  and perf (C1, L5) with self-tests, plus a sanitizer soak on Linux (076ba0b).
+  and perf (C1, L5) with self-tests, plus a sanitizer soak on Linux (fa58159).
 - 2026-10-30 — soak review fixes: self-tests judge with the nightly's tolerances; short runs scale event intervals so
   state restores and the memory verdict always happen; steady-dropout and burst glitch verdicts beside the rate
-  (076ba0b).
+  (fa58159).
 - 2026-11-05 — processBlock times itself for the N3 CPU readout (AudioProcessLoadMeasurer::ScopedTimer: two clock
   reads and a try-lock); the readouts test proves zero allocations and bit-identical output with and without reading
-  (95e747c).
+  (d800160).

@@ -204,24 +204,24 @@ Not separately confirmed, still open: Peter's gate: Funk and Growl must do the j
 - 2026-11-05 — Detector low cut default off → 60 Hz (Peter's ruling on the string-evenness result): registry default
   and its snapshot, the Funk Filter and Growl Filter starter rigs set 60 Hz, and the string-evenness test checks the
   0.5 oct bound at the registry default. Old sessions and rigs keep their saved value. A tone change for new
-  instances: low strings now open the filter as far as high ones (3e21c5c).
+  instances: low strings now open the filter as far as high ones (858ae1b).
 - 2026-11-05 — The deferred 16 §7 tests: no clicks vs a per-sample-exact reference, string evenness (bound at 60 Hz;
   off, the shipped default, pinned as a known gap; the low cut's default is a question for Peter), Split common-mode, shipped VST3 with the filter on; a bench entry. The no-clicks test found the 16-sample control grid
   short of −60 dB at Fast / Sweep 5 / k = 3.9, so the grid is now 4 samples (CPU 0.27 → 0.39 %). For Peter's ear: at
   Fast attacks the cutoff now follows the envelope 0.25 ms sooner and without 3 kHz-rate ramp steps; expected
-  inaudible (3e21c5c).
+  inaudible (858ae1b).
 - 2026-11-05 — N3 Env filter page: Sound keys draw each Sound's own shape from its defaults (Funk band-pass, Growl deep
-  low-pass: the mockup's swap fixed), a live MORE summary, response and cutoff-over-time graphs (95e747c).
+  low-pass: the mockup's swap fixed), a live MORE summary, response and cutoff-over-time graphs (d800160).
 - 2026-11-05 — The page's RESPONSE graph and Sound-key curves draw this filter's own small-signal ladder (feedback k
-  with the ring cap, the voicing taps, Bass keep, makeup), tested against the DSP's measured response (95e747c).
+  with the ring cap, the voicing taps, Bass keep, makeup), tested against the DSP's measured response (d800160).
 - 2026-10-30 — Wired into the plugin after the Comp and before the split, detector at the pre-comp tap, Sweep from
-  the bass profile's loudest note; parameters, Sound macro, main-panel module and Advanced drawer (e46c3b2).
+  the bass profile's loudest note; parameters, Sound macro, main-panel module and Advanced drawer (1464fb4).
 - 2026-10-30 — Review fixes: the Sound macro runs only on a player's pick, never on automation. Calibration is kept
   per Detector low cut and follows Comp's gain at LN. Processor-level calibration test added; the placement test now
-  tells pre-split from post-sum (e46c3b2).
+  tells pre-split from post-sum (1464fb4).
 - 2026-10-30 — The calibration test checks Comp's gain at LN against the real Compressor, not only the engine's own
-  formula (e46c3b2).
-- 2026-10-30 — Envelope filter DSP block, Sounds and tests; not wired into the plugin yet (076ba0b).
+  formula (1464fb4).
+- 2026-10-30 — Envelope filter DSP block, Sounds and tests; not wired into the plugin yet (fa58159).
 - 2026-10-30 — Review fixes: Saturation moved to a pre-shaper so it works across its range at Resonance 7. Makeup now
   accounts for the loop's feedback. Saturation range, LN-relative makeup and audioDb tests added; aliasing also
-  checked at Resonance 10. Threading contract written down; atomic meters (076ba0b).
+  checked at Resonance 10. Threading contract written down; atomic meters (fa58159).

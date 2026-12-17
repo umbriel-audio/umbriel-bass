@@ -2,7 +2,7 @@
 id: session-recall
 name: Session recall
 status: shipped
-since: 2026-10-22 (a91785a)
+since: 2026-10-22 (7af72bf)
 last-verified: 2026-10-29
 ---
 
@@ -116,16 +116,16 @@ n/a
 
 ## Changelog
 
-- 2026-10-22 `a91785a` — settings, model and IR saved with the session.
-- 2026-10-22 `f12cb15` — renamed to Umbriel Bass; sessions from the unreleased earlier build no longer load.
-- 2026-10-23 `1ab733f` — state v1: parameter registry snapshot, schema version and migrations, missing-file
+- 2026-10-22 `7af72bf` — settings, model and IR saved with the session.
+- 2026-10-22 `d8b2ac0` — renamed to Umbriel Bass; sessions from the unreleased earlier build no longer load.
+- 2026-10-23 `4591b74` — state v1: parameter registry snapshot, schema version and migrations, missing-file
   references (path, SHA-256, file name), corrupt-state fuzzing.
 - 2026-10-23 — 35 new parameters (version hint 2); sessions saved before them, including the schema 0 fixture,
-  load with the new parameters at their defaults; Tuner Mute always reopens off (`c396a23`).
+  load with the new parameters at their defaults; Tuner Mute always reopens off (`9d5ef1a`).
 - 2026-10-29 — local model store (content-addressed, crash-safe, verified); restore order path, store, changed,
   missing; Locate / Reconnect in the processor API for the editor; opt-in embedding of your own files (16 MB cap,
-  never TONE3000) (96601fb).
+  never TONE3000) (a8b7ad3).
 - 2026-10-29 — review fixes: a Full/Lite switch re-checks the file before keeping the reference; references are
   installed with their model (no save sees one without the other); TONE3000 marker files; unknown sources kept;
-  non-ASCII store paths on Linux/macOS (96601fb).
-- 2026-10-30 — Tuner Mute restores as saved; the editor gained Locate… notes and Reconnect (076ba0b).
+  non-ASCII store paths on Linux/macOS (a8b7ad3).
+- 2026-10-30 — Tuner Mute restores as saved; the editor gained Locate… notes and Reconnect (fa58159).

@@ -136,15 +136,15 @@ Limiter on/off and Comp Auto Gain fades, by ear while stepping rigs
 ## Changelog
 
 - 2026-11-05 — N23: rigs wired end to end (apply/capture, library, factory starter rigs, header controls, rig
-  browser, CI rig validator) (60c2b95).
+  browser, CI rig validator) (aadac67).
 - 2026-11-05 — N23 review fixes: Cab IR on/off, Limiter on/off and Comp Auto Gain now fade; Safe DI is per-player;
   switch tests measure the block boundary against unswitched references, cover modes, cabs, Comp/Limiter/Sub HPF and
-  a cross-thread apply; non-ASCII rig names; accessible rig names (60c2b95).
+  a cross-thread apply; non-ASCII rig names; accessible rig names (aadac67).
 - 2026-11-05 — Funk Filter and Growl Filter set the envelope filter's Detector low cut to 60 Hz (the new default, so
-  every string sweeps alike); a rig file without the key now gets 60 Hz (3e21c5c).
+  every string sweeps alike); a rig file without the key now gets 60 Hz (858ae1b).
 - 2026-12-15 — The switch tests give every auto-align fit the time to finish (600 s, as the auto-align tests do) and
   require the polarity case's fit to be a measured one. They compare instances that each fit the same capture; a fit
   that runs out of its 5 s (a Debug or sanitizer build, a busy runner) plays the polarity + delay fallback, which for
   the A2 example picks the other polarity, so instances stopped agreeing: CI's ASan/UBSan job failed "polarity Auto ->
-  Inverted (block 7): the switch changes the sound" (-38 dB) on `f713e84`. Shown locally: with the new precondition
-  and the old 5 s limit the Debug build fails it (the fit was a fallback). No product change (245e0f5).
+  Inverted (block 7): the switch changes the sound" (-38 dB) on `97d3bbb`. Shown locally: with the new precondition
+  and the old 5 s limit the Debug build fails it (the fit was a fallback). No product change (99034f1).

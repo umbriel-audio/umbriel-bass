@@ -66,5 +66,5 @@ since then changed no sound): "it was all good as far as i could tell. it made m
 
 ## Changelog
 
-- 2026-10-23 — Comp wired into the plugin before the amp, with simple and advanced controls (`c396a23`).
-- 2026-10-30 — Amount follows the selected bass profile's loudest note per Style (calibration wiring, 9070d28).
+- 2026-10-23 — Comp wired into the plugin before the amp, with simple and advanced controls (`9d5ef1a`).
+- 2026-10-30 — Amount follows the selected bass profile's loudest note per Style (calibration wiring, 94c74fc).

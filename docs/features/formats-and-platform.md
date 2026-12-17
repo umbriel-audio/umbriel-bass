@@ -2,7 +2,7 @@
 id: formats-and-platform
 name: Formats, CPU and ASIO
 status: shipped
-since: 2026-10-22 (a91785a)
+since: 2026-10-22 (7af72bf)
 last-verified: 2026-11-05
 ---
 
@@ -64,8 +64,8 @@ A2 capture run at a few percent of one CPU core. It's free and open source.
 ## Proof
 
 - UmbrielBassBench, A2 example model at 512-sample blocks: Full 4.0% → 2.6% of one core with AVX2 (commit
-  502e55f); Lite 1.1%.
-- pluginval v1.0.4 passes at strictness 10 (commit f12cb15; run locally before every batch commit and in CI's Windows job on release tags or on demand).
+  6bf8ca6); Lite 1.1%.
+- pluginval v1.0.4 passes at strictness 10 (commit d8b2ac0; run locally before every batch commit and in CI's Windows job on release tags or on demand).
 - "Audio device types include ASIO"; "Shipped Standalone contains JUCE's ASIO backend" (mutation-checked).
 - "Shipped VST3 restores a session with an A2 model and matches in-process output".
 - clap-validator 0.4.1 on the Release CLAP: 44 run, 31 passed, 0 failed, 1 warning, 12 skipped (a CI step on every
@@ -92,12 +92,12 @@ n/a
 
 ## Changelog
 
-- 2026-10-22 `a91785a` — VST3 + standalone on Windows; CI build.
-- 2026-10-22 `502e55f` — AVX2 build (A2-Full 4.0% → 2.6%); pluginval strictness 10; ASIO in the standalone
+- 2026-10-22 `7af72bf` — VST3 + standalone on Windows; CI build.
+- 2026-10-22 `6bf8ca6` — AVX2 build (A2-Full 4.0% → 2.6%); pluginval strictness 10; ASIO in the standalone
   (JUCE 9.0.3).
-- 2026-10-22 `f12cb15` — product named Umbriel Bass (Umbriel Audio); AVX2 requirement in the README.
-- 2026-10-22 `4acfa12` — licence AGPL-3.0-or-later.
-- 2026-10-23 — CLAP format (`4e5e01e`).
+- 2026-10-22 `d8b2ac0` — product named Umbriel Bass (Umbriel Audio); AVX2 requirement in the README.
+- 2026-10-22 `2237309` — licence AGPL-3.0-or-later.
+- 2026-10-23 — CLAP format (`9ccafb5`).
 - 2026-11-05 — Windows installer (unsigned) and zip with SHA-256 sums, draft GitHub releases from version tags,
-  versioned session/rig fixtures, CHANGELOG and RELEASING (6e28c1c).
-- 2026-11-05 — installer AVX2 check: stops with a clear message on a processor without AVX2 (3e21c5c).
+  versioned session/rig fixtures, CHANGELOG and RELEASING (b926615).
+- 2026-11-05 — installer AVX2 check: stops with a clear message on a processor without AVX2 (858ae1b).

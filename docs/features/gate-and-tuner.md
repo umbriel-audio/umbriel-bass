@@ -59,11 +59,11 @@ since then changed no sound): "it was all good as far as i could tell. it made m
 ## Changelog
 
 - 2026-10-23 — Gate and tuner wired into the plugin (pre-compression taps, gate applied after the cab), with
-  Tuner Mute, Reference A4 and a tuner readout (`c396a23`).
+  Tuner Mute, Reference A4 and a tuner readout (`9d5ef1a`).
 - 2026-10-30 — Tuner Mute is saved with the session like Mute (maintainer ruling; hosts and CLAP state checks need
-  exact recall) (076ba0b).
+  exact recall) (fa58159).
 - 2026-10-30 — The gate closes Translate too (maintainer ruling): Translate's harmonics get the gate's gains
-  (e46c3b2).
+  (1464fb4).
 - 2026-12-15 — The tuner's reading is the number with "cents" as small text after it ("-3 cents") instead of a cent
   sign, and a reading that rounds to zero shows "0", never "-0" (maintainer request). `ChainRow` "The tuner's big note
-  fits every note name..., and the cents with their unit fit after it" (b1e71f4).
+  fits every note name..., and the cents with their unit fit after it" (fcaea05).
