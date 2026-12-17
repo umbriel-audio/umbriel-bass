@@ -439,4 +439,4 @@ n/a (no change to the sound; every control drives the same parameters as before)
   it. Heap snapshots showed only 16- and 32-byte blocks piling up (about 3,450 per minute of audio), none with the
   editor closed or hidden from accessibility. `tools/patches/juce.cmake` frees the string after the event is raised
   (JUCE 9.0.3; upstream master and develop had the same code that day). With the patch the same soak passes: memory
-  flat, about 29,500 live blocks throughout (uncommitted).
+  flat, about 29,500 live blocks throughout (68a7fe9).
