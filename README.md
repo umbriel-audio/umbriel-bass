@@ -1,7 +1,8 @@
 # Umbriel Bass
 
 A free, open-source bass rig for Windows by Umbriel Audio: a VST3 and CLAP plugin plus a standalone practice app,
-built on [Neural Amp Modeler](https://www.neuralampmodeler.com) (NAM).
+built on [Neural Amp Modeler](https://www.neuralampmodeler.com) (NAM). Its website is
+[umbrielaudio.com](https://umbrielaudio.com).
 
 You bring a NAM capture of an amp or drive pedal, from your own files or from TONE3000. Umbriel Bass wraps it in what a
 bass needs: a clean low end under the drive, compression that copes with low strings, a bass EQ, a cab, a tuner and
