@@ -81,6 +81,11 @@ second copy beside the old one. The plugin IDs (VST3 codes, CLAP ID) are frozen 
 9. **Publish.** First check that every job in the tag's CI run is green (the draft only exists if they were, but a
    re-run or a manually edited draft can hide that). Edit the draft if needed and publish it. Pre-releases (0.x) stay
    marked as such.
+10. **Website.** The site's Download keys link straight to the installer of one version, so they only work once
+    that release is published. After publishing, change every `/releases/download/v<version>/` URL in
+    `site/index.html` (the tag, the file names and the version in the sentence under the keys) to the new version,
+    check each link downloads, then commit and push: a push to `main` that touches `site/` publishes the site.
+    The site can't use GitHub's `/releases/latest` address, because that skips pre-releases.
 
 ## Pending
 
